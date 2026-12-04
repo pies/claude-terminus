@@ -1,0 +1,166 @@
+package ui
+
+import (
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+)
+
+type shortcut struct {
+	title, action string
+	accels        []string
+}
+
+// shortcuts are the app's keys, and for the list also those that the conversation handles
+// itself (they have no action).
+var shortcuts = []struct {
+	title string
+	keys  []shortcut
+}{
+	{"Sessions", []shortcut{
+		{"New session in this folder", "win.new-here", []string{"<Ctrl><Shift>t"}},
+		{"Open a session: an earlier one, or one in another folder", "win.launch", []string{"<Ctrl><Shift>o"}},
+		{"All sessions", "win.all-sessions", []string{"<Ctrl><Shift>s"}},
+		{"Projects", "win.projects", []string{"<Ctrl><Shift>p"}},
+		{"New window", "app.new-window", []string{"<Ctrl><Shift>n"}},
+	}},
+	{"Conversation", []shortcut{
+		{"New line in the prompt", "", []string{"<Shift>Return"}},
+		{"Stop Claude", "", []string{"Escape"}},
+		{"Run Claude's command in the background", "", []string{"<Ctrl>b"}},
+		{"Permission mode", "", []string{"<Shift>Tab"}},
+		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
+		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
+		{"Search in a file", "win.search", []string{"<Ctrl><Shift>f"}},
+	}},
+	{"Tabs", []shortcut{
+		{"Close", "win.close-tab", []string{"<Ctrl><Shift>w"}},
+		{"Next", "win.next-tab", []string{"<Ctrl>Page_Down"}},
+		{"Previous", "win.prev-tab", []string{"<Ctrl>Page_Up"}},
+		{"First (to ninth)", "", []string{"<Alt>1"}},
+		{"Move left", "win.tab-left", []string{"<Ctrl><Shift>Page_Up"}},
+		{"Move right", "win.tab-right", []string{"<Ctrl><Shift>Page_Down"}},
+		{"Move to the other pane", "win.tab-to-other", []string{"<Ctrl><Shift>m"}},
+		{"Send to the pane on the left or above", "win.send-tab-prev", []string{"<Ctrl><Alt>Page_Up"}},
+		{"Send to the pane on the right or below", "win.send-tab-next", []string{"<Ctrl><Alt>Page_Down"}},
+	}},
+	{"Panes", []shortcut{
+		{"Split left", "win.split-left", []string{"<Ctrl><Shift>l"}},
+		{"Split right", "win.split-right", []string{"<Ctrl><Shift>r"}},
+		{"Split down", "win.split-down", []string{"<Ctrl><Shift>d"}},
+		{"Remove (its tabs go to the next one)", "win.remove-pane", []string{"<Ctrl><Shift>g"}},
+		{"Go left", "win.focus-left", []string{"<Alt>Left"}},
+		{"Go right", "win.focus-right", []string{"<Alt>Right"}},
+		{"Go up", "win.focus-up", []string{"<Alt>Up"}},
+		{"Go down", "win.focus-down", []string{"<Alt>Down"}},
+		{"Swap left", "win.swap-left", []string{"<Alt><Shift>Left"}},
+		{"Swap right", "win.swap-right", []string{"<Alt><Shift>Right"}},
+		{"Swap up", "win.swap-up", []string{"<Alt><Shift>Up"}},
+		{"Swap down", "win.swap-down", []string{"<Alt><Shift>Down"}},
+	}},
+	{"App", []shortcut{
+		{"Larger text", "app.zoom-in", []string{"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}},
+		{"Smaller text", "app.zoom-out", []string{"<Ctrl>minus", "<Ctrl>KP_Subtract"}},
+		{"Normal text", "app.zoom-reset", []string{"<Ctrl>0", "<Ctrl>KP_0"}},
+		{"Preferences", "app.preferences", []string{"<Ctrl>comma"}},
+		{"Keyboard shortcuts", "app.shortcuts", []string{"<Ctrl>question"}},
+		{"Quit (the tabs come back next time)", "app.quit", []string{"<Ctrl><Shift>q"}},
+	}},
+}
+
+func (a *App) showShortcuts() {
+	w := a.active()
+	if w == nil {
+		return
+	}
+	d := adw.NewShortcutsDialog()
+	for _, group := range shortcuts {
+		s := adw.NewShortcutsSection(group.title)
+		for _, k := range group.keys {
+			s.Add(adw.NewShortcutsItem(k.title, k.accels[0]))
+		}
+		d.Add(s)
+	}
+	d.ConnectClosed(w.refocus)
+	d.Present(w)
+}
+
+func (a *App) showPreferences() {
+	w := a.active()
+	if w == nil {
+		return
+	}
+	s := a.style
+	changed := func() { s.Apply(); a.Save() }
+
+	dialog := gtk.NewFontDialog()
+	dialog.SetTitle("Font")
+	mono := gtk.NewCustomFilter(func(item *glib.Object) bool {
+		switch f := item.Cast().(type) {
+		case *pango.FontFamily:
+			return f.IsMonospace()
+		case *pango.FontFace:
+			return pango.BaseFontFamily(f.Family()).IsMonospace()
+		}
+		return true
+	})
+	dialog.SetFilter(&mono.Filter)
+	font := gtk.NewFontDialogButton(dialog)
+	font.SetLevel(gtk.FontLevelFamily)
+	font.SetUseFont(true)
+	font.SetVAlign(gtk.AlignCenter)
+	fontRow := adw.NewActionRow()
+	fontRow.SetTitle("Font")
+	var system *gtk.Button
+	show := func() {
+		desc := pango.NewFontDescription()
+		desc.SetFamily(s.family())
+		font.SetFontDesc(desc)
+		system.SetVisible(s.Family != "")
+		fontRow.SetSubtitle("GNOME's monospace font")
+		if s.Family != "" {
+			fontRow.SetSubtitle("")
+		}
+	}
+	system = iconButton("edit-clear-symbolic", "Use GNOME's monospace font", func() {
+		s.Family = ""
+		show()
+		changed()
+	})
+	show()
+	font.NotifyProperty("font-desc", func() {
+		if d := font.FontDesc(); d != nil && d.Family() != "" && d.Family() != s.family() {
+			s.Family = d.Family()
+			show()
+			changed()
+		}
+	})
+	fontRow.AddSuffix(system)
+	fontRow.AddSuffix(font)
+	fontRow.SetActivatableWidget(font)
+
+	size := adw.NewSpinRowWithRange(6, 40, 0.5)
+	size.SetTitle("Size")
+	size.SetDigits(1)
+	size.SetValue(s.Size)
+	size.NotifyProperty("value", func() {
+		s.Size = size.Value()
+		changed()
+	})
+	text := adw.NewPreferencesGroup()
+	text.SetTitle("Text")
+	text.SetDescription("Ctrl+Plus and Ctrl+Minus zoom on top of this.")
+	text.Add(fontRow)
+	text.Add(size)
+
+	page := adw.NewPreferencesPage()
+	page.Add(text)
+	d := adw.NewPreferencesDialog()
+	d.SetTitle("Preferences")
+	d.SetSearchEnabled(false)
+	d.SetContentHeight(360)
+	d.Add(page)
+	d.ConnectClosed(w.refocus)
+	d.Present(w)
+}

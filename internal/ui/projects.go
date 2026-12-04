@@ -199,6 +199,35 @@ func iconButton(icon, tip string, f func()) *gtk.Button {
 	return b
 }
 
+// chooseIcon is a row to choose an icon with: an emoji, the mascot or none.
+func chooseIcon(now string, set func(icon string)) *adw.ActionRow {
+	b := gtk.NewMenuButton()
+	b.AddCSSClass("flat")
+	b.SetVAlign(gtk.AlignCenter)
+	b.SetTooltipText("Choose an icon")
+	var none, mascot *gtk.Button
+	show := func(icon string) {
+		b.SetChild(projectIcon(icon))
+		none.SetVisible(icon != "")
+		mascot.SetVisible(icon != project.Mascot)
+	}
+	pick := func(icon string) { show(icon); set(icon) }
+	none = iconButton("edit-clear-symbolic", "No icon", func() { pick("") })
+	mascot = iconButton("", "The Ninozaur", func() { pick(project.Mascot) })
+	mascot.SetChild(projectIcon(project.Mascot))
+	emoji := gtk.NewEmojiChooser()
+	emoji.ConnectEmojiPicked(pick)
+	b.SetPopover(&emoji.Popover)
+	row := adw.NewActionRow()
+	row.SetTitle("Icon")
+	row.AddSuffix(none)
+	row.AddSuffix(mascot)
+	row.AddSuffix(b)
+	row.SetActivatableWidget(b)
+	show(now)
+	return row
+}
+
 // projectSettings names the window, and sets what its new sessions start with.
 func (w *Window) projectSettings(then func()) {
 	d := adw.NewPreferencesDialog()
@@ -219,30 +248,7 @@ func (w *Window) projectSettings(then func()) {
 	name := adw.NewEntryRow()
 	name.SetTitle("Name")
 	name.SetText(p.Name)
-	icon := gtk.NewMenuButton()
-	icon.AddCSSClass("flat")
-	icon.SetVAlign(gtk.AlignCenter)
-	icon.SetTooltipText("Choose an icon")
-	var noIcon, mascot *gtk.Button
-	setIcon := func(text string) {
-		p.Icon = text
-		icon.SetChild(projectIcon(text))
-		noIcon.SetVisible(text != "")
-		mascot.SetVisible(text != project.Mascot)
-		changed()
-	}
-	noIcon = iconButton("edit-clear-symbolic", "No icon", func() { setIcon("") })
-	mascot = iconButton("", "The Ninozaur", func() { setIcon(project.Mascot) })
-	mascot.SetChild(projectIcon(project.Mascot))
-	emoji := gtk.NewEmojiChooser()
-	emoji.ConnectEmojiPicked(setIcon)
-	icon.SetPopover(&emoji.Popover)
-	iconRow := adw.NewActionRow()
-	iconRow.SetTitle("Icon")
-	iconRow.AddSuffix(noIcon)
-	iconRow.AddSuffix(mascot)
-	iconRow.AddSuffix(icon)
-	iconRow.SetActivatableWidget(icon)
+	iconRow := chooseIcon(p.Icon, func(icon string) { p.Icon = icon; changed() })
 	names := adw.NewPreferencesGroup()
 	names.SetDescription("A window with a name is a project. When you close it, its tabs are kept, and you can open it again from the button at the top left.")
 	names.Add(name)
@@ -293,7 +299,6 @@ func (w *Window) projectSettings(then func()) {
 	account.SetActivatableWidget(accounts)
 	sessions.Add(account)
 
-	setIcon(p.Icon)
 	setFolder(p.Folder)
 	name.ConnectChanged(func() {
 		text := strings.TrimSpace(name.Text())

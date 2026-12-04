@@ -28,7 +28,7 @@ func (c *Conversation) folder() string { return c.S.Cwd }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title}
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon}
 }
 
 // pane is a part of the window with tabs of its own.
@@ -47,7 +47,7 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
 		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
-		{{"Rename…", "win.rename-tab"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
+		{{"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()
@@ -65,7 +65,7 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 
 func (w *Window) newPane() *pane {
 	p := &pane{Box: vbox(0, "group"), win: w, view: adw.NewTabView(), bar: adw.NewTabBar()}
-	p.view.SetShortcuts(adw.TabViewShortcutNone) // ours are in appKeys
+	p.view.SetShortcuts(adw.TabViewShortcutNone) // ours are in prefs.go
 	windows := gio.NewMenu()
 	p.view.SetMenuModel(tabMenu(windows))
 	p.view.SetVExpand(true)
@@ -189,7 +189,7 @@ func (p *pane) buttons() gtk.Widgetter {
 		name := label(text)
 		name.SetHExpand(true)
 		line.Append(name)
-		if keys := appKeys[action]; len(keys) > 0 {
+		if keys := p.win.app.AccelsForAction(action); len(keys) > 0 {
 			key, mods, _ := gtk.AcceleratorParse(keys[0])
 			l := label(strings.Replace(gtk.AcceleratorGetLabel(key, mods), "Shift+Ctrl", "Ctrl+Shift", 1), "dim-label", "caption")
 			l.SetMarginStart(18)
@@ -287,6 +287,7 @@ func (p *pane) restore(t tabState) {
 		return
 	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
+	c.icon = t.Icon
 	c.S.Title, c.S.Mode = t.Title, t.Mode
 	c.bar.update()
 	p.add(c, false)

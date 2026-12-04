@@ -43,6 +43,7 @@ type Conversation struct {
 	closed    bool
 	endClicks func()
 	model     string
+	icon      string // of its tab
 	list      *gtk.ListBox
 	scroll    *gtk.ScrolledWindow
 	stick     bool // stay at the bottom as messages come
@@ -402,8 +403,23 @@ func (c *Conversation) renew() {
 	if !c.stale || c.closed || p == nil || c.Working() || len(s.Pending)+len(s.Background)+len(s.Agents) > 0 {
 		return
 	}
+	c.restart()
+}
+
+// moveTo goes on in another folder.
+func (c *Conversation) moveTo(dir string) {
+	c.S.Cwd = dir
+	if c.proc != nil {
+		c.restart()
+	} else {
+		c.Changed()
+	}
+}
+
+func (c *Conversation) restart() {
+	p := c.proc
 	c.stale, c.proc = false, nil
-	s.Stopped()
+	c.S.Stopped()
 	c.Changed()
 	p.Stop()
 	go func() {

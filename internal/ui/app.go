@@ -39,6 +39,7 @@ type App struct {
 
 // tabState is a conversation, or a file if that is set.
 type tabState struct {
+	Icon    string `json:"icon,omitempty"`
 	ID      string `json:"id,omitempty"`
 	File    string `json:"file,omitempty"`
 	Cwd     string `json:"cwd"`
@@ -62,10 +63,12 @@ type windowState struct {
 }
 
 type state struct {
-	Account string        `json:"account,omitempty"`
-	Zoom    float64       `json:"zoom,omitempty"`
-	Windows []windowState `json:"windows"`
-	Closed  []windowState `json:"closed,omitempty"` // projects
+	Font     string        `json:"font,omitempty"` // "": GNOME's monospace font
+	FontSize float64       `json:"font_size,omitempty"`
+	Account  string        `json:"account,omitempty"`
+	Zoom     float64       `json:"zoom,omitempty"`
+	Windows  []windowState `json:"windows"`
+	Closed   []windowState `json:"closed,omitempty"` // projects
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -89,6 +92,11 @@ func (a *App) Show() *Window {
 		claude.ReadJSON(stateFile(), &st)
 		a.account = st.Account
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
+		a.style.Family = st.Font
+		if st.FontSize > 0 {
+			a.style.Size = st.FontSize
+		}
+		a.style.Apply()
 		if st.Zoom > 0 {
 			a.style.SetZoom(st.Zoom)
 		}
@@ -132,21 +140,6 @@ func (a *App) active() *Window {
 	return nil
 }
 
-var appKeys = map[string][]string{
-	"win.new-here": {"<Ctrl><Shift>t"}, "win.launch": {"<Ctrl><Shift>o"}, "win.close-tab": {"<Ctrl><Shift>w"},
-	"win.next-tab": {"<Ctrl>Page_Down"}, "win.prev-tab": {"<Ctrl>Page_Up"},
-	"win.tab-left": {"<Ctrl><Shift>Page_Up"}, "win.tab-right": {"<Ctrl><Shift>Page_Down"},
-	"win.split-left": {"<Ctrl><Shift>l"}, "win.split-right": {"<Ctrl><Shift>r"}, "win.split-down": {"<Ctrl><Shift>d"},
-	"win.remove-pane": {"<Ctrl><Shift>g"}, "win.tab-to-other": {"<Ctrl><Shift>m"},
-	"win.send-tab-prev": {"<Ctrl><Alt>Page_Up"}, "win.send-tab-next": {"<Ctrl><Alt>Page_Down"},
-	"win.focus-left": {"<Alt>Left"}, "win.focus-right": {"<Alt>Right"}, "win.focus-up": {"<Alt>Up"}, "win.focus-down": {"<Alt>Down"},
-	"win.swap-left": {"<Alt><Shift>Left"}, "win.swap-right": {"<Alt><Shift>Right"},
-	"win.swap-up": {"<Alt><Shift>Up"}, "win.swap-down": {"<Alt><Shift>Down"},
-	"app.new-window": {"<Ctrl><Shift>n"}, "win.all-sessions": {"<Ctrl><Shift>s"}, "win.search": {"<Ctrl><Shift>f"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
-	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
-	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
-}
-
 func (a *App) actions() {
 	add := func(name string, f func()) {
 		act := gio.NewSimpleAction(name, nil)
@@ -178,9 +171,15 @@ func (a *App) actions() {
 		}
 	})
 	a.AddAction(allow)
-	for action, keys := range appKeys {
-		a.SetAccelsForAction(action, keys)
+	for _, group := range shortcuts {
+		for _, k := range group.keys {
+			if k.action != "" {
+				a.SetAccelsForAction(k.action, k.accels)
+			}
+		}
 	}
+	add("shortcuts", a.showShortcuts)
+	add("preferences", a.showPreferences)
 	for n := 1; n <= 9; n++ {
 		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
 	}
@@ -262,7 +261,7 @@ func (a *App) saveNow() {
 	if a.frozen {
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Closed: a.closed}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Closed: a.closed}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

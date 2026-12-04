@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
@@ -75,7 +76,7 @@ func (w *Window) mainMenu() *gtk.MenuButton {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"New Window", "app.new-window"}, {"All Sessions…", "win.all-sessions"}, {"Projects…", "win.projects"}},
-		{{"Quit", "app.quit"}},
+		{{"Preferences", "app.preferences"}, {"Keyboard Shortcuts", "app.shortcuts"}, {"Quit", "app.quit"}},
 	} {
 		part := gio.NewMenu()
 		for _, item := range section {
@@ -276,6 +277,8 @@ func (w *Window) actions() {
 		}
 	})
 	withTab("rename-tab", w.rename)
+	withTab("tab-icon", w.tabIcon)
+	withTab("move-session", w.moveSession)
 	withTab("copy-id", func(c *Conversation) { w.Clipboard().SetText(c.S.ID) })
 	add("open-folder", func() {
 		if t := w.tab(); t != nil {
@@ -394,7 +397,11 @@ func (w *Window) seen() {
 func (p *pane) update(c *Conversation) {
 	page, s, w := p.view.Page(c), c.S, p.win
 	w.app.publish()
-	page.SetTitle(c.Label())
+	title := c.Label()
+	if c.icon != "" && c.icon != project.Mascot {
+		title = c.icon + " " + title
+	}
+	page.SetTitle(title)
 	page.SetTooltip(claude.ShortPath(s.Cwd))
 	icon := ""
 	switch {
@@ -408,6 +415,8 @@ func (p *pane) update(c *Conversation) {
 		icon = "view-reveal-symbolic"
 	case len(s.Background) > 0:
 		icon = "utilities-terminal-symbolic"
+	case c.icon == project.Mascot:
+		icon = strings.TrimPrefix(c.icon, "icon:")
 	}
 	if icon == "" {
 		page.SetIcon(nil)
@@ -439,6 +448,49 @@ func (w *Window) rename(c *Conversation) {
 	})
 	d.Present(w)
 	entry.GrabFocus()
+}
+
+func (w *Window) tabIcon(c *Conversation) {
+	group := adw.NewPreferencesGroup()
+	group.SetMarginTop(6)
+	group.SetMarginBottom(18)
+	group.SetMarginStart(18)
+	group.SetMarginEnd(18)
+	group.Add(chooseIcon(c.icon, func(icon string) {
+		c.icon = icon
+		c.Changed()
+	}))
+	view := adw.NewToolbarView()
+	view.AddTopBar(adw.NewHeaderBar())
+	view.SetContent(group)
+	d := adw.NewDialog()
+	d.SetTitle("Tab Icon")
+	d.SetContentWidth(360)
+	d.SetChild(view)
+	d.ConnectClosed(w.refocus)
+	d.Present(w)
+}
+
+// moveSession goes on with a conversation in another folder.
+func (w *Window) moveSession(c *Conversation) {
+	w.pickFolder("Move This Session to…", c.S.Cwd, func(path string) {
+		switch {
+		case path == c.S.Cwd || c.closed:
+		case c.Working():
+			d := adw.NewAlertDialog("Move This Session?", "Claude is still working. Moving stops it, and the conversation goes on in the new folder.")
+			d.AddResponse("cancel", "Cancel")
+			d.AddResponse("move", "Move")
+			d.SetResponseAppearance("move", adw.ResponseDestructive)
+			d.ConnectResponse(func(r string) {
+				if r == "move" && !c.closed {
+					c.moveTo(path)
+				}
+			})
+			d.Present(w)
+		default:
+			c.moveTo(path)
+		}
+	})
 }
 
 func (w *Window) say(title, text string) {
