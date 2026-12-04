@@ -190,3 +190,15 @@ func TestCompile(t *testing.T) {
 		t.Error("busy while paused")
 	}
 }
+
+func TestShownThere(t *testing.T) {
+	c := &Config{PausedState: filepath.Join(t.TempDir(), "state.json")}
+	for text, want := range map[string]bool{"": true, `{"windows":[{"todo":true},{}]}`: true, `{"windows":[{"jira":true}]}`: false, `{"windows":[]}`: false} {
+		if err := os.WriteFile(c.PausedState, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if c.ShownThere() != want {
+			t.Error(text)
+		}
+	}
+}

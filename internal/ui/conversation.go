@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -128,6 +129,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 			c.model = ""
 		}
 	})
+	c.bar.choice = func() string { return cmp.Or(c.model, "default") }
 	c.Append(c.bar)
 	return c
 }

@@ -172,6 +172,24 @@ func (t *Compiler) Text() string { return read(t.Target) }
 func (t *Compiler) Busy() bool   { return t.busy || t.forced }
 func (t *Compiler) Paused() bool { return t.paused }
 
+// ShownThere says whether the other app has a To Do tab. Without one it leaves the list alone.
+func (c *Config) ShownThere() bool {
+	var state struct {
+		Windows []struct {
+			Todo bool `json:"todo"`
+		} `json:"windows"`
+	}
+	if c.PausedState == "" || !claude.ReadJSON(c.PausedState, &state) {
+		return true
+	}
+	for _, w := range state.Windows {
+		if w.Todo {
+			return true
+		}
+	}
+	return false
+}
+
 // check sees whether the other app keeps the list now: nothing is compiled then.
 func (t *Compiler) check() bool {
 	if on := t.Other != nil && t.Other(); on != t.paused {

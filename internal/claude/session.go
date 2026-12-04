@@ -775,10 +775,14 @@ func (s *Session) response(r *ControlResponse) {
 		s.control("get_context_usage", nil)
 	case "get_context_usage":
 		var u struct {
-			Max int `json:"rawMaxTokens"`
+			Max   int    `json:"rawMaxTokens"`
+			Model string `json:"model"`
 		}
 		if decode(r.Response, &u); u.Max > 0 {
 			s.ContextSize = u.Max
+		}
+		if u.Model != "" { // it is named nowhere else before the first answer
+			s.Model = u.Model
 		}
 	case "generate_session_title":
 		var t struct{ Title string }

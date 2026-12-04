@@ -117,7 +117,7 @@ func (a *App) todoList() *todo.Compiler {
 		return ""
 	}
 	if cfg.PausedBy != "" {
-		t.Other = func() bool { return a.onBus(cfg.PausedBy) }
+		t.Other = func() bool { return a.onBus(cfg.PausedBy) && cfg.ShownThere() }
 	}
 	a.todo = t
 	return t
@@ -353,7 +353,7 @@ func (v *todoView) showStatus() {
 	}
 	switch at := (todo.Entry{At: t.State.Compiled}).Time(); {
 	case t.Paused():
-		parts = append(parts, "kept by Claude Terminal while that runs")
+		parts = append(parts, "Claude Terminal keeps the list: close its To Do tab to go on here")
 	case t.Busy():
 		parts = append(parts, "updating…")
 	case t.State.Compiled > 0:

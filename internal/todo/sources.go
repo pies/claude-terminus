@@ -35,7 +35,9 @@ type Config struct {
 	NotMine       []string `json:"not_mine"`
 	// Paused while the app with this name on D-Bus runs: it keeps the same list.
 	PausedBy string `json:"paused_by"`
-	Import   string `json:"import"` // its state, to go on from
+	// The state file of that app: with it, only while one of its windows has a To Do tab.
+	PausedState string `json:"paused_state"`
+	Import      string `json:"import"` // its state, to go on from
 }
 
 func configFile() string { return filepath.Join(claude.ConfigHome(), "claude-terminus", "todo.json") }
@@ -46,7 +48,7 @@ func LoadConfig() *Config {
 	if !claude.ReadJSON(configFile(), c) || c.Target == "" {
 		return nil
 	}
-	for _, p := range []*string{&c.Folder, &c.Source, &c.Target, &c.Vault, &c.Import} {
+	for _, p := range []*string{&c.Folder, &c.Source, &c.Target, &c.Vault, &c.Import, &c.PausedState} {
 		if rest, ok := strings.CutPrefix(*p, "~/"); ok {
 			*p = filepath.Join(claude.Home, rest)
 		}

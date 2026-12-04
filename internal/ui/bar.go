@@ -20,6 +20,7 @@ type sessionBar struct {
 	s                                                           *claude.Session
 	closed                                                      func() // a menu has closed
 	chosen                                                      func(model string)
+	choice                                                      func() string // the model's name in the list
 	mode                                                        *gtk.Button
 	modelBtn                                                    *gtk.MenuButton
 	model, context, turns, folder, activity, todo, tasks, spent *gtk.Label
@@ -156,10 +157,17 @@ func (b *sessionBar) fillModels() {
 	box := vbox(2)
 	pop := gtk.NewPopover()
 	pop.ConnectClosed(b.closed)
+	// The default is in the list twice: by its name too.
+	now := ""
+	for _, m := range b.s.Models {
+		if m.ResolvedModel == b.s.Model && (now == "" || m.Value == b.choice()) {
+			now = m.Value
+		}
+	}
 	for _, m := range b.s.Models {
 		line := hbox(8)
 		tick := gtk.NewImageFromIconName("object-select-symbolic")
-		if m.ResolvedModel != b.s.Model {
+		if m.Value != now {
 			tick.SetOpacity(0)
 		}
 		line.Append(tick)
