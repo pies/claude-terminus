@@ -2,14 +2,16 @@
 package main
 
 import (
-	"crypto/rand"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 
 	"claude-terminus/internal/claude"
@@ -19,73 +21,58 @@ import (
 const appID = "local.pies.ClaudeTerminus"
 
 func main() {
-	resume := flag.String("resume", "", "open this session")
-	account := flag.String("account", "", "the Claude account to use")
-	model := flag.String("model", "", "the model to start with")
-	flag.Parse()
-
 	// Started from a Claude Code session, its variables would change how ours behave.
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_") {
 			os.Unsetenv(k)
 		}
 	}
-	dir, _ := os.Getwd()
-	if flag.NArg() > 0 {
-		dir, _ = filepath.Abs(flag.Arg(0))
-	}
-	id := newID()
-	if *resume != "" {
-		id = *resume
-		path := claude.FindTranscript(id)
-		info, err := claude.ReadInfo(path)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "claude-terminus: no such session:", id)
-			os.Exit(1)
-		}
-		if info.Cwd != "" {
-			dir = info.Cwd
-		}
-	}
-	if !claude.IsDir(dir) {
-		fmt.Fprintln(os.Stderr, "claude-terminus: no such folder:", dir)
-		os.Exit(1)
-	}
-
-	app := adw.NewApplication(appID, gio.ApplicationNonUnique)
-	wait := func() {}
-	app.ConnectActivate(func() {
-		ui.NewStyle()
-		c := ui.NewConversation(id, dir, *account, *model, *resume != "")
-		title := adw.NewWindowTitle("New session", claude.ShortPath(dir))
-		c.OnChange = func() {
-			if c.S.Title != "" {
-				title.SetTitle(c.S.Title)
-			}
-			title.SetSubtitle(claude.ShortPath(c.S.Cwd))
-		}
-		header := adw.NewHeaderBar()
-		header.SetTitleWidget(title)
-		view := adw.NewToolbarView()
-		view.AddTopBar(header)
-		view.SetContent(c)
-		win := adw.NewApplicationWindow(&app.Application)
-		win.SetTitle("Claude Terminus")
-		win.SetDefaultSize(1000, 760)
-		win.SetContent(view)
-		win.ConnectCloseRequest(func() bool { wait = c.Close(); return false })
-		win.Present()
-		c.Start()
-		c.Focus()
-	})
-	code := app.Run(os.Args[:1])
-	wait()
+	// A second start opens its tab in the app that runs already.
+	application := adw.NewApplication(appID, gio.ApplicationHandlesCommandLine)
+	app := ui.NewApp(application)
+	application.ConnectCommandLine(func(cmd *gio.ApplicationCommandLine) int { return run(app, cmd.Arguments(), cmd.Cwd()) })
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	go func() {
+		<-stop
+		glib.IdleAdd(app.Quit)
+	}()
+	code := application.Run(os.Args)
+	app.Wait()
 	os.Exit(code)
 }
 
-func newID() string {
-	var b [16]byte
-	rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+func run(app *ui.App, args []string, cwd string) int {
+	flags := flag.NewFlagSet("claude-terminus", flag.ContinueOnError)
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "claude-terminus [options] [folder]: without a folder or session, the tabs of last time")
+		flags.PrintDefaults()
+	}
+	resume := flags.String("resume", "", "open this session")
+	account := flags.String("account", "", "the Claude account to use")
+	model := flags.String("model", "", "the model to start with")
+	if flags.Parse(args[1:]) != nil {
+		return 2
+	}
+	w := app.Show()
+	switch {
+	case *resume != "":
+		info, err := claude.ReadInfo(claude.FindTranscript(*resume))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "claude-terminus: no such session:", *resume)
+			return 1
+		}
+		w.OpenSession(info, *account, *model)
+	case flags.NArg() > 0:
+		dir := flags.Arg(0)
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(cwd, dir)
+		}
+		if !claude.IsDir(dir) {
+			fmt.Fprintln(os.Stderr, "claude-terminus: no such folder:", dir)
+			return 1
+		}
+		w.OpenNew(dir, *account, *model)
+	}
+	return 0
 }

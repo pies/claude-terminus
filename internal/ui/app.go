@@ -1,0 +1,237 @@
+package ui
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
+
+	"claude-terminus/internal/claude"
+)
+
+// App has the windows and remembers their tabs for the next start.
+type App struct {
+	*adw.Application
+	style   *Style
+	windows []*Window
+	byTab   map[uintptr]*Conversation // by the widget in the tab
+	account string                    // of new tabs
+	saved   []byte
+	saving  bool
+	frozen  bool // quitting: what is saved stays
+	waits   []func()
+}
+
+type tabState struct {
+	ID      string `json:"id"`
+	Cwd     string `json:"cwd"`
+	Account string `json:"account,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Title   string `json:"title,omitempty"`
+}
+
+type windowState struct {
+	Width     int        `json:"width"`
+	Height    int        `json:"height"`
+	Maximized bool       `json:"maximized,omitempty"`
+	Selected  int        `json:"selected"`
+	Tabs      []tabState `json:"tabs"`
+}
+
+type state struct {
+	Account string        `json:"account,omitempty"`
+	Zoom    float64       `json:"zoom,omitempty"`
+	Windows []windowState `json:"windows"`
+}
+
+func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
+
+func NewApp(application *adw.Application) *App {
+	return &App{Application: application, byTab: map[uintptr]*Conversation{}}
+}
+
+// Show brings up the windows of last time, or the ones that are open.
+func (a *App) Show() *Window {
+	if a.style == nil {
+		a.style = NewStyle()
+		a.actions()
+		var st state
+		claude.ReadJSON(stateFile(), &st)
+		a.account = st.Account
+		if st.Zoom > 0 {
+			a.style.SetZoom(st.Zoom)
+		}
+		for _, ws := range st.Windows {
+			if len(ws.Tabs) > 0 {
+				a.newWindow().restore(ws)
+			}
+		}
+	}
+	w := a.active()
+	if w == nil {
+		w = a.newWindow()
+	}
+	w.Present()
+	return w
+}
+
+// active is the window in use, else the first one.
+func (a *App) active() *Window {
+	for _, w := range a.windows {
+		if w.IsActive() {
+			return w
+		}
+	}
+	if len(a.windows) > 0 {
+		return a.windows[0]
+	}
+	return nil
+}
+
+var appKeys = map[string][]string{
+	"win.new-here": {"<Ctrl><Shift>t"}, "win.launch": {"<Ctrl><Shift>o"}, "win.close-tab": {"<Ctrl><Shift>w"},
+	"win.next-tab": {"<Ctrl>Page_Down"}, "win.prev-tab": {"<Ctrl>Page_Up"},
+	"win.tab-left": {"<Ctrl><Shift>Page_Up"}, "win.tab-right": {"<Ctrl><Shift>Page_Down"},
+	"app.new-window": {"<Ctrl><Shift>n"}, "app.quit": {"<Ctrl><Shift>q"},
+	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
+	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
+}
+
+func (a *App) actions() {
+	add := func(name string, f func()) {
+		act := gio.NewSimpleAction(name, nil)
+		act.ConnectActivate(func(*glibv2.Variant) { f() })
+		a.AddAction(act)
+	}
+	add("new-window", func() { w := a.newWindow(); w.Present(); w.launch() })
+	add("quit", a.Quit)
+	zoom := func(f func(z float64) float64) func() {
+		return func() { a.style.SetZoom(f(a.style.Zoom)); a.Save() }
+	}
+	add("zoom-in", zoom(func(z float64) float64 { return z * 1.1 }))
+	add("zoom-out", zoom(func(z float64) float64 { return z / 1.1 }))
+	add("zoom-reset", zoom(func(float64) float64 { return 1 }))
+	focus := gio.NewSimpleAction("focus-session", glibv2.NewVariantType("s"))
+	focus.ConnectActivate(func(v *glibv2.Variant) { a.focusSession(v.String()) })
+	a.AddAction(focus)
+	for action, keys := range appKeys {
+		a.SetAccelsForAction(action, keys)
+	}
+	for n := 1; n <= 9; n++ {
+		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
+	}
+}
+
+func (a *App) focusSession(id string) {
+	for _, w := range a.windows {
+		for _, c := range w.conversations() {
+			if c.S.ID == id {
+				w.view.SetSelectedPage(w.view.Page(c))
+				w.Present()
+				return
+			}
+		}
+	}
+}
+
+func (a *App) openIDs() []string {
+	var ids []string
+	for _, c := range a.byTab {
+		ids = append(ids, c.S.ID)
+	}
+	return ids
+}
+
+// attention marks a tab nobody looks at, and notifies if its window is not in use.
+func (a *App) attention(w *Window, c *Conversation, what string) {
+	if w == nil || w.IsActive() && w.current() == c {
+		return
+	}
+	w.view.Page(c).SetNeedsAttention(true)
+	if w.IsActive() {
+		return
+	}
+	n := gio.NewNotification(c.Label())
+	switch what {
+	case "waiting":
+		body := c.S.WaitingText()
+		if p := c.S.Pending; len(p) > 0 && !p[0].IsQuestion() {
+			body += "\n" + p[0].Detail()
+		}
+		n.SetBody(body)
+		n.SetPriority(gio.NotificationPriorityHigh)
+	case "failed":
+		n.SetBody("Stopped: " + c.S.Error)
+		n.SetPriority(gio.NotificationPriorityHigh)
+	default:
+		n.SetBody("Claude is done")
+	}
+	n.SetDefaultActionAndTarget("app.focus-session", glibv2.NewVariantString(c.S.ID))
+	a.SendNotification(c.S.ID, n)
+}
+
+// --- state -----------------------------------------------------------------------------
+
+// Save writes the tabs down, soon.
+func (a *App) Save() {
+	if !a.saving && !a.frozen {
+		a.saving = true
+		glib.TimeoutAdd(500, func() bool { a.saving = false; a.saveNow(); return false })
+	}
+}
+
+func (a *App) saveNow() {
+	if a.frozen {
+		return
+	}
+	st := state{Account: a.account, Zoom: a.style.Zoom}
+	for _, w := range a.windows {
+		st.Windows = append(st.Windows, w.state())
+	}
+	data, err := json.MarshalIndent(st, "", " ")
+	if err != nil || string(data) == string(a.saved) {
+		return
+	}
+	if err := claude.WriteFile(stateFile(), data, 0o600); err != nil {
+		fmt.Println("claude-terminus: cannot save the tabs:", err)
+		return
+	}
+	a.saved = data
+}
+
+// Quit closes everything; the tabs come back at the next start.
+func (a *App) Quit() {
+	if a.style != nil {
+		a.saveNow()
+	}
+	a.frozen = true
+	for _, w := range slices.Clone(a.windows) {
+		w.end()
+	}
+	a.Application.Quit()
+}
+
+// Wait is for the end of the claudes that were stopped.
+func (a *App) Wait() {
+	var all sync.WaitGroup
+	for _, f := range a.waits {
+		all.Go(f)
+	}
+	all.Wait()
+}
+
+// newID is a session id (a random UUID).
+func newID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

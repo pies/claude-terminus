@@ -53,6 +53,12 @@ func (s *Style) family() string {
 	return "Monospace"
 }
 
+// SetZoom changes the size of every conversation's text.
+func (s *Style) SetZoom(z float64) {
+	s.Zoom = min(4, max(0.3, z))
+	s.Apply()
+}
+
 // Apply sets the font and the colours, which are a terminal's, a little softer than GTK's.
 func (s *Style) Apply() {
 	family := strings.NewReplacer(`\`, "", `"`, "").Replace(s.family())

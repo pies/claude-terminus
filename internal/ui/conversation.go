@@ -29,27 +29,32 @@ type Conversation struct {
 	*gtk.Box
 	S       *claude.Session
 	Account string
-	// OnChange is called when the session's state may have changed.
-	OnChange func()
+	// OnChange is called when the session's state may have changed, OnAttention when there is
+	// something to see: "waiting", "finished" or "failed".
+	OnChange    func()
+	OnAttention func(what string)
 
-	proc    *claude.Process
-	resume  bool
-	model   string
-	list    *gtk.ListBox
-	scroll  *gtk.ScrolledWindow
-	stick   bool // stay at the bottom as messages come
-	texts   map[string]*textRow
-	tools   map[string]*toolRow
-	cards   []*card
-	bar     *sessionBar
-	entry   *promptEntry
-	mark    *gtk.Label
-	hintBox *gtk.Label
-	status  *gtk.Label
-	spinner *adw.Spinner
-	toBack  *gtk.Button
-	attach  *gtk.Box
-	images  []claude.Image
+	proc      *claude.Process
+	resume    bool
+	opened    bool
+	closed    bool
+	endClicks func()
+	model     string
+	list      *gtk.ListBox
+	scroll    *gtk.ScrolledWindow
+	stick     bool // stay at the bottom as messages come
+	texts     map[string]*textRow
+	tools     map[string]*toolRow
+	cards     []*card
+	bar       *sessionBar
+	entry     *promptEntry
+	mark      *gtk.Label
+	hintBox   *gtk.Label
+	status    *gtk.Label
+	spinner   *adw.Spinner
+	toBack    *gtk.Button
+	attach    *gtk.Box
+	images    []claude.Image
 
 	history  []string // earlier prompts, newest first
 	histI    int      // -1: the draft being typed
@@ -67,7 +72,7 @@ type Conversation struct {
 // NewConversation opens a session: an earlier one if resume, else a new one with this id.
 func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
 	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, stick: true,
-		histI: -1, OnChange: func() {}}
+		histI: -1, OnChange: func() {}, OnAttention: func(string) {}}
 	c.S = claude.NewSession(id, cwd, c)
 	c.forget()
 	c.list = gtk.NewListBox()
@@ -84,24 +89,14 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 			glib.IdleAdd(c.toBottom)
 		}
 	})
-	// A click in the conversation gives the focus back to the prompt. (The raw event: a click
-	// on selectable text is taken by the text itself.)
-	raw := gtk.NewEventControllerLegacy()
-	raw.SetPropagationPhase(gtk.PhaseCapture)
-	raw.ConnectEvent(func(ev gdk.Eventer) bool {
-		if gdk.BaseEvent(ev).EventType() == gdk.ButtonRelease {
-			glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
-		}
-		return false
+	// A click in the conversation gives the focus back to the prompt.
+	c.endClicks = onRelease(c.scroll, func() {
+		glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
 	})
-	c.scroll.AddController(raw)
 	c.Append(c.scroll)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") })
 	c.Append(c.bar)
-	if resume {
-		c.load()
-	}
 	return c
 }
 
@@ -168,8 +163,69 @@ func (c *Conversation) Focus() { c.entry.GrabFocus() }
 
 // --- process -------------------------------------------------------------------------
 
-// Start runs claude for this session.
-func (c *Conversation) Start() {
+// Open shows the conversation so far and starts claude, the first time it is called.
+func (c *Conversation) Open() {
+	if c.opened {
+		return
+	}
+	c.opened = true
+	if c.resume {
+		c.load()
+	}
+	c.start()
+}
+
+// Resumable is whether there is a conversation to go on with.
+func (c *Conversation) Resumable() bool { return claude.FindTranscript(c.S.ID) != "" }
+
+// Model is the model chosen for this session, "" if none was.
+func (c *Conversation) Model() string { return c.model }
+
+// Label is the session's name for its tab.
+func (c *Conversation) Label() string {
+	if c.S.Title != "" {
+		return c.S.Title
+	}
+	return claude.Base(c.S.Cwd)
+}
+
+// held says that another claude has the session open: both would write its transcript.
+func (c *Conversation) held(h *claude.Holder) {
+	text := fmt.Sprintf("Another Claude has this session open (process %d). Close it there to go on with it here.", h.Pid)
+	if h.JobID != "" {
+		text = fmt.Sprintf("This session runs in the background as job %s. It can be opened here once the job has ended.", h.JobID)
+	}
+	c.card("This session is open elsewhere.", wrapped(text, "dim-label"), "Try Again")
+}
+
+// card is a box with a button that starts claude.
+func (c *Conversation) card(title string, body gtk.Widgetter, button string) {
+	box := vbox(6, "card", "conv-card")
+	box.Append(label(title, "heading"))
+	if body != nil {
+		box.Append(body)
+	}
+	b := gtk.NewButtonWithLabel(button)
+	b.SetHAlign(gtk.AlignStart)
+	b.AddCSSClass("suggested-action")
+	box.Append(b)
+	r := row(box)
+	b.ConnectClicked(func() {
+		c.list.Remove(r)
+		c.start()
+		c.Focus()
+	})
+	c.add(r)
+	c.Changed()
+}
+
+func (c *Conversation) start() {
+	if c.resume {
+		if h := claude.HeldBy(c.S.ID, c.Account); h != nil {
+			c.held(h)
+			return
+		}
+	}
 	claude.PrepareAccount(c.Account)
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
@@ -218,6 +274,8 @@ func (c *Conversation) later(f func()) {
 
 // Close stops claude. The returned function waits for its end.
 func (c *Conversation) Close() (wait func()) {
+	c.closed = true
+	c.endClicks()
 	p := c.proc
 	c.proc = nil
 	if p == nil {
@@ -232,27 +290,15 @@ func (c *Conversation) exited(code int, stderr string) {
 	c.S.Stopped()
 	// Without a transcript there is nothing to resume: start it as new.
 	c.resume = claude.FindTranscript(c.S.ID) != ""
-	box := vbox(6, "card", "conv-card")
 	title := "Claude stopped."
 	if code != 0 {
 		title = fmt.Sprintf("Claude stopped (exit code %d).", code)
 	}
-	box.Append(label(title, "heading"))
+	var body gtk.Widgetter
 	if s := strings.TrimSpace(stderr); s != "" {
-		box.Append(textView(s, "side-mono"))
+		body = textView(s, "side-mono")
 	}
-	again := gtk.NewButtonWithLabel("Start Again")
-	again.SetHAlign(gtk.AlignStart)
-	again.AddCSSClass("suggested-action")
-	box.Append(again)
-	r := row(box)
-	again.ConnectClicked(func() {
-		c.list.Remove(r)
-		c.Start()
-		c.Focus()
-	})
-	c.add(r)
-	c.Changed()
+	c.card(title, body, "Start Again")
 }
 
 // --- the conversation (claude.View) ----------------------------------------------------
@@ -319,6 +365,7 @@ func (c *Conversation) Ask(p *claude.Permission) {
 	c.cards = append(c.cards, r)
 	c.stick = true
 	c.add(r)
+	c.OnAttention("waiting")
 }
 
 func (c *Conversation) Settled(p *claude.Permission) {
@@ -329,7 +376,6 @@ func (c *Conversation) Settled(p *claude.Permission) {
 		r.settled()
 		return true
 	})
-	c.Focus()
 }
 
 func (c *Conversation) Note(text string, isError bool) { c.add(noteRow(text, isError)) }
@@ -339,8 +385,12 @@ func (c *Conversation) Reset() {
 	c.forget()
 }
 
-func (c *Conversation) Finished() {}
-func (c *Conversation) Failed()   {}
+func (c *Conversation) Finished() {
+	if !c.S.Interrupted {
+		c.OnAttention("finished")
+	}
+}
+func (c *Conversation) Failed() { c.OnAttention("failed") }
 
 func (c *Conversation) Changed() {
 	s := c.S
@@ -365,7 +415,7 @@ func (c *Conversation) Changed() {
 // so, and Ctrl+C copies it.
 func (c *Conversation) afterClick() {
 	root := c.scroll.Root()
-	if root == nil {
+	if c.closed || root == nil {
 		return
 	}
 	switch w := root.Focus().(type) {
