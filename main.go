@@ -51,6 +51,7 @@ func run(app *ui.App, args []string, cwd string) int {
 	resume := flags.String("resume", "", "open this session")
 	account := flags.String("account", "", "the Claude account to use (else the project's, or the one chosen last)")
 	model := flags.String("model", "", "the model to start with")
+	fresh := flags.Bool("new-window", false, "open a window")
 	if flags.Parse(args[1:]) != nil {
 		return 2
 	}
@@ -59,6 +60,10 @@ func run(app *ui.App, args []string, cwd string) int {
 	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "account" })
 	if !given {
 		*account = w.Account()
+	}
+	if *fresh {
+		app.ActivateAction("new-window", nil)
+		return 0
 	}
 	switch {
 	case *resume != "":

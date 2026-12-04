@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -198,6 +199,7 @@ type Holder struct {
 	Kind      string `json:"kind"`
 	JobID     string `json:"jobId"`
 	Name      string `json:"name"`
+	dir       string // the account's
 }
 
 // HeldBy finds the claude that has this session open, e.g. in a terminal: two on one session
@@ -212,11 +214,31 @@ func HeldBy(id, account string) *Holder {
 		for _, f := range files {
 			var h Holder
 			if ReadJSON(f, &h) && h.SessionID == id && h.Pid > 0 && syscall.Kill(h.Pid, 0) == nil {
+				h.dir = filepath.Dir(dir)
 				return &h
 			}
 		}
 	}
 	return nil
+}
+
+// StopJob ends a background job, which keeps its conversation. It takes a moment.
+func (h *Holder) StopJob() error {
+	cmd := exec.Command(Shell(), "-lc", "exec claude stop "+ShellQuote(h.JobID))
+	cmd.Env = os.Environ()
+	if h.dir != mainDir {
+		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+h.dir)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	for range 50 {
+		if syscall.Kill(h.Pid, 0) != nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("process %d is still running", h.Pid)
 }
 
 // Ago is "5 min ago".

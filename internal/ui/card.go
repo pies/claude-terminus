@@ -120,6 +120,7 @@ func alwaysLabel(suggestions []json.RawMessage) string {
 func (c *card) ask(box *gtk.Box, questions []question) {
 	direct := len(questions) == 1 && !questions[0].MultiSelect
 	chosen := make([]map[string]bool, len(questions))
+	own := make([]*gtk.Entry, len(questions))
 	send := gtk.NewButtonWithLabel("Answer")
 	send.AddCSSClass("suggested-action")
 	send.SetSensitive(false)
@@ -132,12 +133,38 @@ func (c *card) ask(box *gtk.Box, questions []question) {
 					picked = append(picked, o.Label)
 				}
 			}
+			if text := strings.TrimSpace(own[i].Text()); text != "" {
+				if !q.MultiSelect {
+					picked = nil
+				}
+				picked = append(picked, text)
+			}
 			if len(picked) == 0 {
 				return
 			}
 			answers[q.Question] = strings.Join(picked, ", ")
 		}
 		c.s.Answer(c.p, answers)
+	}
+	check := func() {
+		ready := true
+		for i, set := range chosen {
+			any := strings.TrimSpace(own[i].Text()) != ""
+			for _, on := range set {
+				any = any || on
+			}
+			ready = ready && any
+		}
+		send.SetSensitive(ready)
+		send.SetVisible(ready || !direct)
+	}
+	send.SetVisible(!direct)
+	for i := range questions {
+		e := gtk.NewEntry()
+		e.SetPlaceholderText("Something else…")
+		e.ConnectChanged(check)
+		e.ConnectActivate(answer)
+		own[i] = e
 	}
 	for i, q := range questions {
 		chosen[i] = map[string]bool{}
@@ -149,7 +176,7 @@ func (c *card) ask(box *gtk.Box, questions []question) {
 			if direct {
 				b := gtk.NewButton()
 				text.Append(wrapped(fmt.Sprintf("%d  %s", len(c.options)+1, o.Label)))
-				pick := func() { chosen[i][o.Label] = true; answer() }
+				pick := func() { own[i].SetText(""); chosen[i][o.Label] = true; answer() }
 				c.options = append(c.options, pick)
 				b.ConnectClicked(pick)
 				if o.Description != "" {
@@ -174,25 +201,16 @@ func (c *card) ask(box *gtk.Box, questions []question) {
 			}
 			b.ConnectToggled(func() {
 				chosen[i][o.Label] = b.Active()
-				ready := true
-				for _, set := range chosen {
-					any := false
-					for _, on := range set {
-						any = any || on
-					}
-					ready = ready && any
-				}
-				send.SetSensitive(ready)
+				check()
 			})
 			list.Append(b)
 		}
+		list.Append(own[i])
 		box.Append(list)
 	}
 	buttons := hbox(8)
-	if !direct {
-		send.ConnectClicked(answer)
-		buttons.Append(send)
-	}
+	send.ConnectClicked(answer)
+	buttons.Append(send)
 	skip := gtk.NewButtonWithLabel("Skip")
 	skipIt := func() { c.s.Deny(c.p, "The user skipped the question.") }
 	skip.ConnectClicked(skipIt)

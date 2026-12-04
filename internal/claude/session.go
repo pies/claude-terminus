@@ -39,6 +39,9 @@ type Permission struct {
 // IsQuestion says whether Claude asks something, rather than for a permission.
 func (p *Permission) IsQuestion() bool { return p.Req.ToolName == "AskUserQuestion" }
 
+// CanAllow is for what can be allowed without reading it here: not a question or a plan.
+func (p *Permission) CanAllow() bool { return !p.IsQuestion() && p.Req.ToolName != "ExitPlanMode" }
+
 // Name is the tool's name as Claude Code shows it.
 func (p *Permission) Name() string {
 	if p.Req.DisplayName != "" {
@@ -263,6 +266,7 @@ func (s *Session) SetModel(m ModelInfo) {
 		s.Model = m.ResolvedModel
 	}
 	s.ContextSize = 0
+	s.control("get_context_usage", nil)
 	s.View.Changed()
 }
 
@@ -750,7 +754,7 @@ func (s *Session) response(r *ControlResponse) {
 	kind, _, _ := strings.Cut(r.RequestID, "-")
 	if r.Subtype == "error" {
 		// A title, or the list of commands, is not worth a line in the conversation.
-		if kind != "init" && kind != "generate_session_title" && kind != "rename_session" {
+		if kind != "init" && kind != "generate_session_title" && kind != "rename_session" && kind != "get_context_usage" {
 			s.View.Note("Claude Code: "+r.Error, true)
 		}
 		return
@@ -767,6 +771,14 @@ func (s *Session) response(r *ControlResponse) {
 		}
 		if info.PermissionMode != "" {
 			s.Mode = info.PermissionMode
+		}
+		s.control("get_context_usage", nil)
+	case "get_context_usage":
+		var u struct {
+			Max int `json:"rawMaxTokens"`
+		}
+		if decode(r.Response, &u); u.Max > 0 {
+			s.ContextSize = u.Max
 		}
 	case "generate_session_title":
 		var t struct{ Title string }

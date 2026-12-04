@@ -199,6 +199,7 @@ func (w *Window) showTitle() {
 		title = w.project.Label() + " — " + title
 	}
 	w.SetTitle(title)
+	w.app.publish()
 	w.showUsage()
 }
 
@@ -350,7 +351,9 @@ func (w *Window) OpenSession(i *claude.SessionInfo, account, model string) {
 
 func (w *Window) openSession(i *claude.SessionInfo, account, model string, place placer) {
 	if slices.Contains(w.app.openIDs(), i.ID) {
-		w.app.focusSession(i.ID)
+		if c := w.app.session(i.ID); c != nil {
+			w.app.focus(c)
+		}
 		return
 	}
 	cwd := i.Cwd
@@ -384,11 +387,13 @@ func (w *Window) seen() {
 	if c := w.current(); c != nil && w.IsActive() {
 		w.active.view.SelectedPage().SetNeedsAttention(false)
 		w.app.WithdrawNotification(c.S.ID)
+		w.app.publish()
 	}
 }
 
 func (p *pane) update(c *Conversation) {
 	page, s, w := p.view.Page(c), c.S, p.win
+	w.app.publish()
 	page.SetTitle(c.Label())
 	page.SetTooltip(claude.ShortPath(s.Cwd))
 	icon := ""
@@ -458,6 +463,7 @@ func (w *Window) confirm(title, text string, f func(yes bool)) {
 func (w *Window) drop(t tab) {
 	delete(w.app.byTab, glib.InternObject(t).Native())
 	t.leave()
+	w.app.publish()
 	if c, ok := t.(*Conversation); ok {
 		w.app.WithdrawNotification(c.S.ID)
 		w.app.waits = append(w.app.waits, c.Close())
@@ -523,13 +529,16 @@ func (w *Window) state() windowState {
 			w.project.Remember(c.S.ID)
 		}
 	}
-	st := windowState{Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
+	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
 
 func (w *Window) restore(st windowState) {
 	w.project = st.Project
+	if st.ID != "" {
+		w.id = st.ID
+	}
 	w.showProject()
 	if st.Width > 0 && st.Height > 0 {
 		w.SetDefaultSize(st.Width, st.Height)

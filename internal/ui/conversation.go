@@ -92,11 +92,13 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	adj := c.scroll.VAdjustment()
 	adj.ConnectValueChanged(func() { c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40 })
-	adj.NotifyProperty("upper", func() {
-		if c.stick {
-			glib.IdleAdd(c.toBottom)
-		}
-	})
+	for _, change := range []string{"upper", "page-size"} {
+		adj.NotifyProperty(change, func() {
+			if c.stick {
+				glib.IdleAdd(c.toBottom)
+			}
+		})
+	}
 	// A click in the conversation gives the focus back to the prompt.
 	c.endClicks = onRelease(c.scroll, func() {
 		glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
@@ -220,7 +222,30 @@ func (c *Conversation) Label() string {
 func (c *Conversation) held(h *claude.Holder) {
 	text := fmt.Sprintf("Another Claude has this session open (process %d). Close it there to go on with it here.", h.Pid)
 	if h.JobID != "" {
-		text = fmt.Sprintf("This session runs in the background as job %s. It can be opened here once the job has ended.", h.JobID)
+		body := wrapped(fmt.Sprintf("It runs in the background as job %s. Stopping the job keeps the conversation, which then goes on here.", h.JobID), "dim-label")
+		var r *gtk.ListBoxRow
+		busy := false
+		r = c.card("This session is open elsewhere.", body, "Stop It and Continue Here", func() {
+			if busy {
+				return
+			}
+			busy = true
+			body.SetText("Stopping…")
+			go func() {
+				err := h.StopJob()
+				c.later(func() {
+					busy = false
+					if err != nil {
+						body.SetText("The job could not be stopped: " + err.Error())
+						return
+					}
+					c.list.Remove(r)
+					c.start()
+					c.Focus()
+				})
+			}()
+		})
+		return
 	}
 	c.card("This session is open elsewhere.", wrapped(text, "dim-label"), "Try Again", nil)
 }
@@ -472,6 +497,14 @@ func (c *Conversation) Ask(p *claude.Permission) {
 }
 
 func (c *Conversation) Settled(p *claude.Permission) {
+	for _, k := range c.cards {
+		if k.p == p && k.StateFlags()&gtk.StateFlagFocusWithin != 0 {
+			defer c.Focus() // it was in the card, which goes away
+		}
+	}
+	if c.pane != nil {
+		c.pane.win.app.WithdrawNotification(c.S.ID)
+	}
 	c.cards = slices.DeleteFunc(c.cards, func(r *card) bool {
 		if r.p != p {
 			return false
@@ -534,6 +567,8 @@ func (c *Conversation) afterClick() {
 		return
 	}
 	switch w := root.Focus().(type) {
+	case *gtk.Text: // a field to type in, as in a question
+		return
 	case *gtk.Label:
 		if _, _, ok := w.SelectionBounds(); ok {
 			c.copyFrom = func() string {

@@ -7,6 +7,7 @@ import (
 	"iter"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -20,6 +21,8 @@ import (
 
 // App has the windows and remembers their tabs for the next start.
 type App struct {
+	publishing bool
+	published  string
 	*adw.Application
 	style   *Style
 	windows []*Window
@@ -46,6 +49,7 @@ type tabState struct {
 }
 
 type windowState struct {
+	ID        string           `json:"id,omitempty"`
 	Project   *project.Project `json:"project,omitempty"`
 	Closed    int64            `json:"closed,omitempty"` // when
 	Width     int              `json:"width"`
@@ -80,6 +84,7 @@ func (a *App) Show() *Window {
 		a.style = NewStyle()
 		addIcons()
 		a.actions()
+		a.exportStatus()
 		var st state
 		claude.ReadJSON(stateFile(), &st)
 		a.account = st.Account
@@ -158,22 +163,26 @@ func (a *App) actions() {
 	add("zoom-out", zoom(func(z float64) float64 { return z / 1.1 }))
 	add("zoom-reset", zoom(func(float64) float64 { return 1 }))
 	focus := gio.NewSimpleAction("focus-session", glibv2.NewVariantType("s"))
-	focus.ConnectActivate(func(v *glibv2.Variant) { a.focusSession(v.String()) })
+	focus.ConnectActivate(func(v *glibv2.Variant) {
+		if c := a.session(v.String()); c != nil {
+			a.focus(c)
+		}
+	})
 	a.AddAction(focus)
+	// The request may have been answered meanwhile, and another one may wait: that isn't it.
+	allow := gio.NewSimpleAction("allow", glibv2.NewVariantType("s"))
+	allow.ConnectActivate(func(v *glibv2.Variant) {
+		id, request, _ := strings.Cut(v.String(), " ")
+		if c := a.session(id); c != nil && len(c.S.Pending) > 0 && c.S.Pending[0].ID == request {
+			a.allow(id)
+		}
+	})
+	a.AddAction(allow)
 	for action, keys := range appKeys {
 		a.SetAccelsForAction(action, keys)
 	}
 	for n := 1; n <= 9; n++ {
 		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
-	}
-}
-
-func (a *App) focusSession(id string) {
-	for c := range a.conversations() {
-		if c.S.ID == id && c.pane != nil {
-			a.focus(c)
-			return
-		}
 	}
 }
 
@@ -222,6 +231,9 @@ func (a *App) attention(c *Conversation, what string) {
 		body := c.S.WaitingText()
 		if p := c.S.Pending; len(p) > 0 && !p[0].IsQuestion() {
 			body += "\n" + p[0].Detail()
+			if p[0].CanAllow() {
+				n.AddButtonWithTarget("Allow", "app.allow", glibv2.NewVariantString(c.S.ID+" "+p[0].ID))
+			}
 		}
 		n.SetBody(body)
 		n.SetPriority(gio.NotificationPriorityHigh)
@@ -232,6 +244,7 @@ func (a *App) attention(c *Conversation, what string) {
 		n.SetBody("Claude is done")
 	}
 	n.SetDefaultActionAndTarget("app.focus-session", glibv2.NewVariantString(c.S.ID))
+	n.AddButtonWithTarget("Open", "app.focus-session", glibv2.NewVariantString(c.S.ID))
 	a.SendNotification(c.S.ID, n)
 }
 
