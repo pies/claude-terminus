@@ -52,3 +52,4 @@ tabbar tab:selected { background-color: alpha(currentColor, 0.17); }
 list.launcher-list { background: transparent; }
 list.launcher-list row { border-radius: 8px; }
 .launcher-heading { margin: 14px 8px 6px 8px; }
+.usage-tick { background-color: @window_fg_color; border-radius: 1px; }

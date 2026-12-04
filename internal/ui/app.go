@@ -29,7 +29,8 @@ type App struct {
 	saving  bool
 	frozen  bool // quitting: what is saved stays
 	waits   []func()
-	dropOn  *pane // a tab was dropped on its conversation
+	usage   map[string]*usage // by account
+	dropOn  *pane             // a tab was dropped on its conversation
 }
 
 type tabState struct {
@@ -63,12 +64,13 @@ type state struct {
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
 
 func NewApp(application *adw.Application) *App {
-	return &App{Application: application, byTab: map[uintptr]*Conversation{}}
+	return &App{Application: application, byTab: map[uintptr]*Conversation{}, usage: map[string]*usage{}}
 }
 
 // Show brings up the windows of last time, or the ones that are open.
 func (a *App) Show() *Window {
-	if a.style == nil {
+	first := a.style == nil
+	if first {
 		a.style = NewStyle()
 		addIcons()
 		a.actions()
@@ -93,6 +95,9 @@ func (a *App) Show() *Window {
 		w = a.newWindow()
 	}
 	w.Present()
+	if first {
+		a.readUsage()
+	}
 	return w
 }
 
@@ -126,7 +131,7 @@ var appKeys = map[string][]string{
 	"win.focus-left": {"<Alt>Left"}, "win.focus-right": {"<Alt>Right"}, "win.focus-up": {"<Alt>Up"}, "win.focus-down": {"<Alt>Down"},
 	"win.swap-left": {"<Alt><Shift>Left"}, "win.swap-right": {"<Alt><Shift>Right"},
 	"win.swap-up": {"<Alt><Shift>Up"}, "win.swap-down": {"<Alt><Shift>Down"},
-	"app.new-window": {"<Ctrl><Shift>n"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
+	"app.new-window": {"<Ctrl><Shift>n"}, "win.all-sessions": {"<Ctrl><Shift>s"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
 	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
 	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
 }
@@ -159,13 +164,20 @@ func (a *App) actions() {
 
 func (a *App) focusSession(id string) {
 	for _, c := range a.byTab {
-		if p := c.pane; c.S.ID == id && p != nil {
-			p.view.SetSelectedPage(p.view.Page(c))
-			p.win.activate(p)
-			p.win.Present()
-			c.Focus()
+		if c.S.ID == id && c.pane != nil {
+			a.focus(c)
 			return
 		}
+	}
+}
+
+// focus goes to a conversation's tab.
+func (a *App) focus(c *Conversation) {
+	if p := c.pane; p != nil {
+		p.view.SetSelectedPage(p.view.Page(c))
+		p.win.activate(p)
+		p.win.Present()
+		c.Focus()
 	}
 }
 

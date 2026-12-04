@@ -26,6 +26,7 @@ type Window struct {
 	title      *adw.WindowTitle
 	project    *project.Project // nil: a window without a name
 	projectBtn *gtk.MenuButton
+	usageBtn   *gtk.MenuButton
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
 	force      bool
@@ -43,6 +44,9 @@ func (a *App) newWindow() *Window {
 	w.projectBtn = w.newProjectButton()
 	w.showProject()
 	header.PackStart(w.projectBtn)
+	header.PackEnd(w.mainMenu())
+	w.usageBtn = w.newUsageButton()
+	header.PackEnd(w.usageBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -65,6 +69,34 @@ func (a *App) newWindow() *Window {
 	})
 	w.ConnectCloseRequest(w.closeRequest)
 	return w
+}
+
+func (w *Window) mainMenu() *gtk.MenuButton {
+	menu := gio.NewMenu()
+	for _, section := range [][][2]string{
+		{{"New Window", "app.new-window"}, {"All Sessions…", "win.all-sessions"}, {"Projects…", "win.projects"}},
+		{{"Quit", "app.quit"}},
+	} {
+		part := gio.NewMenu()
+		for _, item := range section {
+			part.Append(item[0], item[1])
+		}
+		menu.AppendSection("", part)
+	}
+	b := gtk.NewMenuButton()
+	b.SetIconName("open-menu-symbolic")
+	b.SetMenuModel(menu)
+	b.SetPrimary(true)
+	b.SetTooltipText("Main menu")
+	b.Popover().ConnectClosed(w.refocus)
+	return b
+}
+
+// refocus gives the focus back to the prompt after a menu or dialog.
+func (w *Window) refocus() {
+	if w.active != nil {
+		w.active.refocus()
+	}
 }
 
 func (a *App) conversation(page *adw.TabPage) *Conversation {
@@ -129,6 +161,7 @@ func (w *Window) showTitle() {
 		title = w.project.Label() + " — " + title
 	}
 	w.SetTitle(title)
+	w.showUsage()
 }
 
 func (w *Window) actions() {
@@ -139,6 +172,11 @@ func (w *Window) actions() {
 	}
 	add("new-here", w.newHere)
 	add("launch", w.launchTab)
+	add("all-sessions", func() {
+		if w.VisibleDialog() == nil {
+			w.overview()
+		}
+	})
 	add("projects", func() {
 		if w.VisibleDialog() == nil {
 			w.manageProjects()

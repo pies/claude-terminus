@@ -133,11 +133,7 @@ func (w *Window) showProject() {
 
 func (w *Window) projectMenu() *gtk.Popover {
 	box, pop := vbox(0, "split-menu"), gtk.NewPopover()
-	run := func() {
-		if w.active != nil {
-			w.active.refocus()
-		}
-	}
+	run := w.refocus
 	pop.ConnectClosed(func() {
 		// Later, when this window has the focus again: the shell gives it to a new one only then.
 		glib.TimeoutAdd(100, func() bool { run(); return false })
@@ -324,8 +320,8 @@ func (w *Window) projectSettings(then func()) {
 	d.ConnectClosed(func() {
 		if then != nil {
 			then()
-		} else if w.active != nil {
-			w.active.refocus()
+		} else {
+			w.refocus()
 		}
 	})
 	d.Present(w)
@@ -397,11 +393,7 @@ func (w *Window) manageProjects() {
 	content.AddTopBar(header)
 	content.SetContent(page)
 	d.SetChild(content)
-	d.ConnectClosed(func() {
-		if w.active != nil {
-			w.active.refocus()
-		}
-	})
+	d.ConnectClosed(w.refocus)
 	d.Present(w)
 }
 
