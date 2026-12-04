@@ -143,6 +143,29 @@ func TestTasksAndTodos(t *testing.T) {
 	if last := o.sent[len(o.sent)-1]; !strings.Contains(last, `"background_tasks"`) {
 		t.Error(last)
 	}
+	// So does a prompt, also for what starts before Claude has read it.
+	count := func() (n int) {
+		for _, m := range o.sent {
+			n += strings.Count(m, `"background_tasks"`)
+		}
+		return n
+	}
+	s.Busy = true
+	s.Prompt("wait", nil)
+	if count() != 2 {
+		t.Error(count(), "after a prompt")
+	}
+	feed(`{"type":"system","subtype":"task_started","task_id":"L","tool_use_id":"l","is_backgrounded":false,"task_type":"local_bash"}`)
+	if count() != 3 {
+		t.Error(count(), "for a late command")
+	}
+	feed(`{"type":"system","subtype":"task_updated","task_id":"L","patch":{"is_backgrounded":true}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"l","content":"ok"}]}}`,
+		`{"type":"system","subtype":"task_started","task_id":"L2","tool_use_id":"l2","is_backgrounded":false,"task_type":"local_bash"}`,
+		`{"type":"system","subtype":"task_updated","task_id":"L2","patch":{"status":"completed"}}`)
+	if count() != 3 {
+		t.Error(count(), "after it was read")
+	}
 	feed(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"B","task_type":"local_bash","description":"make"},{"task_id":"M","task_type":"local_bash","description":"watch"},{"task_id":"A","task_type":"local_agent"}]}`,
 		`{"type":"system","subtype":"task_updated","task_id":"B","patch":{"is_backgrounded":true}}`,
 		`{"type":"system","subtype":"task_updated","task_id":"A","patch":{"is_backgrounded":true}}`)

@@ -115,6 +115,7 @@ type Session struct {
 	subTools  map[string]subTool
 	text      map[string]string // of messages streaming in
 	current   string            // the message streaming in
+	unread    bool              // Claude was busy when the last prompt was sent
 	waits     map[string]string // task Claude waits for -> the tool call that started it
 	monitors  map[string]bool   // tasks started by the Monitor tool
 	nextID    int
@@ -147,7 +148,7 @@ func (s *Session) forget() {
 func (s *Session) Started(out Sender) {
 	s.Out, s.Busy, s.Error, s.Compacting = out, false, "", false
 	s.Background, s.Agents, s.Pending = nil, nil, nil
-	s.waits = map[string]string{}
+	s.waits, s.unread = map[string]string{}, false
 	out.Send(map[string]any{"type": "control_request", "request_id": "init",
 		"request": map[string]any{"subtype": "initialize"}})
 }
@@ -159,7 +160,7 @@ func (s *Session) Stopped() {
 		s.settle(p, "Not answered")
 	}
 	s.Background, s.Agents = nil, nil
-	s.waits = map[string]string{}
+	s.waits, s.unread = map[string]string{}, false
 }
 
 func (s *Session) control(subtype string, fields map[string]any) {
@@ -194,6 +195,11 @@ func (s *Session) Prompt(text string, images []Image) {
 		content = blocks
 	}
 	s.Out.Send(userMessage(content))
+	if s.Busy && !strings.HasPrefix(text, "/") {
+		// Claude reads it after the current step: what runs needn't keep it from that.
+		s.unread = true
+		s.ToBackground()
+	}
 	s.Busy, s.Error, s.Interrupted = true, "", false
 	s.Turns++
 	// In this mode Claude Code names no session by itself.
@@ -532,6 +538,9 @@ func (s *Session) task(m *Message) {
 		waited := m.IsBackgrounded != nil && !*m.IsBackgrounded
 		if waited {
 			s.waits[m.TaskID] = m.ToolUseID
+			if s.unread { // it was about to start this
+				s.ToBackground()
+			}
 		}
 		if m.TaskType == "local_agent" && agent < 0 {
 			kind := m.SubagentType
@@ -653,6 +662,7 @@ func (s *Session) results(m *Message) {
 			}
 			continue
 		}
+		s.unread = s.unread && m.ParentToolUseID != "" // an agent's step is none of Claude's
 		for task, tool := range s.waits {
 			if tool == b.ToolUseID {
 				delete(s.waits, task)
@@ -796,7 +806,7 @@ func (s *Session) response(r *ControlResponse) {
 func (s *Session) result(m *Message) {
 	s.Compacting, s.Retry = false, ""
 	s.Busy = m.QueuedTurns > 0
-	s.waits = map[string]string{}
+	s.waits, s.unread = map[string]string{}, false
 	size := m.ModelUsage[s.Model].ContextWindow
 	if size == 0 {
 		for _, u := range m.ModelUsage {
