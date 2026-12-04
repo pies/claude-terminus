@@ -342,7 +342,7 @@ func (w *Window) closePage(page *adw.TabPage) {
 		}
 		w.view.ClosePageFinish(page, yes)
 	}
-	if c != nil && c.S.Busy {
+	if c != nil && c.Working() {
 		w.confirm("Close this tab?", "Claude is still working here. You can open the session again later.", finish)
 		return
 	}
@@ -361,7 +361,7 @@ func (w *Window) closeRequest() bool {
 	}
 	busy := 0
 	for _, c := range w.conversations() {
-		if c.S.Busy {
+		if c.Working() {
 			busy++
 		}
 	}

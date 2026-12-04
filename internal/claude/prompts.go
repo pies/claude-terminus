@@ -116,6 +116,30 @@ func Ranked[T any](items []T, q string, key func(T) string) []T {
 	return append(exact, loose...)
 }
 
+// RankedNames are the names of commands or files that match, as Ranked, but those where q
+// starts the name come first, then those where it starts a part of it.
+func RankedNames[T any](items []T, q string, key func(T) string) []T {
+	out := slices.Clone(Ranked(items, q, key))
+	if q == "" {
+		return out
+	}
+	q = strings.ToLower(q)
+	place := func(it T) int {
+		k := strings.ToLower(key(it))
+		if strings.HasPrefix(k, q) {
+			return 0
+		}
+		for _, sep := range []string{"/", ":", "-", "_", ".", " "} {
+			if strings.Contains(k, sep+q) {
+				return 1
+			}
+		}
+		return 2
+	}
+	slices.SortStableFunc(out, func(a, b T) int { return place(a) - place(b) })
+	return out
+}
+
 func subsequence(text, q string) bool {
 	for _, r := range q {
 		i := strings.IndexRune(text, r)

@@ -218,30 +218,6 @@ func noteRow(text string, isError bool) *gtk.ListBoxRow {
 	return row(l, "conv-note")
 }
 
-func shellRow(s *claude.ShellItem) *gtk.ListBoxRow {
-	box := vbox(4, "conv-shell")
-	line := hbox(8)
-	mark := label("!", "conv-shell-mark")
-	mark.SetVAlign(gtk.AlignStart)
-	cmd := wrapped(s.Command)
-	cmd.SetSelectable(true)
-	line.Append(mark)
-	line.Append(cmd)
-	box.Append(line)
-	for _, part := range []struct{ text, css string }{{s.Out, "dim-label"}, {s.Err, "error"}} {
-		if part.text == "" {
-			continue
-		}
-		l := label(cutLines(part.text, 50), part.css)
-		l.SetWrap(true)
-		l.SetWrapMode(pango.WrapChar)
-		l.SetSelectable(true)
-		l.SetMarginStart(18)
-		box.Append(l)
-	}
-	return row(box, "conv-user-row")
-}
-
 func cutLines(text string, limit int) string {
 	lines := strings.Split(text, "\n")
 	if len(lines) <= limit {

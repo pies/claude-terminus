@@ -48,7 +48,12 @@ type Conversation struct {
 	cards     []*card
 	bar       *sessionBar
 	entry     *promptEntry
+	promptBox *gtk.Box
 	mark      *gtk.Label
+	suggest   *suggestions
+	search    *promptSearch
+	shell     bool      // the prompt is a ! command
+	running   *shellRow // the ! command that runs
 	hintBox   *gtk.Label
 	status    *gtk.Label
 	spinner   *adw.Spinner
@@ -144,22 +149,34 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.mark.SetVAlign(gtk.AlignStart)
 	c.hintBox = label("", "caption", "dim-label")
 	c.hintBox.SetVisible(false)
-	prompt := hbox(0, "conv-prompt")
-	prompt.Append(c.mark)
-	prompt.Append(scroll)
-	prompt.Append(c.hintBox)
+	c.promptBox = hbox(0, "conv-prompt")
+	c.promptBox.Append(c.mark)
+	c.promptBox.Append(scroll)
+	c.promptBox.Append(c.hintBox)
+	c.suggest = newSuggestions(c)
+	c.search = newPromptSearch(c, c.promptBox)
 
 	box := vbox(6)
 	box.SetMarginTop(6)
 	box.SetMarginBottom(4)
 	box.Append(line)
 	box.Append(c.attach)
-	box.Append(prompt)
+	box.Append(c.promptBox)
+	box.Append(c.suggest)
 	return box
 }
 
-// Focus puts the cursor in the prompt.
-func (c *Conversation) Focus() { c.entry.GrabFocus() }
+// Focus puts the cursor in the prompt, or in the line for answers of a command that runs.
+func (c *Conversation) Focus() {
+	if c.running != nil {
+		c.running.input.GrabFocusWithoutSelecting()
+	} else {
+		c.entry.GrabFocus()
+	}
+}
+
+// Working is whether something would be stopped by closing the conversation.
+func (c *Conversation) Working() bool { return c.S.Busy || c.running != nil }
 
 // --- process -------------------------------------------------------------------------
 
@@ -276,6 +293,10 @@ func (c *Conversation) later(f func()) {
 func (c *Conversation) Close() (wait func()) {
 	c.closed = true
 	c.endClicks()
+	c.search.pop.Unparent()
+	if c.running != nil {
+		c.running.cmd.Hangup()
+	}
 	p := c.proc
 	c.proc = nil
 	if p == nil {
@@ -327,7 +348,9 @@ func (c *Conversation) load() {
 		case it.Tool != nil:
 			c.ToolCall(it.Tool)
 		case it.Shell != nil:
-			c.add(shellRow(it.Shell))
+			r := newShellRow(it.Shell.Command)
+			r.finish(it.Shell.Out, it.Shell.Err)
+			c.add(r)
 		default:
 			c.add(newTextRow(it.Text, c.S.Cwd))
 		}
@@ -403,9 +426,12 @@ func (c *Conversation) Changed() {
 	case s.Retry != "":
 		text = s.Retry
 	}
+	if !s.Busy {
+		text = "Running your command: what you type goes to it (Ctrl+C stops it)"
+	}
 	c.status.SetText(text)
-	c.status.SetVisible(s.Busy)
-	c.spinner.SetVisible(s.Busy)
+	c.status.SetVisible(c.Working())
+	c.spinner.SetVisible(c.Working())
 	c.toBack.SetVisible(s.Busy && s.Waits())
 	c.bar.update()
 	c.OnChange()
@@ -440,9 +466,25 @@ func (c *Conversation) afterClick() {
 			}
 		}
 	}
-	if !c.entry.HasFocus() {
-		c.entry.GrabFocus()
+	if c.running != nil && c.running.input.StateFlags()&gtk.StateFlagFocusWithin != 0 {
+		return
 	}
+	if !c.entry.HasFocus() {
+		c.Focus()
+	}
+}
+
+// copySelected copies what was selected in the conversation before the prompt got the focus.
+func (c *Conversation) copySelected() bool {
+	if c.copyFrom == nil {
+		return false
+	}
+	text := c.copyFrom()
+	c.copyFrom = nil
+	if text != "" {
+		c.entry.Clipboard().SetText(text)
+	}
+	return text != ""
 }
 
 // --- the prompt ------------------------------------------------------------------------
@@ -451,6 +493,9 @@ func (c *Conversation) afterClick() {
 func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 	ctrl := mods == gdk.ControlMask
 	enter := key == gdk.KEY_Return || key == gdk.KEY_KP_Enter
+	if c.suggest.key(key, mods) {
+		return true
+	}
 	if key == gdk.KEY_ISO_Left_Tab || key == gdk.KEY_Tab && mods == gdk.ShiftMask {
 		c.S.CycleMode()
 		return true
@@ -468,6 +513,10 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		}
 	}
 	switch {
+	case !c.shell && key == gdk.KEY_exclam && c.entry.empty():
+		c.setShell(true)
+	case c.shell && key == gdk.KEY_BackSpace && mods == 0 && c.entry.cursor().IsStart() && !c.entry.Buffer().HasSelection():
+		c.setShell(false)
 	case enter && mods == 0:
 		text, at := []rune(c.entry.text()), c.entry.cursor().Offset()
 		if at > 0 && text[at-1] == '\\' { // "\" + Enter: a new line
@@ -479,6 +528,10 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		}
 	case key == gdk.KEY_Escape && mods == 0:
 		switch {
+		case c.running != nil:
+			c.running.cmd.Interrupt()
+		case c.shell && c.entry.empty():
+			c.setShell(false)
 		case c.S.Busy:
 			c.S.Interrupt()
 		case time.Since(c.escAt) < 800*time.Millisecond:
@@ -506,28 +559,26 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 			c.entry.Emit("move-cursor", gtk.MovementDisplayLines, 1, false)
 		}
 		return ctrl
+	case ctrl && key == gdk.KEY_r:
+		c.search.start()
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()
 	case ctrl && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():
-		if c.copyFrom != nil {
-			text := c.copyFrom()
-			c.copyFrom = nil
-			if text != "" {
-				c.entry.Clipboard().SetText(text)
-				return true
-			}
-		}
-		if c.S.Busy && c.entry.empty() && len(c.images) == 0 {
+		switch {
+		case c.copySelected():
+		case c.running != nil:
+			c.running.cmd.Interrupt()
+		case c.S.Busy && c.entry.empty() && len(c.images) == 0:
 			c.S.Interrupt()
-		} else {
+		default:
 			c.clearInput()
 		}
 	case ctrl && key == gdk.KEY_l:
 		c.clearInput()
 	case ctrl && key == gdk.KEY_s:
-		if text := c.entry.text(); strings.TrimSpace(text) != "" {
-			c.stash = text
-			c.entry.set("", true)
+		if strings.TrimSpace(c.entry.text()) != "" {
+			c.stash = c.prompt()
+			c.setPrompt("", true)
 			c.hint("Put aside, back after the next prompt", 3000)
 		} else {
 			c.unstash()
@@ -550,15 +601,35 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 	return true
 }
 
+// prompt is what is being typed, as it is kept in the history: a command with its "!".
+func (c *Conversation) prompt() string {
+	if c.shell {
+		return "! " + c.entry.text()
+	}
+	return c.entry.text()
+}
+
+// setPrompt puts a text in the prompt, without suggestions for it.
+func (c *Conversation) setPrompt(text string, atEnd bool) {
+	command, shell := strings.CutPrefix(text, "!")
+	c.setShell(shell)
+	if shell {
+		text = strings.TrimLeft(command, " ")
+	}
+	c.suggest.quiet = true
+	c.entry.set(text, atEnd)
+	c.suggest.quiet = false
+}
+
 func (c *Conversation) unstash() {
 	if c.stash != "" {
-		c.entry.set(c.stash, true)
+		c.setPrompt(c.stash, true)
 		c.stash = ""
 	}
 }
 
 func (c *Conversation) clearInput() {
-	c.entry.set("", true)
+	c.setPrompt("", true)
 	c.images = nil
 	c.showImages()
 	c.histI = -1
@@ -572,7 +643,7 @@ func (c *Conversation) recall(step int) bool {
 			return false
 		}
 		c.history = claude.FolderPrompts(c.Account, c.S.Cwd)
-		c.draft = c.entry.text()
+		c.draft = c.prompt()
 	}
 	i := c.histI + step
 	if i >= len(c.history) {
@@ -584,7 +655,7 @@ func (c *Conversation) recall(step int) bool {
 		text = c.history[i]
 	}
 	// Going back the cursor is at the start, so that Up goes on; forward at the end.
-	c.entry.set(text, step < 0)
+	c.setPrompt(text, step < 0)
 	c.showPosition()
 	return true
 }
@@ -610,26 +681,34 @@ func (c *Conversation) hint(text string, ms uint) {
 }
 
 func (c *Conversation) submit() {
-	text := strings.TrimSpace(c.entry.ed.Full(c.entry.text()))
-	if text == "" && len(c.images) == 0 {
-		return
+	if !c.shell && strings.HasPrefix(c.entry.text(), "!") {
+		c.setPrompt(c.entry.text(), true) // pasted with its "!"
 	}
-	if c.S.Out == nil {
+	shell, text := c.shell, strings.TrimSpace(c.entry.ed.Full(c.entry.text()))
+	switch {
+	case text == "" && (shell || len(c.images) == 0):
+		return
+	case c.S.Out == nil:
 		c.hint("Claude is not running", 2000)
 		return
-	}
-	if strings.HasPrefix(text, "!") {
-		c.hint("! commands are not there yet", 3000)
+	case shell && c.running != nil:
+		c.hint("Another command is running", 2000)
 		return
 	}
-	if text != "" {
+	if shell {
+		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, "! "+text)
+	} else if text != "" {
 		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, text)
 	}
-	c.entry.set("", true)
+	c.setPrompt("", true)
 	c.histI = -1
 	c.showPosition()
 	c.unstash()
-	c.send(text)
+	if shell {
+		c.runShell(text)
+	} else {
+		c.send(text)
+	}
 }
 
 func (c *Conversation) send(text string) {
