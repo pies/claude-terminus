@@ -28,6 +28,8 @@ type Window struct {
 	project    *project.Project // nil: a window without a name
 	projectBtn *gtk.MenuButton
 	usageBtn   *gtk.MenuButton
+	vaultBtn   *gtk.MenuButton
+	vaultBar   *vaultBar
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
 	force      bool
@@ -48,6 +50,8 @@ func (a *App) newWindow() *Window {
 	header.PackEnd(w.mainMenu())
 	w.usageBtn = w.newUsageButton()
 	header.PackEnd(w.usageBtn)
+	w.vaultBtn = w.newVaultButton()
+	header.PackEnd(w.vaultBtn)
 	if a.todoList() != nil {
 		header.PackEnd(iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo))
 	}
@@ -62,6 +66,8 @@ func (a *App) newWindow() *Window {
 	w.stack.AddNamed(w.root, "tabs")
 	content := adw.NewToolbarView()
 	content.AddTopBar(header)
+	w.vaultBar = newVaultBar(w)
+	content.AddTopBar(w.vaultBar)
 	content.SetContent(w.stack)
 	w.SetContent(content)
 	w.actions()
@@ -70,6 +76,7 @@ func (a *App) newWindow() *Window {
 		if w.IsActive() {
 			w.seen()
 		}
+		a.present()
 	})
 	w.ConnectCloseRequest(w.closeRequest)
 	return w

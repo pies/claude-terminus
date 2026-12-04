@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"claude-terminus/internal/vault"
+	"strings"
+
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -157,11 +160,37 @@ func (a *App) showPreferences() {
 
 	page := adw.NewPreferencesPage()
 	page.Add(text)
+	on := adw.NewSwitchRow()
+	on.SetTitle("AWS Vault")
+	on.SetSubtitle("For all sessions, unless their project's settings say otherwise")
+	on.SetActive(a.vault.On)
+	on.NotifyProperty("active", func() { a.vault.On = on.Active(); a.vaultChanged() })
+	aws := adw.NewPreferencesGroup()
+	aws.SetTitle("AWS")
+	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when Claude needs it and you are there.")
+	aws.Add(on)
+	aws.Add(a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
+	page.Add(aws)
 	d := adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
-	d.SetContentHeight(360)
+	d.SetContentHeight(480)
 	d.Add(page)
 	d.ConnectClosed(w.refocus)
 	d.Present(w)
+}
+
+func (a *App) vaultCommandRow(now, title string, set func(string)) *adw.EntryRow {
+	row := adw.NewEntryRow()
+	row.SetTitle(title)
+	row.SetText(now)
+	row.SetShowApplyButton(true)
+	row.ConnectChanged(func() {
+		row.RemoveCSSClass("error")
+		if _, ok := vault.Parse(row.Text()); !ok && strings.TrimSpace(row.Text()) != "" {
+			row.AddCSSClass("error")
+		}
+	})
+	row.ConnectApply(func() { set(strings.TrimSpace(row.Text())); a.vaultChanged() })
+	return row
 }

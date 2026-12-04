@@ -18,14 +18,19 @@ import (
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/todo"
+	"claude-terminus/internal/vault"
 )
 
 // App has the windows and remembers their tabs for the next start.
 type App struct {
-	todo       *todo.Compiler
-	noTodo     bool
-	publishing bool
-	published  string
+	todo        *todo.Compiler
+	noTodo      bool
+	vault       *vaultSettings
+	vaults      *vault.Server
+	vaultAsked  bool
+	vaultWarned map[*vault.Vault]bool
+	publishing  bool
+	published   string
 	*adw.Application
 	style   *Style
 	windows []*Window
@@ -67,12 +72,13 @@ type windowState struct {
 }
 
 type state struct {
-	Font     string        `json:"font,omitempty"` // "": GNOME's monospace font
-	FontSize float64       `json:"font_size,omitempty"`
-	Account  string        `json:"account,omitempty"`
-	Zoom     float64       `json:"zoom,omitempty"`
-	Windows  []windowState `json:"windows"`
-	Closed   []windowState `json:"closed,omitempty"` // projects
+	Font     string         `json:"font,omitempty"` // "": GNOME's monospace font
+	FontSize float64        `json:"font_size,omitempty"`
+	Account  string         `json:"account,omitempty"`
+	Zoom     float64        `json:"zoom,omitempty"`
+	Vault    *vaultSettings `json:"aws_vault,omitempty"`
+	Windows  []windowState  `json:"windows"`
+	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -80,7 +86,7 @@ func stateFile() string { return filepath.Join(claude.StateHome(), "claude-termi
 var theApp *App // for links, which are in no window while they are made
 
 func NewApp(application *adw.Application) *App {
-	theApp = &App{Application: application, byTab: map[uintptr]tab{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, vaultWarned: map[*vault.Vault]bool{}, usage: map[string]*usage{}}
 	return theApp
 }
 
@@ -95,6 +101,7 @@ func (a *App) Show() *Window {
 		var st state
 		claude.ReadJSON(stateFile(), &st)
 		a.account = st.Account
+		a.setUpVaults(st.Vault)
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
 		a.style.Family = st.Font
 		if st.FontSize > 0 {
@@ -175,6 +182,16 @@ func (a *App) actions() {
 		}
 	})
 	a.AddAction(allow)
+	renew := gio.NewSimpleAction("renew-vault", glibv2.NewVariantType("s"))
+	renew.ConnectActivate(func(id *glibv2.Variant) {
+		for _, w := range a.windows {
+			if v := w.usedVault(); v != nil && w.id == id.String() {
+				w.Present()
+				v.Renew()
+			}
+		}
+	})
+	a.AddAction(renew)
 	for _, group := range shortcuts {
 		for _, k := range group.keys {
 			if k.action != "" {
@@ -265,7 +282,7 @@ func (a *App) saveNow() {
 	if a.frozen {
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Closed: a.closed}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
@@ -286,6 +303,9 @@ func (a *App) Quit() {
 		a.saveNow()
 	}
 	a.frozen = true
+	if a.vaults != nil {
+		a.vaults.Stop()
+	}
 	for _, w := range slices.Clone(a.windows) {
 		w.end()
 	}

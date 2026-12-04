@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
@@ -33,6 +34,7 @@ type sessionStatus struct {
 	Detail     string `json:"detail"`
 	CanAllow   bool   `json:"can_allow"`
 	Background string `json:"background"`
+	Vault      bool   `json:"vault"`
 }
 
 // windowStatus says which GNOME window is which: GTK gives each this D-Bus path, so that the
@@ -95,9 +97,10 @@ func (a *App) statusCall(method, id string) *glib.Variant {
 
 func (a *App) status() string {
 	st := struct {
-		Sessions []sessionStatus `json:"sessions"`
-		Windows  []windowStatus  `json:"windows"`
-	}{[]sessionStatus{}, []windowStatus{}}
+		Sessions  []sessionStatus `json:"sessions"`
+		Windows   []windowStatus  `json:"windows"`
+		VaultLeft *int            `json:"vault_left"` // seconds (full minutes), of the AWS session that ends first
+	}{Sessions: []sessionStatus{}, Windows: []windowStatus{}}
 	for _, w := range a.windows {
 		if w.closing {
 			continue
@@ -118,6 +121,13 @@ func (a *App) status() string {
 				s.Waiting, s.CanAllow = c.S.WaitingText(), p.CanAllow()
 				if !p.IsQuestion() {
 					s.Detail = p.Detail()
+				}
+			}
+			if s.Vault = c.vault != nil; s.Vault {
+				if v := c.vault.Status(); v.Ready {
+					if left := int(time.Until(v.Until).Minutes()) * 60; st.VaultLeft == nil || left < *st.VaultLeft {
+						st.VaultLeft = &left
+					}
 				}
 			}
 			st.Sessions = append(st.Sessions, s)

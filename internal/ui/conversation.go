@@ -18,6 +18,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/vault"
 )
 
 const maxImage = 8 << 20 // bytes of a dropped picture
@@ -38,6 +39,7 @@ type Conversation struct {
 	proc      *claude.Process
 	resume    bool
 	login     *gtk.ListBoxRow // the card that asks for it
+	vault     *vault.Vault    // that claude was started with
 	stale     bool            // start claude again once it is idle
 	opened    bool
 	closed    bool
@@ -329,9 +331,13 @@ func (c *Conversation) start() {
 		return
 	}
 	claude.PrepareAccount(c.Account)
+	c.vault = nil
+	if c.pane != nil {
+		c.vault = c.pane.win.usedVault()
+	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
-		Mode: c.S.Mode, Env: claude.AccountEnv(c.Account)},
+		Mode: c.S.Mode, Env: c.env()},
 		func(m *claude.Message) {
 			c.later(func() {
 				if c.proc == proc {
@@ -352,6 +358,9 @@ func (c *Conversation) start() {
 	}
 	c.proc = proc
 	c.S.Started(proc)
+	if c.vault != nil {
+		c.vault.Want()
+	}
 	if text := c.first; text != "" {
 		c.first = ""
 		if c.entry.text() == text { // else the user is changing it

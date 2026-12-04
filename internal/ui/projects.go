@@ -129,6 +129,9 @@ func (w *Window) showProject() {
 	line.Append(projectIcon(icon))
 	line.Append(label(name))
 	w.projectBtn.SetChild(line)
+	if w.vaultBtn != nil {
+		w.showVaultButton()
+	}
 }
 
 func (w *Window) projectMenu() *gtk.Popover {
@@ -299,6 +302,25 @@ func (w *Window) projectSettings(then func()) {
 	account.SetActivatableWidget(accounts)
 	sessions.Add(account)
 
+	// AWS Vault, where the app has a command for it or this project has one.
+	on := adw.NewSwitchRow()
+	on.SetTitle("AWS Vault")
+	on.SetSubtitle("Claude's sessions here can ask for access to AWS")
+	on.SetActive(w.app.vault.On)
+	if p.Vault != nil {
+		on.SetActive(*p.Vault)
+	}
+	on.NotifyProperty("active", func() {
+		yes := on.Active()
+		p.Vault = &yes
+		w.app.vaultChanged()
+	})
+	command := w.app.vaultCommandRow(p.VaultCommand, "Command (empty: the one in Preferences)", func(text string) { p.VaultCommand = text })
+	aws := adw.NewPreferencesGroup()
+	aws.SetTitle("AWS")
+	aws.Add(on)
+	aws.Add(command)
+
 	setFolder(p.Folder)
 	name.ConnectChanged(func() {
 		text := strings.TrimSpace(name.Text())
@@ -319,6 +341,7 @@ func (w *Window) projectSettings(then func()) {
 	page := adw.NewPreferencesPage()
 	page.Add(names)
 	page.Add(sessions)
+	page.Add(aws)
 	d.Add(page)
 	d.ConnectClosed(func() {
 		if then != nil {

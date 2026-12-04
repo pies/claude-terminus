@@ -125,7 +125,7 @@ func (c *Conversation) runShell(command string) {
 	c.stick = true
 	c.add(r)
 
-	cmd, err := shell.Start(claude.Shell(), command, c.S.Cwd, claude.AccountEnv(c.Account),
+	cmd, err := shell.Start(claude.Shell(), command, c.S.Cwd, c.env(),
 		func() { c.later(r.update) },
 		func(code int) { c.later(func() { c.shellDone(r, code) }) })
 	if err != nil {
