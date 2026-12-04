@@ -33,7 +33,7 @@ func NewStyle() *Style {
 	gtk.StyleContextAddProviderForDisplay(display, s.font, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
 	adw.StyleManagerGetDefault().NotifyProperty("dark", s.Apply)
 	iface.ConnectChanged(func(key string) {
-		if key == "monospace-font-name" {
+		if key == "monospace-font-name" || key == "font-name" {
 			s.Apply()
 		}
 	})
@@ -61,7 +61,13 @@ func (s *Style) SetZoom(z float64) {
 
 // Apply sets the font and the colours, which are a terminal's, a little softer than GTK's.
 func (s *Style) Apply() {
-	family := strings.NewReplacer(`\`, "", `"`, "").Replace(s.family())
+	plain := strings.NewReplacer(`\`, "", `"`, "")
+	family := plain.Replace(s.family())
+	other := pango.FontDescriptionFromString(iface.String("font-name")) // of the rest of the app
+	otherSize := float64(other.Size()) / pango.SCALE
+	if otherSize <= 0 {
+		otherSize = 11
+	}
 	size := s.Size * s.Zoom
 	font := pango.NewFontDescription()
 	font.SetFamily(family)
@@ -77,5 +83,6 @@ func (s *Style) Apply() {
 .conversation, .conversation .conv-code, .conversation textview.side-mono, .conversation textview.file-text { font-family: "%s"; }
 .conversation { font-size: %.1fpt; background-color: %s; }
 .conversation .conv-list, .conversation .conv-prompt, .conversation .conv-entry { color: %s; }
-.conversation .conv-text { line-height: %dpx; }`, family, size, bg, fg, row))
+.conversation .conv-text { line-height: %dpx; }
+.conversation .session-bar { font-family: "%s"; font-size: %.1fpt; }`, family, size, bg, fg, row, plain.Replace(other.Family()), otherSize*0.92))
 }
