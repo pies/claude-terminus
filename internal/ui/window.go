@@ -103,14 +103,52 @@ func (a *App) conversation(page *adw.TabPage) *Conversation {
 	if page == nil {
 		return nil
 	}
+	c, _ := a.tab(page).(*Conversation)
+	return c
+}
+
+func (a *App) tab(page *adw.TabPage) tab {
+	if page == nil {
+		return nil
+	}
 	return a.byTab[glib.InternObject(page.Child()).Native()]
 }
 
+// tab is what the active pane shows, nil without any.
+func (w *Window) tab() tab {
+	if w.active == nil {
+		return nil
+	}
+	return w.active.tab()
+}
+
+// current is the conversation that the active pane shows, nil if it is something else.
 func (w *Window) current() *Conversation {
 	if w.active == nil {
 		return nil
 	}
 	return w.active.current()
+}
+
+// windowOf is the window that a widget is in.
+func windowOf(of gtk.Widgetter) *Window {
+	root := gtk.BaseWidget(of).Root()
+	if root != nil && theApp != nil {
+		for _, w := range theApp.windows {
+			if glib.InternObject(w).Native() == glib.InternObject(root).Native() {
+				return w
+			}
+		}
+	}
+	return nil
+}
+
+func (w *Window) tabs() []tab {
+	var out []tab
+	for _, p := range w.layout.panes() {
+		out = append(out, p.tabs()...)
+	}
+	return out
 }
 
 func (w *Window) conversations() []*Conversation {
@@ -152,8 +190,8 @@ func (w *Window) mark() {
 
 func (w *Window) showTitle() {
 	title, folder := "Claude Terminus", ""
-	if c := w.current(); c != nil {
-		title, folder = c.Label(), claude.ShortPath(c.S.Cwd)
+	if t := w.tab(); t != nil {
+		title, folder = t.Label(), claude.ShortPath(t.folder())
 	}
 	w.title.SetTitle(title)
 	w.title.SetSubtitle(folder)
@@ -231,10 +269,17 @@ func (w *Window) actions() {
 	move := gio.NewSimpleAction("tab-to-window", glibv2.NewVariantType("s"))
 	move.ConnectActivate(func(v *glibv2.Variant) { w.tabToWindow(v.String()) })
 	w.AddAction(move)
+	add("search", func() {
+		if f, ok := w.tab().(*fileView); ok {
+			f.startSearch()
+		}
+	})
 	withTab("rename-tab", w.rename)
 	withTab("copy-id", func(c *Conversation) { w.Clipboard().SetText(c.S.ID) })
-	withTab("open-folder", func(c *Conversation) {
-		gtk.NewFileLauncher(gio.NewFileForPath(c.S.Cwd)).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
+	add("open-folder", func() {
+		if t := w.tab(); t != nil {
+			gtk.NewFileLauncher(gio.NewFileForPath(t.folder())).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
+		}
 	})
 }
 
@@ -325,13 +370,11 @@ func (w *Window) newHere() {
 	if f := w.projectFolder(); f != "" {
 		cwd = f
 	}
-	if c := w.current(); c != nil {
-		if w.project == nil {
-			account = c.Account
-		}
-		if claude.IsDir(c.S.Cwd) {
-			cwd = c.S.Cwd
-		}
+	if c := w.current(); c != nil && w.project == nil {
+		account = c.Account
+	}
+	if t := w.tab(); t != nil && claude.IsDir(t.folder()) {
+		cwd = t.folder()
 	}
 	w.OpenNew(cwd, account, "")
 }
@@ -412,11 +455,13 @@ func (w *Window) confirm(title, text string, f func(yes bool)) {
 
 // --- closing ---------------------------------------------------------------------------
 
-func (w *Window) drop(c *Conversation) {
-	delete(w.app.byTab, glib.InternObject(c.Box).Native())
-	c.pane = nil
-	w.app.WithdrawNotification(c.S.ID)
-	w.app.waits = append(w.app.waits, c.Close())
+func (w *Window) drop(t tab) {
+	delete(w.app.byTab, glib.InternObject(t).Native())
+	t.leave()
+	if c, ok := t.(*Conversation); ok {
+		w.app.WithdrawNotification(c.S.ID)
+		w.app.waits = append(w.app.waits, c.Close())
+	}
 }
 
 func (w *Window) closeRequest() bool {
@@ -461,10 +506,13 @@ func (w *Window) closeRequest() bool {
 // end stops the claudes of this window and forgets it.
 func (w *Window) end() {
 	w.closing = true
-	for _, c := range w.conversations() {
-		w.drop(c)
+	for _, t := range w.tabs() {
+		w.drop(t)
 	}
 	w.app.windows = slices.DeleteFunc(w.app.windows, func(o *Window) bool { return o == w })
+	if len(w.app.windows) == 0 {
+		glib.IdleAdd(w.app.Application.Quit) // also with a picture open
+	}
 }
 
 // --- state -----------------------------------------------------------------------------

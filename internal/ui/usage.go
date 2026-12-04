@@ -73,8 +73,13 @@ func (a *App) usageOf(account string) *usage {
 
 // usageAccount is the current tab's.
 func (w *Window) usageAccount() string {
-	if c := w.current(); c != nil {
-		return c.Account
+	switch t := w.tab().(type) {
+	case *Conversation:
+		return t.Account
+	case *fileView:
+		if t.from != nil {
+			return t.from.Account
+		}
 	}
 	return w.Account()
 }

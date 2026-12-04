@@ -74,7 +74,7 @@ func (s *Style) Apply() {
 		fg, bg = "#deddda", "#1e1e1e"
 	}
 	s.font.LoadFromString(fmt.Sprintf(`
-.conversation, .conversation .conv-code, .conversation textview.side-mono { font-family: "%s"; }
+.conversation, .conversation .conv-code, .conversation textview.side-mono, .conversation textview.file-text { font-family: "%s"; }
 .conversation { font-size: %.1fpt; background-color: %s; }
 .conversation .conv-list, .conversation .conv-prompt, .conversation .conv-entry { color: %s; }
 .conversation .conv-text { line-height: %dpx; }`, family, size, bg, fg, row))

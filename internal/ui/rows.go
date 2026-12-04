@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"encoding/base64"
 	"fmt"
 	"regexp"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
-	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -87,11 +85,11 @@ func setMarkup(l *gtk.Label, markup, plain string) {
 func linked(l *gtk.Label) *gtk.Label {
 	l.SetSelectable(true)
 	l.ConnectActivateLink(func(uri string) bool {
-		path, _ := markdown.ParseFileURI(uri)
+		path, line := markdown.ParseFileURI(uri)
 		if path == "" {
 			return false // GTK opens it
 		}
-		gtk.NewFileLauncher(gio.NewFileForPath(path)).Launch(context.Background(), nil, nil)
+		openPath(path, line, l)
 		return true
 	})
 	return l
@@ -427,6 +425,10 @@ func picture(data string) gtk.Widgetter {
 	p.SetSizeRequest(-1, min(240, texture.Height()))
 	p.SetHAlign(gtk.AlignStart)
 	p.AddCSSClass("side-image")
-	p.SetTooltipText(fmt.Sprintf("%d×%d", texture.Width(), texture.Height()))
+	p.SetTooltipText(fmt.Sprintf("%d×%d, click to enlarge", texture.Width(), texture.Height()))
+	p.SetCursorFromName("pointer")
+	click := gtk.NewGestureClick()
+	click.ConnectReleased(func(int, float64, float64) { showPicture(texture, "", p) })
+	p.AddController(click)
 	return p
 }

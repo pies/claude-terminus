@@ -11,8 +11,8 @@ import (
 	"syscall"
 )
 
-// Login is Claude Code logging in: it opens the browser and waits until that is done there,
-// or for a code that the page shows.
+// Login is Claude Code logging in: it waits until that is done in the browser, or for a code
+// that the page shows. The page is not opened, so that it can be in any browser or profile.
 type Login struct {
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
@@ -24,7 +24,7 @@ var loginURL = regexp.MustCompile(`https://\S+`)
 // called from goroutines.
 func StartLogin(account string, onURL func(string), onEnd func(error)) (*Login, error) {
 	PrepareAccount(account)
-	cmd := exec.Command(Shell(), "-lc", "exec claude auth login")
+	cmd := exec.Command(Shell(), "-lc", "exec env BROWSER=true claude auth login")
 	cmd.Dir = Home
 	cmd.Env = append(os.Environ(), AccountEnv(account)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

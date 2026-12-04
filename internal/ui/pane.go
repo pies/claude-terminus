@@ -12,6 +12,25 @@ import (
 	"claude-terminus/internal/claude"
 )
 
+// tab is what can be in a pane: a conversation or a file.
+type tab interface {
+	gtk.Widgetter
+	Focus()
+	Label() string
+	folder() string
+	enter(p *pane) // it is in this pane now
+	leave()
+	in() *pane // nil while it is dragged
+	state() tabState
+}
+
+func (c *Conversation) folder() string { return c.S.Cwd }
+func (c *Conversation) in() *pane      { return c.pane }
+func (c *Conversation) leave()         { c.pane = nil }
+func (c *Conversation) state() tabState {
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title}
+}
+
 // pane is a part of the window with tabs of its own.
 type pane struct {
 	*gtk.Box
@@ -90,7 +109,7 @@ func (w *Window) newPane() *pane {
 		w.app.dropOn = nil
 		if to != nil && !to.gone && !to.win.closing {
 			glib.IdleAdd(func() {
-				if c := w.app.conversation(to.came); !to.gone && c != nil && c.pane == to {
+				if t := w.app.tab(to.came); !to.gone && t != nil && t.in() == to {
 					to.view.SetSelectedPage(to.came)
 					to.win.activate(to)
 					to.focus()
@@ -105,8 +124,8 @@ func (w *Window) newPane() *pane {
 	})
 	p.view.ConnectPageAttached(func(page *adw.TabPage, _ int) {
 		p.came = page
-		if c := w.app.conversation(page); c != nil {
-			p.adopt(c)
+		if t := w.app.tab(page); t != nil {
+			t.enter(p)
 		}
 		glib.IdleAdd(func() {
 			if !p.gone {
@@ -117,8 +136,8 @@ func (w *Window) newPane() *pane {
 	})
 	p.view.ConnectPageDetached(func(page *adw.TabPage, _ int) {
 		p.came = nil
-		if c := w.app.conversation(page); c != nil && c.pane == p {
-			c.pane = nil
+		if t := w.app.tab(page); t != nil && t.in() == p {
+			t.leave()
 		}
 		w.app.Save()
 		glib.IdleAdd(p.dropIfEmpty)
@@ -212,10 +231,22 @@ func (p *pane) buttons() gtk.Widgetter {
 
 func (p *pane) current() *Conversation { return p.win.app.conversation(p.view.SelectedPage()) }
 
+func (p *pane) tab() tab { return p.win.app.tab(p.view.SelectedPage()) }
+
+func (p *pane) tabs() []tab {
+	var out []tab
+	for i := range p.view.NPages() {
+		if t := p.win.app.tab(p.view.NthPage(i)); t != nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func (p *pane) conversations() []*Conversation {
 	var out []*Conversation
-	for i := range p.view.NPages() {
-		if c := p.win.app.conversation(p.view.NthPage(i)); c != nil {
+	for _, t := range p.tabs() {
+		if c, ok := t.(*Conversation); ok {
 			out = append(out, c)
 		}
 	}
@@ -223,8 +254,8 @@ func (p *pane) conversations() []*Conversation {
 }
 
 func (p *pane) focus() {
-	if c := p.current(); c != nil && !p.gone {
-		c.Focus()
+	if t := p.tab(); t != nil && !p.gone {
+		t.Focus()
 	}
 }
 
@@ -238,25 +269,31 @@ func (p *pane) refocus() {
 	})
 }
 
-// add opens a conversation in a tab, after the current one if after.
-func (p *pane) add(c *Conversation, after bool) *adw.TabPage {
-	p.win.app.byTab[glib.InternObject(c.Box).Native()] = c
+// add opens a tab, after the current one if after.
+func (p *pane) add(t tab, after bool) *adw.TabPage {
+	p.win.app.byTab[glib.InternObject(t).Native()] = t
 	at := p.view.NPages()
 	if s := p.view.SelectedPage(); after && s != nil {
 		at = p.view.PagePosition(s) + 1
 	}
-	return p.view.Insert(c, at)
+	return p.view.Insert(t, at)
 }
 
 func (p *pane) restore(t tabState) {
+	if t.File != "" {
+		if f := newFileView(t.File, t.Cwd); f != nil {
+			p.add(f, false)
+		}
+		return
+	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
 	c.S.Title, c.S.Mode = t.Title, t.Mode
 	c.bar.update()
 	p.add(c, false)
 }
 
-// adopt makes this the pane a conversation reports to.
-func (p *pane) adopt(c *Conversation) {
+// enter makes p the pane that the conversation is in and reports to.
+func (c *Conversation) enter(p *pane) {
 	c.pane = p
 	c.OnChange = func() {
 		if c.pane != nil { // (nil while its tab is dragged)
@@ -269,16 +306,28 @@ func (p *pane) adopt(c *Conversation) {
 
 // selected is called when another tab shows.
 func (p *pane) selected() {
-	c := p.current()
-	if c == nil || p.gone || p.win.closing {
+	t := p.tab()
+	if t == nil || p.gone || p.win.closing {
 		return
 	}
-	c.Open()
+	c, _ := t.(*Conversation)
+	if c != nil {
+		c.Open()
+	}
 	if p == p.win.active {
-		c.Focus()
+		// The focus went to the first text in the tab, which selects it: a click on a link
+		// in it would only end that.
+		if l, ok := p.win.Focus().(*gtk.Label); ok {
+			l.SelectRegion(0, 0)
+		}
+		t.Focus()
+		p.win.showTitle()
 	}
 	p.win.seen()
-	p.update(c)
+	if c != nil {
+		p.update(c)
+	}
+	p.win.app.Save()
 }
 
 // dropIfEmpty removes the pane once its last tab has gone, and its window if that was the
@@ -299,10 +348,14 @@ func (p *pane) dropIfEmpty() {
 }
 
 func (p *pane) closePage(page *adw.TabPage) {
-	c := p.win.app.conversation(page)
+	t := p.win.app.tab(page)
+	c, _ := t.(*Conversation)
 	finish := func(yes bool) {
-		if yes && c != nil {
-			p.win.drop(c)
+		if yes && t != nil {
+			if f, ok := t.(*fileView); ok && page.Selected() && f.from != nil && f.from.pane == p {
+				p.view.SetSelectedPage(p.view.Page(f.from)) // back to where it was opened
+			}
+			p.win.drop(t)
 		}
 		p.view.ClosePageFinish(page, yes)
 	}

@@ -273,7 +273,7 @@ func (w *Window) fillWindows(menu *gio.Menu) {
 
 // tabToWindow moves the current tab to the window with this id, or to a new one.
 func (w *Window) tabToWindow(id string) {
-	if w.current() == nil {
+	if w.tab() == nil {
 		return
 	}
 	i := slices.IndexFunc(w.app.windows, func(o *Window) bool { return o.id == id })
@@ -295,7 +295,7 @@ func (w *Window) tabToWindow(id string) {
 func (w *Window) tabToOther() {
 	panes := w.layout.panes()
 	switch {
-	case w.current() == nil:
+	case w.tab() == nil:
 	case len(panes) > 1:
 		w.moveTab(panes[(slices.Index(panes, w.active)+1)%len(panes)])
 	case w.active.view.NPages() > 1:
@@ -306,7 +306,7 @@ func (w *Window) tabToOther() {
 // sendTab moves the current tab to the pane right or below (1), or left or above (-1). With
 // none there, it makes one.
 func (w *Window) sendTab(step float64) {
-	if w.current() == nil {
+	if w.tab() == nil {
 		return
 	}
 	to := w.neighbour(step, 0)
@@ -346,12 +346,12 @@ func (n *node) state(active *pane) *layoutState {
 		return st
 	}
 	st := &layoutState{Active: n.pane == active}
-	current := n.pane.current()
-	for _, c := range n.pane.conversations() {
-		if c == current {
+	current := n.pane.tab()
+	for _, t := range n.pane.tabs() {
+		if t == current {
 			st.Selected = len(st.Tabs)
 		}
-		st.Tabs = append(st.Tabs, tabState{c.S.ID, c.S.Cwd, c.Account, c.Model(), c.S.Mode, c.S.Title})
+		st.Tabs = append(st.Tabs, t.state())
 	}
 	return st
 }

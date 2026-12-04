@@ -1,0 +1,183 @@
+package ui
+
+import (
+	"fmt"
+	"math"
+	"path/filepath"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/graphene"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+const maxScale = 8
+
+// viewer is a picture in a window of its own, to look at while Claude goes on. Scroll, pinch,
+// + - 0 or a double click zoom, dragging moves it, Esc or Ctrl+W closes.
+type viewer struct {
+	*adw.Window
+	texture gdk.Texturer
+	w, h    float64
+	scale   float64 // 0: all of it, or its real size if smaller
+	shown   float64 // the scale it is drawn at
+	pic     *gtk.Picture
+	scroll  *gtk.ScrolledWindow
+	label   *gtk.Label
+}
+
+// showPicture opens a picture, as large as it is, within most of the window it is opened from.
+func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
+	root, _ := gtk.BaseWidget(from).Root().CastType(gtk.GTypeWindow).(*gtk.Window)
+	t := gdk.BaseTexture(texture)
+	v := &viewer{Window: adw.NewWindow(), texture: texture, w: float64(t.Width()), h: float64(t.Height()),
+		pic: gtk.NewPicture(), scroll: gtk.NewScrolledWindow(), label: label("", "osd", "viewer-zoom")}
+	v.SetTitle("Picture")
+	if path != "" {
+		v.SetTitle(filepath.Base(path))
+	}
+	v.AddCSSClass("viewer")
+	if root != nil {
+		v.SetApplication(root.Application())
+		v.SetDefaultSize(max(360, min(t.Width(), root.Width()*8/10)), max(240, min(t.Height(), root.Height()*8/10))+47)
+	}
+	v.pic.SetCanShrink(false)
+	v.pic.SetHAlign(gtk.AlignCenter)
+	v.pic.SetVAlign(gtk.AlignCenter)
+	v.scroll.SetChild(v.pic)
+	v.scroll.SetPolicy(gtk.PolicyExternal, gtk.PolicyExternal)
+	v.scroll.SetVExpand(true)
+	v.label.SetHAlign(gtk.AlignCenter)
+	v.label.SetVAlign(gtk.AlignEnd)
+	v.label.SetMarginBottom(12)
+	over := gtk.NewOverlay()
+	over.SetChild(v.scroll)
+	over.AddOverlay(v.label)
+	content := adw.NewToolbarView()
+	content.AddTopBar(adw.NewHeaderBar())
+	content.SetContent(over)
+	v.SetContent(content)
+	v.controllers()
+	for _, adj := range []*gtk.Adjustment{v.scroll.HAdjustment(), v.scroll.VAdjustment()} {
+		adj.NotifyProperty("page-size", func() { glib.IdleAdd(v.draw) })
+	}
+	v.Present()
+}
+
+func (v *viewer) controllers() {
+	px, py := -1.0, -1.0
+	motion := gtk.NewEventControllerMotion()
+	motion.ConnectMotion(func(x, y float64) { px, py = x, y })
+	v.scroll.AddController(motion)
+	wheel := gtk.NewEventControllerScroll(gtk.EventControllerScrollVertical)
+	wheel.SetPropagationPhase(gtk.PhaseCapture)
+	wheel.ConnectScroll(func(_, dy float64) bool {
+		v.zoom(v.now()*math.Pow(1.15, -dy), px, py)
+		return true
+	})
+	v.scroll.AddController(wheel)
+	pinch := gtk.NewGestureZoom()
+	start := 1.0
+	pinch.ConnectBegin(func(*gdk.EventSequence) { start = v.now() })
+	pinch.ConnectScaleChanged(func(f float64) { v.zoom(start*f, px, py) })
+	v.scroll.AddController(pinch)
+	drag := gtk.NewGestureDrag()
+	var fx, fy float64
+	h, u := v.scroll.HAdjustment(), v.scroll.VAdjustment()
+	drag.ConnectDragBegin(func(float64, float64) { fx, fy = h.Value(), u.Value() })
+	drag.ConnectDragUpdate(func(dx, dy float64) { h.SetValue(fx - dx); u.SetValue(fy - dy) })
+	v.scroll.AddController(drag)
+	click := gtk.NewGestureClick()
+	click.ConnectReleased(func(n int, x, y float64) {
+		switch {
+		case n != 2:
+		case v.scale == 0 && v.fit() < 1:
+			v.zoom(1, x, y)
+		case v.scale == 0:
+			v.zoom(2, x, y)
+		default:
+			v.zoom(0, x, y)
+		}
+	})
+	v.scroll.AddController(click)
+	keys := gtk.NewEventControllerKey()
+	keys.ConnectKeyPressed(func(key, _ uint, mods gdk.ModifierType) bool {
+		switch key {
+		case gdk.KEY_plus, gdk.KEY_equal, gdk.KEY_KP_Add:
+			v.zoom(v.now()*1.25, -1, -1)
+		case gdk.KEY_minus, gdk.KEY_KP_Subtract:
+			v.zoom(v.now()/1.25, -1, -1)
+		case gdk.KEY_0, gdk.KEY_KP_0:
+			v.zoom(0, -1, -1)
+		case gdk.KEY_Escape:
+			v.Close()
+		case gdk.KEY_w:
+			if mods&gdk.ControlMask == 0 {
+				return false
+			}
+			v.Close()
+		default:
+			return false
+		}
+		return true
+	})
+	v.AddController(keys)
+}
+
+// fit is the scale at which all of it shows.
+func (v *viewer) fit() float64 {
+	w, h := float64(v.scroll.Width()), float64(v.scroll.Height())
+	if w <= 1 || h <= 1 { // not shown yet
+		return 1
+	}
+	return min(1, w/v.w, h/v.h)
+}
+
+func (v *viewer) now() float64 {
+	if v.scale == 0 {
+		return v.fit()
+	}
+	return v.scale
+}
+
+func (v *viewer) draw() {
+	s := v.now()
+	if s == v.shown {
+		return
+	}
+	v.shown = s
+	w, h := math.Max(1, math.Floor(v.w*s)), math.Max(1, math.Floor(v.h*s))
+	snap := gtk.NewSnapshot()
+	snap.AppendTexture(v.texture, graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
+	v.pic.SetPaintable(snap.ToPaintable(graphene.NewSizeAlloc().Init(float32(w), float32(h))))
+	v.label.SetText(fmt.Sprintf("%.0f%%  ·  %.0f×%.0f", 100*s, v.w, v.h))
+}
+
+// zoom keeps the point at x, y of the window (-1: its middle) where it is. 0 shows all of it.
+func (v *viewer) zoom(scale, x, y float64) {
+	fit, old := v.fit(), v.now()
+	if scale != 0 {
+		scale = max(fit, min(maxScale, scale))
+		if scale-fit < 1e-3 {
+			scale = 0
+		}
+	}
+	h, u := v.scroll.HAdjustment(), v.scroll.VAdjustment()
+	if x < 0 {
+		x, y = h.PageSize()/2, u.PageSize()/2
+	}
+	// The picture's point there.
+	at := func(adj *gtk.Adjustment, p, size float64) float64 {
+		return (adj.Value() + p - max(0, (adj.PageSize()-size*old)/2)) / old
+	}
+	ax, ay := at(h, x, v.w), at(u, y, v.h)
+	v.scale = scale
+	v.draw()
+	s := v.now()
+	glib.TimeoutAdd(10, func() bool { // once it has its new size
+		h.SetValue(ax*s + max(0, (h.PageSize()-v.w*s)/2) - x)
+		u.SetValue(ay*s + max(0, (u.PageSize()-v.h*s)/2) - y)
+		return false
+	})
+}

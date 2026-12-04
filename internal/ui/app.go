@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -22,9 +23,9 @@ type App struct {
 	*adw.Application
 	style   *Style
 	windows []*Window
-	byTab   map[uintptr]*Conversation // by the widget in the tab
-	account string                    // of new tabs outside projects
-	closed  []windowState             // projects, the last closed first
+	byTab   map[uintptr]tab // by its widget
+	account string          // of new tabs outside projects
+	closed  []windowState   // projects, the last closed first
 	saved   []byte
 	saving  bool
 	frozen  bool // quitting: what is saved stays
@@ -33,8 +34,10 @@ type App struct {
 	dropOn  *pane             // a tab was dropped on its conversation
 }
 
+// tabState is a conversation, or a file if that is set.
 type tabState struct {
-	ID      string `json:"id"`
+	ID      string `json:"id,omitempty"`
+	File    string `json:"file,omitempty"`
 	Cwd     string `json:"cwd"`
 	Account string `json:"account,omitempty"`
 	Model   string `json:"model,omitempty"`
@@ -63,8 +66,11 @@ type state struct {
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
 
+var theApp *App // for links, which are in no window while they are made
+
 func NewApp(application *adw.Application) *App {
-	return &App{Application: application, byTab: map[uintptr]*Conversation{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, usage: map[string]*usage{}}
+	return theApp
 }
 
 // Show brings up the windows of last time, or the ones that are open.
@@ -131,7 +137,7 @@ var appKeys = map[string][]string{
 	"win.focus-left": {"<Alt>Left"}, "win.focus-right": {"<Alt>Right"}, "win.focus-up": {"<Alt>Up"}, "win.focus-down": {"<Alt>Down"},
 	"win.swap-left": {"<Alt><Shift>Left"}, "win.swap-right": {"<Alt><Shift>Right"},
 	"win.swap-up": {"<Alt><Shift>Up"}, "win.swap-down": {"<Alt><Shift>Down"},
-	"app.new-window": {"<Ctrl><Shift>n"}, "win.all-sessions": {"<Ctrl><Shift>s"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
+	"app.new-window": {"<Ctrl><Shift>n"}, "win.all-sessions": {"<Ctrl><Shift>s"}, "win.search": {"<Ctrl><Shift>f"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
 	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
 	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
 }
@@ -163,7 +169,7 @@ func (a *App) actions() {
 }
 
 func (a *App) focusSession(id string) {
-	for _, c := range a.byTab {
+	for c := range a.conversations() {
 		if c.S.ID == id && c.pane != nil {
 			a.focus(c)
 			return
@@ -172,18 +178,28 @@ func (a *App) focusSession(id string) {
 }
 
 // focus goes to a conversation's tab.
-func (a *App) focus(c *Conversation) {
-	if p := c.pane; p != nil {
-		p.view.SetSelectedPage(p.view.Page(c))
+func (a *App) focus(t tab) {
+	if p := t.in(); p != nil {
+		p.view.SetSelectedPage(p.view.Page(t))
 		p.win.activate(p)
 		p.win.Present()
-		c.Focus()
+		t.Focus()
+	}
+}
+
+func (a *App) conversations() iter.Seq[*Conversation] {
+	return func(yield func(*Conversation) bool) {
+		for _, t := range a.byTab {
+			if c, ok := t.(*Conversation); ok && !yield(c) {
+				return
+			}
+		}
 	}
 }
 
 func (a *App) openIDs() []string {
 	var ids []string
-	for _, c := range a.byTab {
+	for c := range a.conversations() {
 		ids = append(ids, c.S.ID)
 	}
 	return ids

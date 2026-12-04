@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -20,9 +21,17 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 	d := adw.NewDialog()
 	d.SetTitle("Log In to Claude")
 	d.SetContentWidth(420)
-	text := wrapped("The login page opens in your browser. Log in there with the one for the “" + name + "” account. This window closes by itself when it is done.")
-	page := gtk.NewLinkButtonWithLabel("", "Open the Page Again")
-	page.SetVisible(false)
+	text := wrapped("Open the login page in the browser or profile you want, and log in with the one for the “" + name + "” account. This window closes by itself when it is done.")
+	link := ""
+	page := hbox(8)
+	page.SetHAlign(gtk.AlignCenter)
+	page.SetSensitive(false)
+	open := gtk.NewButtonWithLabel("Open the Page")
+	open.ConnectClicked(func() { gtk.NewURILauncher(link).Launch(context.Background(), nil, nil) })
+	copyLink := gtk.NewButtonWithLabel("Copy the Link")
+	copyLink.ConnectClicked(func() { copyLink.Clipboard().SetText(link) })
+	page.Append(open)
+	page.Append(copyLink)
 	code := gtk.NewEntry()
 	code.SetPlaceholderText("Code, if the page shows one")
 	status := wrapped("", "error")
@@ -52,8 +61,8 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 		this, err := claude.StartLogin(account,
 			func(url string) {
 				glib.IdleAdd(func() {
-					page.SetURI(url)
-					page.SetVisible(true)
+					link = url
+					page.SetSensitive(true)
 				})
 			},
 			func(err error) {
@@ -68,7 +77,7 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 						return
 					}
 					show(status, err.Error())
-					page.SetVisible(false)
+					page.SetSensitive(false)
 					code.SetText("")
 					send.SetLabel("Try Again")
 					send.SetSensitive(true)
@@ -112,7 +121,7 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 
 // loggedIn starts the account's tabs again with the new login.
 func (a *App) loggedIn(account string) {
-	for _, c := range a.byTab {
+	for c := range a.conversations() {
 		if c.Account == account {
 			c.relogin()
 		}

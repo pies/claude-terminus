@@ -129,8 +129,8 @@ func (w *Window) launch(title string, place placer) {
 			if from != "" {
 				in(from, "In the project folder")
 			}
-			if c := w.current(); c != nil && c.S.Cwd != from && claude.IsDir(c.S.Cwd) {
-				from = c.S.Cwd
+			if t := w.tab(); t != nil && t.folder() != from && claude.IsDir(t.folder()) {
+				from = t.folder()
 				in(from, "In this tab's folder")
 			}
 			if from == "" {

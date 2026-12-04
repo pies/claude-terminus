@@ -53,3 +53,8 @@ list.launcher-list { background: transparent; }
 list.launcher-list row { border-radius: 8px; }
 .launcher-heading { margin: 14px 8px 6px 8px; }
 .usage-tick { background-color: @window_fg_color; border-radius: 1px; }
+.file-bar { padding: 4px 8px 4px 14px; border-bottom: 1px solid alpha(currentColor, 0.08); }
+.file-path { opacity: 0.7; }
+.file-document { padding: 18px 24px 60px 24px; }
+textview.file-text, textview.file-text > text { background: none; }
+.viewer-zoom { padding: 4px 10px; border-radius: 99px; }
