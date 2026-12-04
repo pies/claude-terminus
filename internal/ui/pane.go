@@ -28,7 +28,7 @@ func (c *Conversation) folder() string { return c.S.Cwd }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon}
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent()}
 }
 
 // pane is a part of the window with tabs of its own.
@@ -82,7 +82,7 @@ func (w *Window) newPane() *pane {
 	p.AddController(focus)
 	click := gtk.NewGestureClick()
 	click.SetPropagationPhase(gtk.PhaseCapture)
-	click.ConnectPressed(func(int, float64, float64) { glib.IdleAdd(p.focus) })
+	click.ConnectPressed(func(int, float64, float64) { idle(p.focus) })
 	p.bar.AddController(click)
 
 	p.view.ConnectClosePage(func(page *adw.TabPage) bool { p.closePage(page); return true })
@@ -100,7 +100,7 @@ func (w *Window) newPane() *pane {
 	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove)
 	drop.ConnectDrop(func(*glib.Value, float64, float64) bool {
 		w.app.dropOn = p
-		glib.TimeoutAdd(1000, func() bool { w.app.dropOn = nil; return false })
+		after(1000, func() bool { w.app.dropOn = nil; return false })
 		return true
 	})
 	p.view.AddController(drop)
@@ -108,7 +108,7 @@ func (w *Window) newPane() *pane {
 		to := w.app.dropOn
 		w.app.dropOn = nil
 		if to != nil && !to.gone && !to.win.closing {
-			glib.IdleAdd(func() {
+			idle(func() {
 				if t := w.app.tab(to.came); !to.gone && t != nil && t.in() == to {
 					to.view.SetSelectedPage(to.came)
 					to.win.activate(to)
@@ -127,7 +127,7 @@ func (w *Window) newPane() *pane {
 		if t := w.app.tab(page); t != nil {
 			t.enter(p)
 		}
-		glib.IdleAdd(func() {
+		idle(func() {
 			if !p.gone {
 				alignTitles(p.bar.FirstChild())
 			}
@@ -140,11 +140,49 @@ func (w *Window) newPane() *pane {
 			t.leave()
 		}
 		w.app.Save()
-		glib.IdleAdd(p.dropIfEmpty)
+		idle(p.dropIfEmpty)
+	})
+	p.view.NotifyProperty("is-transferring-page", func() {
+		if p.view.IsTransferringPage() {
+			w.app.animateDrag()
+		}
 	})
 	p.view.ConnectPageReordered(func(*adw.TabPage, int) { w.app.Save() })
-	p.view.NotifyProperty("selected-page", func() { glib.IdleAdd(p.selected) })
+	p.view.NotifyProperty("selected-page", func() { idle(p.selected) })
 	return p
+}
+
+// transferring says that a tab is being dragged.
+func (a *App) transferring() bool {
+	for _, w := range a.windows {
+		for _, p := range w.layout.panes() {
+			if p.view.IsTransferringPage() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// animateDrag turns animations on while a tab is dragged, also where the desktop has none.
+// Without them, libadwaita takes the placeholder out of a tab bar at the moment the pointer
+// leaves it, and GTK, which is just going from that widget to the next, crashes
+// (gtk_synthesize_crossing_events, GTK 4.22 and libadwaita 1.9).
+func (a *App) animateDrag() {
+	if a.dragging {
+		return
+	}
+	a.dragging = true
+	settings := gtk.SettingsGetDefault()
+	settings.SetObjectProperty("gtk-enable-animations", true)
+	after(1000, func() bool {
+		if a.transferring() {
+			return true
+		}
+		a.dragging = false
+		settings.ResetProperty("gtk-enable-animations") // as the desktop has it
+		return false
+	})
 }
 
 // alignTitles puts the tabs' titles at the left. libadwaita centres them: the label is as wide
@@ -264,7 +302,7 @@ func (p *pane) focus() {
 
 // refocus gives the focus back after a menu, unless that opened a dialog.
 func (p *pane) refocus() {
-	glib.TimeoutAdd(50, func() bool {
+	after(50, func() bool {
 		if !p.gone && p.win.active == p && p.win.VisibleDialog() == nil {
 			p.focus()
 		}
@@ -299,6 +337,9 @@ func (p *pane) restore(t tabState) {
 	c.icon = t.Icon
 	c.S.Title, c.S.Mode = t.Title, t.Mode
 	c.bar.update()
+	if t.Draft != "" {
+		c.setPrompt(t.Draft, true)
+	}
 	p.add(c, false)
 }
 
@@ -348,7 +389,7 @@ func (p *pane) dropIfEmpty() {
 		return
 	}
 	if p.view.IsTransferringPage() { // it is being dragged, and could get lost: look again later
-		glib.TimeoutAdd(300, func() bool { p.dropIfEmpty(); return false })
+		after(300, func() bool { p.dropIfEmpty(); return false })
 		return
 	}
 	w.remove(p)

@@ -15,6 +15,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 
+	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/todo"
@@ -43,6 +44,8 @@ type App struct {
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
 	usage          map[string]*usage // by account
+	problems       []*bugs.Report    // of the last run
+	dragging       bool              // a tab
 	dropOn         *pane             // a tab was dropped on its conversation
 }
 
@@ -50,6 +53,7 @@ type App struct {
 type tabState struct {
 	Todo    bool   `json:"todo,omitempty"`
 	Icon    string `json:"icon,omitempty"`
+	Draft   string `json:"draft,omitempty"` // in the prompt
 	ID      string `json:"id,omitempty"`
 	File    string `json:"file,omitempty"`
 	Cwd     string `json:"cwd"`
@@ -95,6 +99,7 @@ func NewApp(application *adw.Application) *App {
 func (a *App) Show() *Window {
 	first := a.style == nil
 	if first {
+		a.watchBugs()
 		a.style = NewStyle()
 		addIcons()
 		a.actions()
@@ -129,6 +134,7 @@ func (a *App) Show() *Window {
 	if first {
 		a.readUsage()
 		a.watchProgram()
+		a.showProblems()
 	}
 	return w
 }
@@ -202,6 +208,11 @@ func (a *App) actions() {
 		}
 	}
 	add("shortcuts", a.showShortcuts)
+	add("report-bug", func() {
+		if w := a.active(); w != nil {
+			w.reportBug(nil)
+		}
+	})
 	add("preferences", a.showPreferences)
 	for n := 1; n <= 9; n++ {
 		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
@@ -276,12 +287,16 @@ func (a *App) attention(c *Conversation, what string) {
 func (a *App) Save() {
 	if !a.saving && !a.frozen {
 		a.saving = true
-		glib.TimeoutAdd(500, func() bool { a.saving = false; a.saveNow(); return false })
+		after(500, func() bool { a.saving = false; a.saveNow(); return false })
 	}
 }
 
 func (a *App) saveNow() {
 	if a.frozen {
+		return
+	}
+	if a.transferring() { // a tab that is dragged is nowhere: it must not be forgotten
+		a.Save()
 		return
 	}
 	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed}
@@ -293,7 +308,7 @@ func (a *App) saveNow() {
 		return
 	}
 	if err := claude.WriteFile(stateFile(), data, 0o600); err != nil {
-		fmt.Println("claude-terminus: cannot save the tabs:", err)
+		warn("cannot save the tabs", err)
 		return
 	}
 	a.saved = data
@@ -305,6 +320,7 @@ func (a *App) Quit() {
 		a.saveNow()
 	}
 	a.frozen = true
+	bugs.Ending()
 	if a.vaults != nil {
 		a.vaults.Stop()
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 )
@@ -61,7 +60,7 @@ func (a *App) exportStatus() {
 			}, func() {}, func() {}) // (there are no properties, but the bindings want functions)
 	}
 	if err != nil {
-		fmt.Println("claude-terminus: cannot show the status on D-Bus:", err)
+		warn("cannot show the status on D-Bus", err)
 	}
 }
 
@@ -143,7 +142,7 @@ func (a *App) publish() {
 		return
 	}
 	a.publishing = true
-	coreglib.TimeoutAdd(100, func() bool {
+	after(100, func() bool {
 		a.publishing = false
 		if bus, text := a.DBusConnection(), a.status(); bus != nil && text != a.published {
 			a.published = text

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
@@ -60,13 +59,13 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 		var this *claude.Login
 		this, err := claude.StartLogin(account,
 			func(url string) {
-				glib.IdleAdd(func() {
+				idle(func() {
 					link = url
 					page.SetSensitive(true)
 				})
 			},
 			func(err error) {
-				glib.IdleAdd(func() {
+				idle(func() {
 					if run != this || closed {
 						return
 					}
@@ -194,7 +193,7 @@ func (a *App) accountDropDown(account string, chosen func(name string)) *gtk.Dro
 			account = names[i]
 			chosen(account)
 		case i == len(names):
-			glib.IdleAdd(func() {
+			idle(func() {
 				fill()
 				a.addAccount(drop, func(name string) {
 					if name != "" {

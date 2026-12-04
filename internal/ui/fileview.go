@@ -145,7 +145,7 @@ func newFileView(path, cwd string) *fileView {
 		shown = true
 		colours()
 		f.load()
-		glib.TimeoutAdd(1000, func() bool {
+		after(1000, func() bool {
 			if shown {
 				colours()
 				f.load()
@@ -230,7 +230,7 @@ func (f *fileView) render() {
 		f.colour()
 	}
 	if before != nil && f.view.Mapped() == !f.document() { // it changed: stay where it was read
-		glib.TimeoutAdd(30, func() bool { adj.SetValue(at); return false })
+		after(30, func() bool { adj.SetValue(at); return false })
 	}
 	f.scroll.SetChild(wanted)
 	if f.search.Text() != "" {
@@ -243,7 +243,7 @@ func (f *fileView) colour() {
 	text := f.text
 	go func() {
 		spans := code.Highlight(f.path, text)
-		glib.IdleAdd(func() {
+		idle(func() {
 			if f.text != text || f.document() {
 				return
 			}
@@ -281,7 +281,7 @@ func (f *fileView) goTo(line int) {
 	f.toCursor()
 	// Again when the text has been laid out: until then its line heights are guesses.
 	for _, ms := range []uint{60, 250} {
-		glib.TimeoutAdd(ms, func() bool { f.toCursor(); return false })
+		after(ms, func() bool { f.toCursor(); return false })
 	}
 }
 

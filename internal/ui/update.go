@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"os"
 	"time"
-
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 )
 
 // The program when it started. (Later, the path of one that was replaced can't be asked for.)
@@ -23,7 +21,7 @@ func (a *App) watchProgram() {
 	if programThen == nil {
 		return
 	}
-	glib.TimeoutAdd(10_000, func() bool {
+	after(10_000, func() bool {
 		st, err := os.Stat(program)
 		if err != nil || st.ModTime().Equal(programThen.ModTime()) && st.Size() == programThen.Size() ||
 			time.Since(st.ModTime()) < 3*time.Second { // it may still be written

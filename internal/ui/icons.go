@@ -2,7 +2,6 @@ package ui
 
 import (
 	"embed"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -30,7 +29,7 @@ func addIcons() {
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-terminus: icons:", err)
+		warn("icons", err)
 	}
 	gtk.IconThemeGetForDisplay(gdk.DisplayGetDefault()).AddSearchPath(root)
 }

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -60,7 +59,7 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	v.SetContent(content)
 	v.controllers()
 	for _, adj := range []*gtk.Adjustment{v.scroll.HAdjustment(), v.scroll.VAdjustment()} {
-		adj.NotifyProperty("page-size", func() { glib.IdleAdd(v.draw) })
+		adj.NotifyProperty("page-size", func() { idle(v.draw) })
 	}
 	v.Present()
 }
@@ -180,7 +179,7 @@ func (v *viewer) zoom(scale, x, y float64) {
 	v.scale = scale
 	v.draw()
 	s := v.now()
-	glib.TimeoutAdd(10, func() bool { // once it has its new size
+	after(10, func() bool { // once it has its new size
 		h.SetValue(ax*s + max(0, (h.PageSize()-v.w*s)/2) - x)
 		u.SetValue(ay*s + max(0, (u.PageSize()-v.h*s)/2) - y)
 		return false

@@ -20,6 +20,8 @@ import (
 type Window struct {
 	*adw.ApplicationWindow
 	id         string // for the tab menu
+	toasts     *adw.ToastOverlay
+	bugBar     *bugBar
 	app        *App
 	root       *adw.Bin
 	layout     *node // nil without any tab
@@ -74,7 +76,11 @@ func (a *App) newWindow() *Window {
 	content.AddTopBar(header)
 	w.vaultBar = newVaultBar(w)
 	content.AddTopBar(w.vaultBar)
-	content.SetContent(w.stack)
+	w.bugBar = newBugBar(w)
+	content.AddTopBar(w.bugBar)
+	w.toasts = adw.NewToastOverlay()
+	w.toasts.SetChild(w.stack)
+	content.SetContent(w.toasts)
 	w.SetContent(content)
 	w.actions()
 
@@ -92,7 +98,7 @@ func (w *Window) mainMenu() *gtk.MenuButton {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"New Window", "app.new-window"}, {"All Sessions…", "win.all-sessions"}, {"Projects…", "win.projects"}},
-		{{"Preferences", "app.preferences"}, {"Keyboard Shortcuts", "app.shortcuts"}, {"Quit", "app.quit"}},
+		{{"Preferences", "app.preferences"}, {"Keyboard Shortcuts", "app.shortcuts"}, {"Report a Problem…", "app.report-bug"}, {"Quit", "app.quit"}},
 	} {
 		part := gio.NewMenu()
 		for _, item := range section {
@@ -341,7 +347,7 @@ func (w *Window) inSplit(p *pane, o gtk.Orientation, before bool) placer {
 		made := w.split(p, o, before)
 		made.add(c, false)
 		w.activate(made)
-		glib.IdleAdd(made.selected)
+		idle(made.selected)
 	}
 }
 
@@ -588,7 +594,7 @@ func (w *Window) end() {
 	}
 	w.app.windows = slices.DeleteFunc(w.app.windows, func(o *Window) bool { return o == w })
 	if len(w.app.windows) == 0 {
-		glib.IdleAdd(w.app.Application.Quit) // also with a picture open
+		idle(w.app.Application.Quit) // also with a picture open
 	}
 }
 

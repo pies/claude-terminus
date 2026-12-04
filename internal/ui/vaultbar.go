@@ -2,14 +2,12 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -48,16 +46,16 @@ func (a *App) setUpVaults(s *vaultSettings) {
 	server, err := vault.NewServer(filepath.Join(claude.StateHome(), "claude-terminus"), func() {
 		select {
 		case queued <- struct{}{}:
-			glib.IdleAdd(func() { <-queued; a.showVaults() })
+			idle(func() { <-queued; a.showVaults() })
 		default:
 		}
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-terminus: no AWS Vault:", err)
+		warn("no AWS Vault", err)
 		return
 	}
 	a.vaults = server
-	glib.TimeoutAdd(30_000, func() bool { a.showVaults(); return true })
+	after(30_000, func() bool { a.showVaults(); return true })
 }
 
 // usedVault is the one that new sessions of this window use, or nil.
@@ -105,7 +103,7 @@ func (c *Conversation) env() []string {
 // present tells whether the user is at the app: aws-vault asks for the YubiKey only then, as
 // it soon gives up.
 func (a *App) present() {
-	glib.TimeoutAdd(200, func() bool { // after the next window has become active
+	after(200, func() bool { // after the next window has become active
 		if a.vaults != nil {
 			a.vaults.SetPresent(slices.ContainsFunc(a.windows, func(w *Window) bool { return w.IsActive() }))
 		}
@@ -317,7 +315,7 @@ func (b *vaultBar) show() {
 	b.SetRevealChild(true)
 	if asking && b.focus {
 		b.focus = false
-		glib.IdleAdd(b.grab)
+		idle(b.grab)
 	} else if needsUser(st) {
 		b.focus = false
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
@@ -68,9 +67,9 @@ func (a *App) todoList() *todo.Compiler {
 		return nil
 	}
 	t := todo.NewCompiler(cfg)
-	t.Post = func(f func()) { glib.IdleAdd(f) }
+	t.Post = func(f func()) { idle(f) }
 	t.After = func(d time.Duration, f func()) {
-		glib.TimeoutAdd(uint(d.Milliseconds()), func() bool { f(); return false })
+		after(uint(d.Milliseconds()), func() bool { f(); return false })
 	}
 	t.Changed = func() {
 		for _, v := range a.todoViews() {
@@ -205,7 +204,7 @@ func (a *App) newTodoView() *todoView {
 	v.showDone.NotifyProperty("active", func() {
 		if hide := !v.showDone.Active(); hide != list.State.HideDone {
 			list.State.HideDone = hide
-			glib.IdleAdd(list.SaveView)
+			idle(list.SaveView)
 		}
 	})
 	doneLabel := label("Show done", "todo-quiet")
@@ -295,12 +294,12 @@ func (a *App) newTodoView() *todoView {
 	v.Append(bin)
 	adj := v.scroll.VAdjustment()
 	adj.ConnectValueChanged(v.showPlace)
-	adj.ConnectChanged(func() { glib.IdleAdd(v.showPlace) }) // where they are is known after the layout
+	adj.ConnectChanged(func() { idle(v.showPlace) }) // where they are is known after the layout
 
 	open, seen := true, ""
 	ticks := 0
 	v.ConnectDestroy(func() { open = false })
-	glib.TimeoutAdd(1000, func() bool {
+	after(1000, func() bool {
 		if !open || v.pane == nil && ticks > 5 {
 			return false // the tab was closed
 		}
@@ -326,7 +325,7 @@ func (v *todoView) state() tabState  { return tabState{Todo: true} }
 func (v *todoView) startSearch()     { v.search.GrabFocus() }
 func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
-func (v *todoView) later(f func())   { glib.IdleAdd(f) } // the row of the button goes away
+func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
 func (v *todoView) redraw()          { v.later(v.render) }
 func (v *todoView) openURL(u string) { gtk.NewURILauncher(u).Launch(context.Background(), nil, nil) }
 
@@ -486,7 +485,7 @@ func (v *todoView) render() {
 		v.composer.SetPosition(-1)
 	}
 	for _, ms := range []uint{1, 60} { // once the new list is laid out
-		glib.TimeoutAdd(ms, func() bool {
+		after(ms, func() bool {
 			v.scroll.VAdjustment().SetValue(at)
 			if page, ok := v.scroll.Child().(*gtk.Viewport); ok && opened && v.composer != nil {
 				page.ScrollTo(v.composer, nil)
@@ -961,7 +960,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 		at := gdk.NewRectangle(int(p.X()), int(p.Y()), 1, 1)
 		pop.SetPointingTo(&at)
 	}
-	pop.ConnectClosed(func() { glib.IdleAdd(pop.Unparent) })
+	pop.ConnectClosed(func() { idle(pop.Unparent) })
 	pop.Popup()
 }
 

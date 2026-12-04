@@ -17,6 +17,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
+	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/vault"
 )
@@ -100,20 +101,20 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	for _, change := range []string{"upper", "page-size"} {
 		adj.NotifyProperty(change, func() {
 			if c.stick {
-				glib.IdleAdd(c.toBottom)
+				idle(c.toBottom)
 			}
 		})
 	}
 	// A click in the conversation gives the focus back to the prompt.
 	c.endClicks = onRelease(c.scroll, func() {
-		glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
+		after(50, func() bool { c.afterClick(); return false })
 	})
 	c.find = newFinder(c)
 	c.Append(c.find)
 	c.Append(c.scroll)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {
-		glib.TimeoutAdd(50, func() bool {
+		after(50, func() bool {
 			if !c.closed {
 				c.Focus()
 			}
@@ -146,6 +147,11 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.attach.SetVisible(false)
 
 	c.entry = newPromptEntry()
+	c.entry.Buffer().ConnectChanged(func() {
+		if c.pane != nil {
+			c.pane.win.app.Save() // what is typed comes back too
+		}
+	})
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(keyval, _ uint, state gdk.ModifierType) bool {
@@ -381,13 +387,16 @@ func (c *Conversation) later(f func()) {
 	c.queue = append(c.queue, f)
 	if !c.queued {
 		c.queued = true
-		glib.IdleAdd(func() {
+		idle(func() {
 			c.mu.Lock()
 			todo := c.queue
 			c.queue, c.queued = nil, false
 			c.mu.Unlock()
 			for _, f := range todo {
-				f()
+				func() {
+					defer bugs.Catch() // the next ones still come
+					f()
+				}()
 			}
 		})
 	}
@@ -398,7 +407,7 @@ func (c *Conversation) Close() (wait func()) {
 	c.closed = true
 	c.endClicks()
 	c.search.pop.Unparent()
-	glib.TimeoutAdd(1000, func() bool { // once its tab is gone
+	after(1000, func() bool { // once its tab is gone
 		takeApart(c)
 		c.forget()
 		return false
@@ -779,6 +788,14 @@ func (c *Conversation) prompt() string {
 	return c.entry.text()
 }
 
+// unsent is the prompt with all that was pasted, to go on with after a restart.
+func (c *Conversation) unsent() string {
+	if c.entry.empty() {
+		return ""
+	}
+	return c.entry.ed.Full(c.prompt())
+}
+
 // setPrompt puts a text in the prompt, without suggestions for it.
 func (c *Conversation) setPrompt(text string, atEnd bool) {
 	command, shell := strings.CutPrefix(text, "!")
@@ -842,7 +859,7 @@ func (c *Conversation) hint(text string, ms uint) {
 	id := c.hintID
 	c.hintBox.SetText(text)
 	c.hintBox.SetVisible(true)
-	glib.TimeoutAdd(ms, func() bool {
+	after(ms, func() bool {
 		if c.hintID == id {
 			c.showPosition()
 		}

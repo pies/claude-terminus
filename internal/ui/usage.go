@@ -5,7 +5,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
@@ -30,7 +29,7 @@ func (a *App) readUsage() {
 	for _, w := range a.windows {
 		w.showUsage()
 	}
-	glib.TimeoutAdd(uint(usageEvery/time.Millisecond), func() bool {
+	after(uint(usageEvery/time.Millisecond), func() bool {
 		for _, w := range a.windows {
 			a.usageOf(w.usageAccount())
 		}
@@ -52,7 +51,7 @@ func (a *App) usageOf(account string) *usage {
 	ask := time.Since(u.asked) > usageAsk
 	go func() {
 		limits, err := claude.UsageLimits(account, ask)
-		glib.IdleAdd(func() {
+		idle(func() {
 			u.reading = false
 			if ask {
 				u.asked = time.Now()

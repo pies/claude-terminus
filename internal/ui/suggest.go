@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -130,7 +129,7 @@ func (s *suggestions) loadFiles() {
 	cwd := s.c.S.Cwd
 	go func() {
 		files := claude.ProjectFiles(cwd)
-		glib.IdleAdd(func() {
+		idle(func() {
 			s.files, s.loading = files, false
 			if strings.HasPrefix(s.word, "@") && s.selected() <= 0 {
 				s.fill()

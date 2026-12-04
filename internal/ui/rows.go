@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -166,7 +165,7 @@ func (t *textRow) setText(text string) {
 	t.text = text
 	if !t.waiting {
 		t.waiting = true
-		glib.TimeoutAdd(80, func() bool { t.waiting = false; t.render(); return false })
+		after(80, func() bool { t.waiting = false; t.render(); return false })
 	}
 }
 
@@ -384,7 +383,7 @@ func diffView(changes []claude.Change, cwd string) *gtk.TextView {
 	v.SetBottomMargin(4)
 	v.SetLeftMargin(6)
 	v.SetRightMargin(6)
-	v.ConnectMap(func() { glib.IdleAdd(v.QueueResize) }) // now it knows its height
+	v.ConnectMap(func() { idle(v.QueueResize) }) // now it knows its height
 	buf := v.Buffer()
 	buf.SetText(strings.Join(lines, "\n"))
 	tag := func(property string, value any) *gtk.TextTag {

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
@@ -139,7 +138,7 @@ func (w *Window) projectMenu() *gtk.Popover {
 	run := w.refocus
 	pop.ConnectClosed(func() {
 		// Later, when this window has the focus again: the shell gives it to a new one only then.
-		glib.TimeoutAdd(100, func() bool { run(); return false })
+		after(100, func() bool { run(); return false })
 	})
 	item := func(child gtk.Widgetter, f func()) {
 		b := gtk.NewButton()

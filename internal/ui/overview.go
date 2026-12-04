@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
@@ -165,7 +164,7 @@ func (w *Window) overview() {
 	d.search.ConnectSearchChanged(fill)
 	open := true
 	d.ConnectClosed(func() { open = false; w.refocus() })
-	glib.TimeoutAdd(1000, func() bool {
+	after(1000, func() bool {
 		if open {
 			fill()
 		}

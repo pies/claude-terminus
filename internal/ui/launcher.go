@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -189,7 +188,7 @@ func (w *Window) launch(title string, place placer) {
 	go func() {
 		all := claude.SessionIndex(indexed)
 		all = slices.DeleteFunc(all, func(i *claude.SessionInfo) bool { return slices.Contains(open, i.ID) })
-		glib.IdleAdd(func() { sessions, loading = all, false; fill() })
+		idle(func() { sessions, loading = all, false; fill() })
 	}()
 }
 
