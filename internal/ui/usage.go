@@ -11,16 +11,11 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-const (
-	usageEvery = 15 * time.Second // looks at what the top bar extension wrote
-	usageAsk   = 5 * time.Minute  // asks Claude's API, if that is old
-)
+const usageEvery = 15 * time.Second // it looks at what is on disk
 
-// usage is an account's limits as they were read last.
+// usage is an account's, as it was read last.
 type usage struct {
-	limits  []claude.Limit
-	err     error
-	asked   time.Time
+	claude.UsageState
 	reading bool
 }
 
@@ -48,20 +43,11 @@ func (a *App) usageOf(account string) *usage {
 		return u
 	}
 	u.reading = true
-	ask := time.Since(u.asked) > usageAsk
 	go func() {
-		limits, err := claude.UsageLimits(account, ask)
+		now := claude.ReadUsage(account)
 		idle(func() {
 			u.reading = false
-			if ask {
-				u.asked = time.Now()
-			}
-			if limits == nil && err == nil {
-				return // nothing new
-			}
-			if u.err = err; err == nil {
-				u.limits = limits
-			}
+			u.UsageState = now
 			for _, w := range a.windows {
 				w.showUsage()
 			}
@@ -97,8 +83,8 @@ func (w *Window) showUsage() {
 	if u == nil {
 		u = w.app.usageOf(w.usageAccount())
 	}
-	text, level := claude.UsageText(u.limits, time.Now())
-	if text == "" && u.err != nil {
+	text, level := claude.UsageText(u.Limits, time.Now())
+	if text == "" && u.Error != "" {
 		text, level = "⚠", "warning"
 	}
 	w.usageBtn.SetLabel(text)
@@ -122,12 +108,19 @@ func (w *Window) usagePopover() *gtk.Popover {
 	if len(claude.Accounts()) > 0 {
 		box.Append(label(claude.AccountLabel(account), "caption", "dim-label"))
 	}
-	if u.err != nil {
-		l := wrapped("Can't read the usage: "+u.err.Error(), "warning")
+	if u.Error != "" {
+		text := "Can't read the usage: " + u.Error + "."
+		if wait := u.Next.Sub(now); wait > 0 {
+			text += " It is tried again in " + claude.Duration(max(wait, time.Minute)) + "."
+		}
+		if len(u.Limits) > 0 {
+			text += " This is from " + claude.Duration(now.Sub(u.At)) + " ago."
+		}
+		l := wrapped(text, "dim-label", "caption")
 		l.SetMaxWidthChars(30)
 		box.Append(l)
 	}
-	for _, l := range u.limits {
+	for _, l := range u.Limits {
 		part, top := vbox(3), hbox(6)
 		name := label(l.Name(), "heading")
 		name.SetHExpand(true)

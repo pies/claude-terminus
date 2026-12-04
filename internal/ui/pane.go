@@ -99,13 +99,17 @@ func (w *Window) newPane() *pane {
 	// no view now, and libadwaita asks for a window for it next.
 	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove)
 	drop.ConnectDrop(func(*glib.Value, float64, float64) bool {
-		w.app.dropOn = p
-		after(1000, func() bool { w.app.dropOn = nil; return false })
+		w.app.droppedOn(func() *pane { return p })
 		return true
 	})
 	p.view.AddController(drop)
+	p.carry()
+	w.takeTab(p, func() *pane { return p })
 	p.view.ConnectCreateWindow(func() *adw.TabView {
-		to := w.app.dropOn
+		var to *pane
+		if into := w.app.dropOn; into != nil {
+			to = into()
+		}
 		w.app.dropOn = nil
 		if to != nil && !to.gone && !to.win.closing {
 			idle(func() {

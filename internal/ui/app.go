@@ -46,7 +46,9 @@ type App struct {
 	usage          map[string]*usage // by account
 	problems       []*bugs.Report    // of the last run
 	dragging       bool              // a tab
-	dropOn         *pane             // a tab was dropped on its conversation
+	carried        *pane             // its only tab is dragged
+	landed         func()            // where it was dropped
+	dropOn         func() *pane      // a tab was dropped on its conversation
 }
 
 // tabState is a conversation, or a file if that is set.

@@ -2,6 +2,9 @@ package claude
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,5 +62,52 @@ func TestDuration(t *testing.T) {
 		if got := Duration(d); got != want {
 			t.Errorf("%v: %s", d, got)
 		}
+	}
+}
+
+func TestReadUsage(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	defer func(dir string) { accountsDir = dir }(accountsDir)
+	accountsDir = t.TempDir()
+	if err := WriteFile(credentialsFile("test"), []byte(`{"claudeAiOauth":{"accessToken":"x"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked, status := 0, http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.Header().Set("Retry-After", "7200")
+		w.WriteHeader(status)
+		w.Write([]byte(`{"limits":[{"kind":"weekly_all","percent":3}]}`))
+	}))
+	defer server.Close()
+	defer func(u string) { usageURL = u }(usageURL)
+	usageURL = server.URL
+
+	path := filepath.Join(cache, "claude-terminus", "usage-test.json")
+	old := func() { // as if it was long ago
+		var u UsageState
+		ReadJSON(path, &u)
+		u.At, u.Next = u.At.Add(-time.Hour), time.Time{}
+		data, _ := json.Marshal(u)
+		WriteFile(path, data, 0o600)
+	}
+	for range 3 {
+		if u := ReadUsage("test"); len(u.Limits) != 1 || u.Error != "" || asked != 1 {
+			t.Fatal(u, asked)
+		}
+	}
+	old()
+	status = http.StatusTooManyRequests
+	for range 3 {
+		u := ReadUsage("test")
+		if len(u.Limits) != 1 || u.Error != "too many requests" || asked != 2 || time.Until(u.Next) < 119*time.Minute {
+			t.Fatal(u, asked)
+		}
+	}
+	old()
+	status = http.StatusOK
+	if u := ReadUsage("test"); u.Error != "" || asked != 3 {
+		t.Fatal(u, asked)
 	}
 }

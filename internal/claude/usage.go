@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -117,27 +118,47 @@ func Duration(d time.Duration) string {
 // --- reading ---------------------------------------------------------------------------
 
 const (
-	usageURL   = "https://api.anthropic.com/api/oauth/usage"
-	usageStale = 10 * time.Minute
+	usageStale  = 10 * time.Minute // what the top bar extension wrote
+	usageEvery  = 10 * time.Minute // at most then Claude's API is asked, for an account
+	usageRefuse = 30 * time.Minute // at least so long it isn't after "too many requests"
 )
 
-// UsageLimits reads an account's limits. The top bar extension asks for them every few minutes and
-// keeps the answers; only without a recent one is Claude's API asked, if ask.
-func UsageLimits(account string, ask bool) (limits []Limit, err error) {
-	name := "history.json"
+var usageURL = "https://api.anthropic.com/api/oauth/usage"
+
+// UsageState is what is known about an account's limits. It is kept on disk: a restart of the app
+// is no reason to ask again.
+type UsageState struct {
+	Limits []Limit   `json:"limits"`
+	At     time.Time `json:"at"`              // when they were so
+	Next   time.Time `json:"next"`            // before that, the API isn't asked
+	Error  string    `json:"error,omitempty"` // of the last time it was
+}
+
+// ReadUsage is an account's usage. The top bar extension asks for it every few minutes and
+// keeps the answers; only without a recent one is Claude's API asked, and not often.
+func ReadUsage(account string) UsageState {
+	suffix := ""
 	if account != "" {
-		name = "history-" + account + ".json"
+		suffix = "-" + account
 	}
-	path := filepath.Join(CacheHome(), "claude-usage-indicator", name)
-	if st, e := os.Stat(path); e == nil && time.Since(st.ModTime()) < usageStale {
-		if data, e := os.ReadFile(path); e == nil {
-			if limits = keptLimits(data); len(limits) > 0 {
-				return limits, nil
+	var u UsageState
+	path := filepath.Join(CacheHome(), "claude-terminus", "usage"+suffix+".json")
+	ReadJSON(path, &u)
+	kept := filepath.Join(CacheHome(), "claude-usage-indicator", "history"+suffix+".json")
+	if st, err := os.Stat(kept); err == nil && st.ModTime().After(u.At) {
+		if data, err := os.ReadFile(kept); err == nil {
+			if limits := keptLimits(data); len(limits) > 0 {
+				u.Limits, u.At = limits, st.ModTime()
 			}
 		}
 	}
-	if !ask {
-		return nil, nil
+	now := time.Now()
+	if now.Sub(u.At) < usageStale {
+		u.Error = ""
+		return u
+	}
+	if now.Before(u.Next) && u.Next.Sub(now) < 24*time.Hour { // (the clock may have been wrong)
+		return u
 	}
 	var creds struct {
 		OAuth struct {
@@ -145,24 +166,50 @@ func UsageLimits(account string, ask bool) (limits []Limit, err error) {
 		} `json:"claudeAiOauth"`
 	}
 	if ReadJSON(credentialsFile(account), &creds); creds.OAuth.Token == "" {
-		return nil, errors.New("not logged in")
+		u.Error = "not logged in"
+		return u
 	}
+	save := func() {
+		if data, err := json.Marshal(u); err == nil {
+			WriteFile(path, data, 0o600)
+		}
+	}
+	u.Next = now.Add(usageEvery)
+	save() // also if the app ends before there is an answer
+	limits, wait, err := askUsage(creds.OAuth.Token)
+	if err != nil {
+		u.Error, u.Next = err.Error(), now.Add(max(usageEvery, wait))
+	} else {
+		u.Limits, u.At, u.Error = limits, time.Now(), ""
+	}
+	save()
+	return u
+}
+
+// askUsage asks the API. After a refusal, wait is how long not to ask again.
+func askUsage(token string) (limits []Limit, wait time.Duration, err error) {
 	req, err := http.NewRequest("GET", usageURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+creds.OAuth.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("User-Agent", "claude-terminus")
 	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, errors.New(res.Status)
+	if res.StatusCode == http.StatusTooManyRequests {
+		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		wait = min(12*time.Hour, max(usageRefuse, time.Duration(seconds)*time.Second))
+		return nil, wait, errors.New("too many requests")
 	}
-	return askedLimits(json.NewDecoder(res.Body))
+	if res.StatusCode != http.StatusOK {
+		return nil, 0, errors.New(res.Status)
+	}
+	limits, err = askedLimits(json.NewDecoder(res.Body))
+	return limits, 0, err
 }
 
 // keptLimits is what the extension keeps: for each limit its reset (in minutes) and readings

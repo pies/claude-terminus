@@ -8,6 +8,7 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -71,6 +72,10 @@ func (a *App) newWindow() *Window {
 	open.ConnectClicked(w.launchTab)
 	empty.SetChild(open)
 	w.stack.AddNamed(empty, "empty")
+	w.takeTab(empty, w.firstPane)
+	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove) // as in newPane
+	drop.ConnectDrop(func(*glib.Value, float64, float64) bool { a.droppedOn(w.firstPane); return true })
+	empty.AddController(drop)
 	w.stack.AddNamed(w.root, "tabs")
 	content := adw.NewToolbarView()
 	content.AddTopBar(header)
