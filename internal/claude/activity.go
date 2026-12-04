@@ -172,6 +172,13 @@ func (a *Activity) Summary(cwd string) string {
 	if s := a.Input.First("pattern", "url", "query", "description", "subject", "skill", "prompt"); s != "" {
 		return firstLine(s)
 	}
+	if list, ok := a.Input["questions"].([]any); ok && len(list) > 0 {
+		if q, ok := list[0].(map[string]any); ok {
+			if s, ok := q["question"].(string); ok {
+				return firstLine(s)
+			}
+		}
+	}
 	var best string // the same one each time: a map has no order
 	for k, v := range a.Input {
 		if s, ok := v.(string); ok && s != "" && (best == "" || k < best) {

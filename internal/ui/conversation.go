@@ -1,0 +1,647 @@
+// Package ui is the GTK interface.
+package ui
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"claude-terminus/internal/claude"
+)
+
+const maxImage = 8 << 20 // bytes of a dropped picture
+
+var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+// Conversation is a session with its messages and the prompt.
+type Conversation struct {
+	*gtk.Box
+	S       *claude.Session
+	Account string
+	// OnChange is called when the session's state may have changed.
+	OnChange func()
+
+	proc    *claude.Process
+	resume  bool
+	model   string
+	list    *gtk.ListBox
+	scroll  *gtk.ScrolledWindow
+	stick   bool // stay at the bottom as messages come
+	texts   map[string]*textRow
+	tools   map[string]*toolRow
+	cards   []*card
+	bar     *sessionBar
+	entry   *promptEntry
+	mark    *gtk.Label
+	hintBox *gtk.Label
+	status  *gtk.Label
+	spinner *adw.Spinner
+	toBack  *gtk.Button
+	attach  *gtk.Box
+	images  []claude.Image
+
+	history  []string // earlier prompts, newest first
+	histI    int      // -1: the draft being typed
+	draft    string
+	stash    string
+	escAt    time.Time
+	copyFrom func() string // the text selected in the conversation
+	hintID   int
+
+	mu     sync.Mutex
+	queue  []func() // from the process's goroutines, for the main loop
+	queued bool
+}
+
+// NewConversation opens a session: an earlier one if resume, else a new one with this id.
+func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
+	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, stick: true,
+		histI: -1, OnChange: func() {}}
+	c.S = claude.NewSession(id, cwd, c)
+	c.forget()
+	c.list = gtk.NewListBox()
+	c.list.SetSelectionMode(gtk.SelectionNone)
+	c.list.AddCSSClass("conv-list")
+	c.scroll = gtk.NewScrolledWindow()
+	c.scroll.SetChild(c.list)
+	c.scroll.SetVExpand(true)
+	c.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	adj := c.scroll.VAdjustment()
+	adj.ConnectValueChanged(func() { c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40 })
+	adj.NotifyProperty("upper", func() {
+		if c.stick {
+			glib.IdleAdd(c.toBottom)
+		}
+	})
+	// A click in the conversation gives the focus back to the prompt. (The raw event: a click
+	// on selectable text is taken by the text itself.)
+	raw := gtk.NewEventControllerLegacy()
+	raw.SetPropagationPhase(gtk.PhaseCapture)
+	raw.ConnectEvent(func(ev gdk.Eventer) bool {
+		if gdk.BaseEvent(ev).EventType() == gdk.ButtonRelease {
+			glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
+		}
+		return false
+	})
+	c.scroll.AddController(raw)
+	c.Append(c.scroll)
+	c.Append(c.composer())
+	c.bar = newSessionBar(c.S, func() { c.send("/compact") })
+	c.Append(c.bar)
+	if resume {
+		c.load()
+	}
+	return c
+}
+
+func (c *Conversation) composer() gtk.Widgetter {
+	c.spinner = adw.NewSpinner()
+	c.status = label("", "caption", "dim-label")
+	c.toBack = gtk.NewButtonWithLabel("Run in Background")
+	c.toBack.SetCSSClasses([]string{"flat", "caption"})
+	c.toBack.SetFocusOnClick(false)
+	c.toBack.SetTooltipText("Claude goes on without waiting for it (Ctrl+B)")
+	c.toBack.ConnectClicked(c.S.ToBackground)
+	line := hbox(6)
+	line.SetMarginStart(12)
+	line.Append(c.spinner)
+	line.Append(c.status)
+	line.Append(c.toBack)
+	c.attach = hbox(6)
+	c.attach.SetMarginStart(12)
+	c.attach.SetVisible(false)
+
+	c.entry = newPromptEntry()
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(keyval, _ uint, state gdk.ModifierType) bool {
+		return c.key(keyval, state&gtk.AcceleratorGetDefaultModMask())
+	})
+	c.entry.AddController(keys)
+	drop := gtk.NewDropTarget(gdk.GTypeFileList, gdk.ActionCopy)
+	drop.ConnectDrop(func(v *glib.Value, _, _ float64) bool {
+		files, ok := v.GoValue().(*gdk.FileList)
+		if ok {
+			c.dropped(files)
+		}
+		return ok
+	})
+	c.entry.AddController(drop)
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetChild(c.entry)
+	scroll.SetPropagateNaturalHeight(true)
+	scroll.SetMaxContentHeight(260)
+	scroll.SetHExpand(true)
+	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyExternal) // one row high at first
+	c.mark = label("❯", "conv-prompt-mark")
+	c.mark.SetWidthChars(2)
+	c.mark.SetVAlign(gtk.AlignStart)
+	c.hintBox = label("", "caption", "dim-label")
+	c.hintBox.SetVisible(false)
+	prompt := hbox(0, "conv-prompt")
+	prompt.Append(c.mark)
+	prompt.Append(scroll)
+	prompt.Append(c.hintBox)
+
+	box := vbox(6)
+	box.SetMarginTop(6)
+	box.SetMarginBottom(4)
+	box.Append(line)
+	box.Append(c.attach)
+	box.Append(prompt)
+	return box
+}
+
+// Focus puts the cursor in the prompt.
+func (c *Conversation) Focus() { c.entry.GrabFocus() }
+
+// --- process -------------------------------------------------------------------------
+
+// Start runs claude for this session.
+func (c *Conversation) Start() {
+	claude.PrepareAccount(c.Account)
+	var proc *claude.Process
+	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
+		Mode: c.S.Mode, Env: claude.AccountEnv(c.Account)},
+		func(m *claude.Message) {
+			c.later(func() {
+				if c.proc == proc {
+					c.S.Handle(m)
+				}
+			})
+		},
+		func(code int, stderr string) {
+			c.later(func() {
+				if c.proc == proc {
+					c.exited(code, stderr)
+				}
+			})
+		})
+	if err != nil {
+		c.exited(-1, err.Error())
+		return
+	}
+	c.proc = proc
+	c.S.Started(proc)
+	c.Changed()
+}
+
+// later runs f in the main loop, in order.
+func (c *Conversation) later(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.queue = append(c.queue, f)
+	if !c.queued {
+		c.queued = true
+		glib.IdleAdd(func() {
+			c.mu.Lock()
+			todo := c.queue
+			c.queue, c.queued = nil, false
+			c.mu.Unlock()
+			for _, f := range todo {
+				f()
+			}
+		})
+	}
+}
+
+// Close stops claude. The returned function waits for its end.
+func (c *Conversation) Close() (wait func()) {
+	p := c.proc
+	c.proc = nil
+	if p == nil {
+		return func() {}
+	}
+	p.Stop()
+	return func() { p.Wait(6 * time.Second) }
+}
+
+func (c *Conversation) exited(code int, stderr string) {
+	c.proc = nil
+	c.S.Stopped()
+	// Without a transcript there is nothing to resume: start it as new.
+	c.resume = claude.FindTranscript(c.S.ID) != ""
+	box := vbox(6, "card", "conv-card")
+	title := "Claude stopped."
+	if code != 0 {
+		title = fmt.Sprintf("Claude stopped (exit code %d).", code)
+	}
+	box.Append(label(title, "heading"))
+	if s := strings.TrimSpace(stderr); s != "" {
+		box.Append(textView(s, "side-mono"))
+	}
+	again := gtk.NewButtonWithLabel("Start Again")
+	again.SetHAlign(gtk.AlignStart)
+	again.AddCSSClass("suggested-action")
+	box.Append(again)
+	r := row(box)
+	again.ConnectClicked(func() {
+		c.list.Remove(r)
+		c.Start()
+		c.Focus()
+	})
+	c.add(r)
+	c.Changed()
+}
+
+// --- the conversation (claude.View) ----------------------------------------------------
+
+func (c *Conversation) add(w gtk.Widgetter) { c.list.Append(w) }
+
+func (c *Conversation) toBottom() {
+	adj := c.scroll.VAdjustment()
+	adj.SetValue(adj.Upper() - adj.PageSize())
+}
+
+func (c *Conversation) forget() {
+	c.texts, c.tools, c.cards = map[string]*textRow{}, map[string]*toolRow{}, nil
+}
+
+func (c *Conversation) load() {
+	h := claude.ReadHistory(c.S.ID)
+	c.S.Resume(h)
+	if h.Cut {
+		c.add(noteRow("Earlier messages are not shown", false))
+	}
+	for _, it := range h.Items {
+		switch {
+		case it.User != nil:
+			c.add(userRow(it.User.Text, it.User.Images, c.S.Cwd))
+		case it.Tool != nil:
+			c.ToolCall(it.Tool)
+		case it.Shell != nil:
+			c.add(shellRow(it.Shell))
+		default:
+			c.add(newTextRow(it.Text, c.S.Cwd))
+		}
+	}
+	c.bar.update()
+}
+
+func (c *Conversation) AssistantText(id, text string) {
+	if r := c.texts[id]; r != nil {
+		r.setText(text)
+		return
+	}
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	r := newTextRow(text, c.S.Cwd)
+	c.texts[id] = r
+	c.add(r)
+}
+
+func (c *Conversation) ToolCall(a *claude.Activity) {
+	r := newToolRow(a, c.S.Cwd)
+	c.tools[a.ID] = r
+	c.add(r)
+}
+
+func (c *Conversation) ToolDone(a *claude.Activity) {
+	if r := c.tools[a.ID]; r != nil {
+		r.update()
+	}
+}
+
+func (c *Conversation) Ask(p *claude.Permission) {
+	r := newCard(c.S, p, c.S.Cwd)
+	c.cards = append(c.cards, r)
+	c.stick = true
+	c.add(r)
+}
+
+func (c *Conversation) Settled(p *claude.Permission) {
+	c.cards = slices.DeleteFunc(c.cards, func(r *card) bool {
+		if r.p != p {
+			return false
+		}
+		r.settled()
+		return true
+	})
+	c.Focus()
+}
+
+func (c *Conversation) Note(text string, isError bool) { c.add(noteRow(text, isError)) }
+
+func (c *Conversation) Reset() {
+	c.list.RemoveAll()
+	c.forget()
+}
+
+func (c *Conversation) Finished() {}
+func (c *Conversation) Failed()   {}
+
+func (c *Conversation) Changed() {
+	s := c.S
+	text := "Working…"
+	switch {
+	case s.WaitingText() != "":
+		text = s.WaitingText()
+	case s.Compacting:
+		text = "Compacting the conversation…"
+	case s.Retry != "":
+		text = s.Retry
+	}
+	c.status.SetText(text)
+	c.status.SetVisible(s.Busy)
+	c.spinner.SetVisible(s.Busy)
+	c.toBack.SetVisible(s.Busy && s.Waits())
+	c.bar.update()
+	c.OnChange()
+}
+
+// afterClick gives the focus back to the prompt. What is selected in the conversation stays
+// so, and Ctrl+C copies it.
+func (c *Conversation) afterClick() {
+	root := c.scroll.Root()
+	if root == nil {
+		return
+	}
+	switch w := root.Focus().(type) {
+	case *gtk.Label:
+		if _, _, ok := w.SelectionBounds(); ok {
+			c.copyFrom = func() string {
+				a, b, ok := w.SelectionBounds()
+				if text := []rune(w.Text()); ok && b <= len(text) {
+					return string(text[a:b])
+				}
+				return ""
+			}
+		}
+	case *gtk.TextView:
+		if w.Buffer().HasSelection() {
+			c.copyFrom = func() string {
+				a, b, ok := w.Buffer().SelectionBounds()
+				if !ok {
+					return ""
+				}
+				return w.Buffer().Text(a, b, false)
+			}
+		}
+	}
+	if !c.entry.HasFocus() {
+		c.entry.GrabFocus()
+	}
+}
+
+// --- the prompt ------------------------------------------------------------------------
+
+// key handles the keys of Claude Code's prompt; those that edit the line are in promptEntry.
+func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
+	ctrl := mods == gdk.ControlMask
+	enter := key == gdk.KEY_Return || key == gdk.KEY_KP_Enter
+	if key == gdk.KEY_ISO_Left_Tab || key == gdk.KEY_Tab && mods == gdk.ShiftMask {
+		c.S.CycleMode()
+		return true
+	}
+	if key != gdk.KEY_Escape {
+		defer func() { c.escAt = time.Time{} }()
+	}
+	if n := len(c.cards); n > 0 && mods == 0 && c.entry.empty() {
+		open := c.cards[n-1]
+		switch {
+		case key >= gdk.KEY_1 && key <= gdk.KEY_9 && open.choose(int(key-gdk.KEY_0)),
+			enter && !open.p.IsQuestion() && open.choose(1),
+			key == gdk.KEY_Escape && open.choose(len(open.options)):
+			return true
+		}
+	}
+	switch {
+	case enter && mods == 0:
+		text, at := []rune(c.entry.text()), c.entry.cursor().Offset()
+		if at > 0 && text[at-1] == '\\' { // "\" + Enter: a new line
+			buf := c.entry.Buffer()
+			buf.Delete(buf.IterAtOffset(at-1), buf.IterAtOffset(at))
+			c.entry.insert("\n")
+		} else {
+			c.submit()
+		}
+	case key == gdk.KEY_Escape && mods == 0:
+		switch {
+		case c.S.Busy:
+			c.S.Interrupt()
+		case time.Since(c.escAt) < 800*time.Millisecond:
+			c.clearInput()
+			c.escAt = time.Time{}
+		default:
+			c.escAt = time.Now()
+			if !c.entry.empty() {
+				c.hint("Esc again to clear", 800)
+			}
+		}
+	case key == gdk.KEY_Up && mods == 0, ctrl && key == gdk.KEY_p:
+		if c.entry.onEdgeRow(true) {
+			return c.recall(1) || ctrl
+		}
+		if ctrl {
+			c.entry.Emit("move-cursor", gtk.MovementDisplayLines, -1, false)
+		}
+		return ctrl
+	case key == gdk.KEY_Down && mods == 0, ctrl && key == gdk.KEY_n:
+		if c.entry.onEdgeRow(false) {
+			return c.recall(-1) || ctrl
+		}
+		if ctrl {
+			c.entry.Emit("move-cursor", gtk.MovementDisplayLines, 1, false)
+		}
+		return ctrl
+	case ctrl && key == gdk.KEY_b && c.S.Waits():
+		c.S.ToBackground()
+	case ctrl && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():
+		if c.copyFrom != nil {
+			text := c.copyFrom()
+			c.copyFrom = nil
+			if text != "" {
+				c.entry.Clipboard().SetText(text)
+				return true
+			}
+		}
+		if c.S.Busy && c.entry.empty() && len(c.images) == 0 {
+			c.S.Interrupt()
+		} else {
+			c.clearInput()
+		}
+	case ctrl && key == gdk.KEY_l:
+		c.clearInput()
+	case ctrl && key == gdk.KEY_s:
+		if text := c.entry.text(); strings.TrimSpace(text) != "" {
+			c.stash = text
+			c.entry.set("", true)
+			c.hint("Put aside, back after the next prompt", 3000)
+		} else {
+			c.unstash()
+		}
+	case c.entry.key(key, mods):
+	case ctrl && key == gdk.KEY_v:
+		clip := c.entry.Clipboard()
+		if f := clip.Formats(); f.ContainGType(gdk.GTypeTexture) && !f.ContainMIMEType("text/plain") {
+			clip.ReadTextureAsync(context.Background(), func(res gio.AsyncResulter) {
+				if t, err := clip.ReadTextureFinish(res); err == nil && t != nil {
+					c.addImage("image/png", gdk.BaseTexture(t).SaveToPNGBytes().Data())
+				}
+			})
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+	return true
+}
+
+func (c *Conversation) unstash() {
+	if c.stash != "" {
+		c.entry.set(c.stash, true)
+		c.stash = ""
+	}
+}
+
+func (c *Conversation) clearInput() {
+	c.entry.set("", true)
+	c.images = nil
+	c.showImages()
+	c.histI = -1
+	c.showPosition()
+}
+
+// recall shows the previous (1) or the next (-1) prompt; past the newest, the draft.
+func (c *Conversation) recall(step int) bool {
+	if c.histI == -1 {
+		if step < 0 {
+			return false
+		}
+		c.history = claude.FolderPrompts(c.Account, c.S.Cwd)
+		c.draft = c.entry.text()
+	}
+	i := c.histI + step
+	if i >= len(c.history) {
+		return true // the oldest: stay
+	}
+	c.histI = i
+	text := c.draft
+	if i >= 0 {
+		text = c.history[i]
+	}
+	// Going back the cursor is at the start, so that Up goes on; forward at the end.
+	c.entry.set(text, step < 0)
+	c.showPosition()
+	return true
+}
+
+func (c *Conversation) showPosition() {
+	c.hintID++
+	c.hintBox.SetVisible(c.histI >= 0)
+	c.hintBox.SetText(fmt.Sprintf("%d/%d", c.histI+1, len(c.history)))
+}
+
+// hint is a short note at the prompt's right end.
+func (c *Conversation) hint(text string, ms uint) {
+	c.hintID++
+	id := c.hintID
+	c.hintBox.SetText(text)
+	c.hintBox.SetVisible(true)
+	glib.TimeoutAdd(ms, func() bool {
+		if c.hintID == id {
+			c.showPosition()
+		}
+		return false
+	})
+}
+
+func (c *Conversation) submit() {
+	text := strings.TrimSpace(c.entry.ed.Full(c.entry.text()))
+	if text == "" && len(c.images) == 0 {
+		return
+	}
+	if c.S.Out == nil {
+		c.hint("Claude is not running", 2000)
+		return
+	}
+	if strings.HasPrefix(text, "!") {
+		c.hint("! commands are not there yet", 3000)
+		return
+	}
+	if text != "" {
+		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, text)
+	}
+	c.entry.set("", true)
+	c.histI = -1
+	c.showPosition()
+	c.unstash()
+	c.send(text)
+}
+
+func (c *Conversation) send(text string) {
+	images := c.images
+	c.images = nil
+	c.showImages()
+	var data []string
+	for _, i := range images {
+		data = append(data, i.Data)
+	}
+	c.stick = true
+	c.add(userRow(text, data, c.S.Cwd))
+	c.S.Prompt(text, images)
+}
+
+// --- pictures --------------------------------------------------------------------------
+
+func (c *Conversation) addImage(mime string, data []byte) {
+	c.images = append(c.images, claude.Image{MediaType: mime, Data: base64.StdEncoding.EncodeToString(data)})
+	c.showImages()
+}
+
+func (c *Conversation) dropped(files *gdk.FileList) {
+	for _, f := range files.Files() {
+		path := f.Path()
+		if path == "" {
+			continue
+		}
+		_, kind := gio.ContentTypeGuess(path, nil)
+		mime := gio.ContentTypeGetMIMEType(kind)
+		if st, err := os.Stat(path); err == nil && slices.Contains(imageTypes, mime) && st.Size() < maxImage {
+			if data, err := os.ReadFile(path); err == nil {
+				c.addImage(mime, data)
+				continue
+			}
+		}
+		c.entry.insert(claude.ShellQuote(path) + " ")
+	}
+	c.Focus()
+}
+
+func (c *Conversation) showImages() {
+	clearBox(c.attach)
+	for i, img := range c.images {
+		p := picture(img.Data)
+		if p == nil {
+			continue
+		}
+		gtk.BaseWidget(p).SetSizeRequest(-1, 64)
+		remove := gtk.NewButtonFromIconName("window-close-symbolic")
+		remove.SetCSSClasses([]string{"circular", "osd"})
+		remove.SetTooltipText("Remove")
+		remove.SetVAlign(gtk.AlignStart)
+		remove.SetHAlign(gtk.AlignEnd)
+		remove.ConnectClicked(func() {
+			c.images = slices.Delete(c.images, i, i+1)
+			c.showImages()
+		})
+		over := gtk.NewOverlay()
+		over.SetChild(p)
+		over.AddOverlay(remove)
+		c.attach.Append(over)
+	}
+	c.attach.SetVisible(len(c.images) > 0)
+}

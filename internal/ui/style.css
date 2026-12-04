@@ -1,0 +1,38 @@
+.side-mono, textview.side-mono, textview.side-mono > text { background-color: alpha(@window_fg_color, 0.05); font-family: monospace; font-size: 0.9em; border-radius: 6px; }
+label.side-mono { padding: 4px 6px; }
+label.side-input { color: alpha(@window_fg_color, 0.8); }
+.side-image { border-radius: 6px; }
+.conversation { background-color: @view_bg_color; }
+.conv-list { background: none; }
+.conv-list > row { padding: 6px 16px 6px 24px; }
+.conv-list > row:hover { background: none; }
+.conv-list > row.conv-user-row { padding-left: 10px; }
+.conv-list > row.conv-ai { padding-left: 10px; margin-top: 6px; margin-bottom: 6px; }
+.conv-ai .conv-dot { color: alpha(@window_fg_color, 0.35); }
+.conv-ai-answer .conv-dot { color: @accent_color; }
+.conv-list > row.conv-tool { padding-top: 1px; padding-bottom: 1px; font-size: 0.88em; opacity: 0.65; }
+.conv-list > row.conv-tool:hover { opacity: 0.9; }
+.conv-tool .heading { font-weight: 600; }
+.conv-tool image { -gtk-icon-size: 13px; }
+.conv-user { margin-top: 14px; margin-bottom: 14px; background-color: alpha(@window_fg_color, 0.08); border-radius: 14px; padding: 8px 14px; margin-right: 80px; }
+.conv-text { font-size: 1.02em; }
+.conv-code { font-family: monospace; font-size: 0.92em; background-color: alpha(@window_fg_color, 0.06); border-radius: 8px; padding: 8px 10px; }
+.conv-card { padding: 12px 14px; }
+.conv-table { padding: 6px 10px; border-radius: 8px; background-color: alpha(@window_fg_color, 0.04); }
+.conv-request .card { border: 1px solid alpha(@accent_bg_color, 0.6); }
+.conv-prompt { border-top: 1px solid alpha(@window_fg_color, 0.35); border-bottom: 1px solid alpha(@window_fg_color, 0.35); padding: 3px 12px; }
+.conv-prompt-mark { margin-right: 4px; }
+.conv-prompt.shell { border-color: #ff0087; }
+.conv-prompt.shell .conv-prompt-mark, .conv-shell-mark { color: #ff0087; }
+.conv-shell { margin-top: 10px; margin-bottom: 10px; }
+.conv-entry, .conv-entry > text { background: none; }
+.conv-entry { caret-color: transparent; }
+.session-bar { padding: 3px 10px; border-top: 1px solid alpha(currentColor, 0.08); font-size: 0.92em; }
+.session-bar button.session-mode { padding: 0; min-height: 0; min-width: 0; font-weight: normal; }
+.session-bar menubutton.session-model > button { padding: 0; min-height: 0; min-width: 0; font-weight: normal; }
+/* Claude Code's own colours for its modes */
+.session-bar button.session-mode.mode-auto { color: rgb(255, 193, 7); }
+.session-bar button.session-mode.mode-plan { color: rgb(72, 150, 140); }
+.session-bar button.session-mode.mode-acceptEdits { color: rgb(175, 135, 255); }
+.session-bar button.session-mode.mode-bypassPermissions, .session-bar button.session-mode.mode-dontAsk { color: @error_color; }
+button.model-item { font-weight: normal; }

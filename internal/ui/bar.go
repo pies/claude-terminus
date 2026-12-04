@@ -1,0 +1,179 @@
+package ui
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+
+	"claude-terminus/internal/claude"
+)
+
+var modeNames = map[string]string{"default": "Manual mode", "auto": "Auto mode", "plan": "Plan mode",
+	"acceptEdits": "Accept edits", "bypassPermissions": "Bypass permissions", "dontAsk": "Don't ask"}
+
+// sessionBar is the line under a conversation: mode, model, context, what is going on.
+type sessionBar struct {
+	*gtk.Box
+	s                                                           *claude.Session
+	mode                                                        *gtk.Button
+	modelBtn                                                    *gtk.MenuButton
+	model, context, turns, folder, activity, todo, tasks, spent *gtk.Label
+}
+
+func newSessionBar(s *claude.Session, compact func()) *sessionBar {
+	b := &sessionBar{Box: hbox(14, "session-bar"), s: s}
+	b.mode = gtk.NewButton()
+	b.mode.SetCSSClasses([]string{"flat", "session-mode"})
+	b.mode.SetVAlign(gtk.AlignCenter)
+	b.mode.SetFocusOnClick(false)
+	b.mode.SetTooltipText("Permission mode: click to switch (Shift+Tab)")
+	b.mode.ConnectClicked(s.CycleMode)
+	b.model = label("", "heading")
+	b.modelBtn = gtk.NewMenuButton()
+	b.modelBtn.SetChild(b.model)
+	b.modelBtn.SetCSSClasses([]string{"flat", "session-model"})
+	b.modelBtn.SetVAlign(gtk.AlignCenter)
+	b.modelBtn.SetTooltipText("Switch model")
+	b.modelBtn.SetCreatePopupFunc(func(*gtk.MenuButton) { b.fillModels() })
+	b.context = label("", "numeric")
+	click := gtk.NewGestureClick()
+	click.ConnectPressed(func(n int, _, _ float64) {
+		if n == 2 && s.Out != nil && !s.Busy {
+			compact()
+		}
+	})
+	b.context.AddController(click)
+	b.turns = label("", "numeric")
+	b.turns.SetTooltipText("Prompts sent since the session was opened")
+	b.folder = label("")
+	b.folder.SetEllipsize(pango.EllipsizeMiddle)
+	b.folder.SetMaxWidthChars(28)
+	b.activity = label("")
+	b.activity.SetEllipsize(pango.EllipsizeEnd)
+	b.todo = label("", "success", "numeric")
+	b.todo.SetEllipsize(pango.EllipsizeEnd)
+	b.tasks = label("", "success")
+	gap := hbox(0)
+	gap.SetHExpand(true)
+	b.spent = label("", "dim-label", "numeric")
+	b.spent.SetTooltipText("Tokens used by this session's model calls")
+	for _, w := range []gtk.Widgetter{b.mode, b.modelBtn, b.context, b.turns, b.folder, b.activity, b.todo, b.tasks, gap, b.spent} {
+		b.Append(w)
+	}
+	b.update()
+	return b
+}
+
+func kilo(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 1000:
+		return fmt.Sprintf("%dk", int(math.Round(float64(n)/1000)))
+	}
+	return fmt.Sprint(n)
+}
+
+func show(l *gtk.Label, text string) {
+	l.SetText(text)
+	l.SetVisible(text != "")
+}
+
+func (b *sessionBar) update() {
+	s := b.s
+	name := modeNames[s.Mode]
+	if name == "" {
+		name = s.Mode
+	}
+	css := []string{"flat", "session-mode", "mode-" + s.Mode}
+	switch s.Mode {
+	case "":
+		name = "Mode"
+	case "default":
+		name = "⏸ " + name
+	default:
+		name = "⏵⏵ " + name
+	}
+	b.mode.SetLabel(name)
+	b.mode.SetCSSClasses(css)
+	model := claude.ModelName(s.Model)
+	if model == "" {
+		model = "Model"
+	}
+	b.model.SetText(model)
+
+	used, size := s.ContextUsed, s.ContextWindow()
+	pct := 100 * float64(used) / float64(size)
+	b.context.SetVisible(used > 0)
+	b.context.SetText(fmt.Sprintf("%c %.0f%%", []rune("○◔◑◕●")[min(4, int(math.Round(pct/25)))], pct))
+	level := "success"
+	if pct >= 85 {
+		level = "error"
+	} else if pct >= 60 {
+		level = "warning"
+	}
+	b.context.SetCSSClasses([]string{"numeric", level})
+	b.context.SetTooltipText(fmt.Sprintf("Context: %s of %s tokens\nDouble-click to compact", kilo(used), kilo(size)))
+
+	b.turns.SetText(fmt.Sprintf("↻ %d", s.Turns))
+	b.folder.SetText("▸ " + claude.Base(s.Cwd))
+	b.folder.SetTooltipText(s.Cwd)
+	switch {
+	case s.State() == "error":
+		b.activity.SetCSSClasses([]string{"error"})
+		show(b.activity, strings.SplitN(s.Error, "\n", 2)[0])
+		b.activity.SetTooltipText(s.Error)
+	case s.Compacting:
+		b.activity.SetCSSClasses([]string{"accent"})
+		show(b.activity, "Compacting…")
+	default:
+		show(b.activity, "")
+	}
+	todo := ""
+	if st := s.StepOf(""); st != nil && st.Done < st.Count {
+		todo = strings.TrimSpace(fmt.Sprintf("☐ %d/%d %s", st.Step, st.Count, st.Current))
+	}
+	show(b.todo, todo)
+	tasks := s.BackgroundText()
+	if tasks != "" {
+		tasks = "● " + tasks
+	}
+	show(b.tasks, tasks)
+	spent := ""
+	if n := s.Tokens(); n > 0 {
+		spent = "Tokens used: " + kilo(n)
+	}
+	show(b.spent, spent)
+}
+
+// fillModels lists the models Claude Code offers, the current one ticked.
+func (b *sessionBar) fillModels() {
+	box := vbox(2)
+	pop := gtk.NewPopover()
+	for _, m := range b.s.Models {
+		line := hbox(8)
+		tick := gtk.NewImageFromIconName("object-select-symbolic")
+		if m.ResolvedModel != b.s.Model {
+			tick.SetOpacity(0)
+		}
+		line.Append(tick)
+		line.Append(label(m.DisplayName))
+		item := gtk.NewButton()
+		item.SetCSSClasses([]string{"flat", "model-item"})
+		item.SetChild(line)
+		item.SetTooltipText(m.Description)
+		item.ConnectClicked(func() {
+			pop.Popdown()
+			b.s.SetModel(m)
+		})
+		box.Append(item)
+	}
+	if len(b.s.Models) == 0 {
+		box.Append(label("Claude is not running.", "dim-label"))
+	}
+	pop.SetChild(box)
+	b.modelBtn.SetPopover(pop)
+}
