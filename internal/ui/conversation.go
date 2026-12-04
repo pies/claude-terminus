@@ -83,11 +83,14 @@ type Conversation struct {
 	queued bool
 }
 
+const newMode = "auto" // the permission mode of new tabs; restored ones keep theirs
+
 // NewConversation opens a session: an earlier one if resume, else a new one with this id.
 func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
 	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, stick: true,
 		histI: -1, OnChange: func() {}, OnAttention: func(string) {}}
 	c.S = claude.NewSession(id, cwd, c)
+	c.S.Mode = newMode
 	c.forget()
 	c.list = gtk.NewListBox()
 	c.list.SetSelectionMode(gtk.SelectionNone)

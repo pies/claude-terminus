@@ -339,7 +339,10 @@ func (p *pane) restore(t tabState) {
 	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
 	c.icon = t.Icon
-	c.S.Title, c.S.Mode = t.Title, t.Mode
+	c.S.Title = t.Title
+	if t.Mode != "" {
+		c.S.Mode = t.Mode
+	}
 	c.bar.update()
 	if t.Draft != "" {
 		c.setPrompt(t.Draft, true)
