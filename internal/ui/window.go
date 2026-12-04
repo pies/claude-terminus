@@ -29,6 +29,7 @@ type Window struct {
 	projectBtn *gtk.MenuButton
 	usageBtn   *gtk.MenuButton
 	vaultBtn   *gtk.MenuButton
+	updateBtn  *gtk.Button
 	vaultBar   *vaultBar
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
@@ -52,6 +53,11 @@ func (a *App) newWindow() *Window {
 	header.PackEnd(w.usageBtn)
 	w.vaultBtn = w.newVaultButton()
 	header.PackEnd(w.vaultBtn)
+	w.updateBtn = gtk.NewButtonWithLabel("Restart to Update")
+	w.updateBtn.SetTooltipText("There is a newer version of Claude Terminus. Every window and tab comes back")
+	w.updateBtn.SetVisible(a.newer)
+	w.updateBtn.ConnectClicked(w.update)
+	header.PackEnd(w.updateBtn)
 	if a.todoList() != nil {
 		header.PackEnd(iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo))
 	}
@@ -510,10 +516,12 @@ func (w *Window) say(title, text string) {
 	d.Present(w)
 }
 
-func (w *Window) confirm(title, text string, f func(yes bool)) {
+func (w *Window) confirm(title, text string, f func(yes bool)) { w.ask(title, text, "Close", f) }
+
+func (w *Window) ask(title, text, action string, f func(yes bool)) {
 	d := adw.NewAlertDialog(title, text)
 	d.AddResponse("cancel", "Cancel")
-	d.AddResponse("close", "Close")
+	d.AddResponse("close", action)
 	d.SetResponseAppearance("close", adw.ResponseDestructive)
 	d.SetDefaultResponse("close")
 	d.SetCloseResponse("cancel")

@@ -39,6 +39,9 @@ func main() {
 	}()
 	code := application.Run(os.Args)
 	app.Wait()
+	if program := app.Restart(); program != "" {
+		fmt.Fprintln(os.Stderr, "claude-terminus:", syscall.Exec(program, os.Args[:1], os.Environ()))
+	}
 	os.Exit(code)
 }
 

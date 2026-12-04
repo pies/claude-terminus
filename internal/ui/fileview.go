@@ -357,14 +357,7 @@ func (f *fileView) step(by int) {
 		return
 	}
 	m.label.SelectRegion(m.from, m.to)
-	index := len(string([]rune(m.label.Text())[:m.from]))
-	y := float32(m.label.Layout().IndexToPos(index).Y()) / pango.SCALE
-	if p, ok := m.label.ComputePoint(f.doc, graphene.NewPointAlloc().Init(0, y)); ok {
-		adj := f.scroll.VAdjustment()
-		if at := float64(p.Y()); at < adj.Value()+20 || at > adj.Value()+adj.PageSize()-60 {
-			adj.SetValue(at - adj.PageSize()*0.3)
-		}
-	}
+	scrollToMatch(m, f.doc, f.scroll)
 }
 
 // --- a text with line numbers ----------------------------------------------------------

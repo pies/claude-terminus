@@ -59,6 +59,7 @@ type Conversation struct {
 	mark      *gtk.Label
 	suggest   *suggestions
 	search    *promptSearch
+	find      *finder
 	shell     bool      // the prompt is a ! command
 	running   *shellRow // the ! command that runs
 	hintBox   *gtk.Label
@@ -107,6 +108,8 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.endClicks = onRelease(c.scroll, func() {
 		glib.TimeoutAdd(50, func() bool { c.afterClick(); return false })
 	})
+	c.find = newFinder(c)
+	c.Append(c.find)
 	c.Append(c.scroll)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {

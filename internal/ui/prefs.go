@@ -36,7 +36,7 @@ var shortcuts = []struct {
 		{"Permission mode", "", []string{"<Shift>Tab"}},
 		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
 		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
-		{"Search in a file or the to-do list", "win.search", []string{"<Ctrl><Shift>f"}},
+		{"Search in a conversation, a file or the to-do list", "win.search", []string{"<Ctrl><Shift>f"}},
 	}},
 	{"Tabs", []shortcut{
 		{"Close", "win.close-tab", []string{"<Ctrl><Shift>w"}},

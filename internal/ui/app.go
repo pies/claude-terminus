@@ -32,17 +32,18 @@ type App struct {
 	publishing  bool
 	published   string
 	*adw.Application
-	style   *Style
-	windows []*Window
-	byTab   map[uintptr]tab // by its widget
-	account string          // of new tabs outside projects
-	closed  []windowState   // projects, the last closed first
-	saved   []byte
-	saving  bool
-	frozen  bool // quitting: what is saved stays
-	waits   []func()
-	usage   map[string]*usage // by account
-	dropOn  *pane             // a tab was dropped on its conversation
+	style          *Style
+	windows        []*Window
+	byTab          map[uintptr]tab // by its widget
+	account        string          // of new tabs outside projects
+	closed         []windowState   // projects, the last closed first
+	saved          []byte
+	saving         bool
+	newer, restart bool // version
+	frozen         bool // quitting: what is saved stays
+	waits          []func()
+	usage          map[string]*usage // by account
+	dropOn         *pane             // a tab was dropped on its conversation
 }
 
 // tabState is a conversation, or a file if that is set.
@@ -127,6 +128,7 @@ func (a *App) Show() *Window {
 	w.Present()
 	if first {
 		a.readUsage()
+		a.watchProgram()
 	}
 	return w
 }
