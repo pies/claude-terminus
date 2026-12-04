@@ -1,13 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e08a66"/><stop offset="1" stop-color="#c4562f"/>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e58a6a"/><stop offset="1" stop-color="#cc6a49"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffaf5"/><stop offset="1" stop-color="#f6e3d8"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="12" width="112" height="108" rx="26" fill="#8f3c1f"/>
-  <rect x="8" y="8" width="112" height="108" rx="26" fill="url(#bg)"/>
-  <path d="M38 30h52a14 14 0 0 1 14 14v26a14 14 0 0 1-14 14H60L42 100V84h-4a14 14 0 0 1-14-14V44a14 14 0 0 1 14-14z" fill="#fff8f2"/>
-  <path d="M36 57h36" stroke="#2b2523" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="50" cy="57" r="3" fill="#fff8f2"/>
-  <circle cx="82" cy="57" r="10" fill="#fff8f2" stroke="#c4562f" stroke-width="7"/>
+  <!-- legs -->
+  <g fill="#a9553a">
+    <rect x="26" y="98" width="10" height="20" rx="3"/>
+    <rect x="44" y="98" width="10" height="20" rx="3"/>
+    <rect x="74" y="98" width="10" height="20" rx="3"/>
+    <rect x="92" y="98" width="10" height="20" rx="3"/>
+  </g>
+  <!-- arms -->
+  <g fill="#b85d3f">
+    <rect x="2" y="52" width="16" height="18" rx="4"/>
+    <rect x="110" y="52" width="16" height="18" rx="4"/>
+  </g>
+  <!-- head, with depth -->
+  <rect x="12" y="16" width="104" height="92" rx="16" fill="#a9553a"/>
+  <rect x="12" y="12" width="104" height="92" rx="16" fill="url(#body)"/>
+  <rect x="12.5" y="12.5" width="103" height="91" rx="15.5" fill="none" stroke="#fff" stroke-opacity=".18"/>
+  <!-- face = speech bubble -->
+  <path d="M35 21h58a14 14 0 0 1 14 14v32a14 14 0 0 1-14 14H56L41 96q-3 2.5-3-1.5V81h-3a14 14 0 0 1-14-14V35a14 14 0 0 1 14-14z" transform="translate(0 2)" fill="#a9553a" fill-opacity=".55"/>
+  <path d="M35 21h58a14 14 0 0 1 14 14v32a14 14 0 0 1-14 14H56L41 96q-3 2.5-3-1.5V81h-3a14 14 0 0 1-14-14V35a14 14 0 0 1 14-14z" fill="url(#bubble)"/>
+  <!-- eyes -->
+  <rect x="40" y="32" width="11" height="22" rx="2.5" fill="#2d2830"/>
+  <rect x="77" y="32" width="11" height="22" rx="2.5" fill="#2d2830"/>
+  <!-- mouth: somebody is typing -->
+  <g fill="#cc6a49">
+    <circle cx="52" cy="67" r="4"/><circle cx="64" cy="67" r="4"/><circle cx="76" cy="67" r="4"/>
+  </g>
 </svg>
