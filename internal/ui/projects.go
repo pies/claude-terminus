@@ -101,8 +101,13 @@ func (w *Window) setAccount(name string) {
 // --- the button in the header ----------------------------------------------------------
 
 func projectIcon(icon string) gtk.Widgetter {
-	if icon == "" {
+	switch icon {
+	case "":
 		return gtk.NewImageFromIconName("folder-symbolic")
+	case project.Mascot:
+		i := gtk.NewImageFromIconName(strings.TrimPrefix(icon, "icon:"))
+		i.SetPixelSize(20)
+		return i
 	}
 	return label(icon, "project-icon")
 }
@@ -222,20 +227,24 @@ func (w *Window) projectSettings(then func()) {
 	icon.AddCSSClass("flat")
 	icon.SetVAlign(gtk.AlignCenter)
 	icon.SetTooltipText("Choose an icon")
-	var noIcon *gtk.Button
+	var noIcon, mascot *gtk.Button
 	setIcon := func(text string) {
 		p.Icon = text
 		icon.SetChild(projectIcon(text))
 		noIcon.SetVisible(text != "")
+		mascot.SetVisible(text != project.Mascot)
 		changed()
 	}
 	noIcon = iconButton("edit-clear-symbolic", "No icon", func() { setIcon("") })
+	mascot = iconButton("", "The Ninozaur", func() { setIcon(project.Mascot) })
+	mascot.SetChild(projectIcon(project.Mascot))
 	emoji := gtk.NewEmojiChooser()
 	emoji.ConnectEmojiPicked(setIcon)
 	icon.SetPopover(&emoji.Popover)
 	iconRow := adw.NewActionRow()
 	iconRow.SetTitle("Icon")
 	iconRow.AddSuffix(noIcon)
+	iconRow.AddSuffix(mascot)
 	iconRow.AddSuffix(icon)
 	iconRow.SetActivatableWidget(icon)
 	names := adw.NewPreferencesGroup()
