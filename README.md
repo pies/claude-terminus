@@ -37,7 +37,11 @@ Most settings are in Preferences (Ctrl+,) and in a project's settings.
 
 The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. The app keeps your passphrase in memory until you quit.
 
-**To Do** is set up in `~/.config/claude-terminus/todo.json`. Only `target` is required:
+**To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it.
+
+A project can have another file, in its settings. Its list is made from that file and the project's own sessions and memories, without the sources below.
+
+The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. Only `target` is required:
 
 ```json
 {

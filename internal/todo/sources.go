@@ -19,15 +19,16 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-// Config says what the list is made from. Without it there is no to-do list.
+// Config says what a list is made from.
 type Config struct {
-	Folder string `json:"folder"` // of the work: the sessions in it count
-	Source string `json:"source"` // the user's own list, only ever read
-	Target string `json:"target"` // Claude's
-	Vault  string `json:"vault"`  // a folder with other notes
-	About  string `json:"about"`  // who the user is, for the prompt
-	Model  string `json:"model"`
-	GitLab bool   `json:"gitlab"` // read merge requests, through the glab command
+	Project string `json:"-"`      // whose list it is; "": the app's
+	Folder  string `json:"folder"` // of the work: the sessions in it count
+	Source  string `json:"source"` // the user's own list, only ever read
+	Target  string `json:"target"` // Claude's
+	Vault   string `json:"vault"`  // a folder with other notes
+	About   string `json:"about"`  // who the user is, for the prompt
+	Model   string `json:"model"`
+	GitLab  bool   `json:"gitlab"` // read merge requests, through the glab command
 	// Jira, through the twg command: the user's open tasks, and those finished in the last 7
 	// days. Statuses that leave nothing to do, besides those Jira calls done.
 	OpenTasks     string   `json:"open_tasks"`
@@ -37,24 +38,79 @@ type Config struct {
 	PausedBy string `json:"paused_by"`
 	// The state file of that app: with it, only while one of its windows has a To Do tab.
 	PausedState string `json:"paused_state"`
-	Import      string `json:"import"` // its state, to go on from
+	// The list that it keeps, if that isn't always this one.
+	PausedTarget string  `json:"paused_target"`
+	other        *Config // these three as they are in the settings
+	Import       string  `json:"import"` // its state, to go on from
 }
 
 func configFile() string { return filepath.Join(claude.ConfigHome(), "claude-terminus", "todo.json") }
 
-// LoadConfig is nil if there is none.
+// LoadConfig is the app's list. Without a target there is none.
 func LoadConfig() *Config {
 	c := &Config{}
-	if !claude.ReadJSON(configFile(), c) || c.Target == "" {
-		return nil
-	}
-	for _, p := range []*string{&c.Folder, &c.Source, &c.Target, &c.Vault, &c.Import, &c.PausedState} {
+	claude.ReadJSON(configFile(), c)
+	for _, p := range []*string{&c.Folder, &c.Source, &c.Target, &c.Vault, &c.Import, &c.PausedState, &c.PausedTarget} {
 		if rest, ok := strings.CutPrefix(*p, "~/"); ok {
 			*p = filepath.Join(claude.Home, rest)
 		}
 	}
+	c.PausedTarget = cmp.Or(c.PausedTarget, c.Target)
+	c.other = &Config{PausedBy: c.PausedBy, PausedState: c.PausedState, PausedTarget: c.PausedTarget}
+	if c.PausedTarget != c.Target { // the other app keeps another list
+		c.PausedBy, c.PausedState, c.Import = "", "", ""
+	}
 	c.About, c.Model = cmp.Or(c.About, "an engineer"), cmp.Or(c.Model, "sonnet")
 	return c
+}
+
+const ofClaude = "-claude"
+
+// Files are the user's list and Claude's for a file that was chosen: "todo.md" is only read,
+// and Claude's is "todo-claude.md" next to it. Either can be chosen.
+func Files(chosen string) (source, target string) {
+	ext := filepath.Ext(chosen)
+	stem := strings.TrimSuffix(chosen, ext)
+	if own, ok := strings.CutSuffix(stem, ofClaude); ok {
+		return own + ext, chosen
+	}
+	return chosen, stem + ofClaude + ext
+}
+
+// ForProject is a list of a project's own: from its sessions and memories only.
+func (c *Config) ForProject(name, folder, chosen string) *Config {
+	p := &Config{About: c.About, Model: c.Model, Project: name, Folder: folder}
+	p.Source, p.Target = Files(chosen)
+	if o := c.other; o != nil && p.Target == o.PausedTarget {
+		p.PausedBy, p.PausedState = o.PausedBy, o.PausedState
+	}
+	return p
+}
+
+// SetFile changes the file of the app's list ("": no list), and nothing else in the settings.
+func SetFile(chosen string) error {
+	if c := LoadConfig(); chosen != "" && (chosen == c.Source || chosen == c.Target) {
+		return nil // Claude's file may have any name
+	}
+	all := map[string]any{}
+	if data, err := os.ReadFile(configFile()); err == nil {
+		if err := json.Unmarshal(data, &all); err != nil {
+			return fmt.Errorf("%s: %w", configFile(), err) // not to lose what is in it
+		}
+	}
+	if _, ok := all["paused_by"]; ok && all["paused_target"] == nil {
+		all["paused_target"] = all["target"]
+	}
+	delete(all, "source")
+	delete(all, "target")
+	if chosen != "" {
+		all["source"], all["target"] = Files(chosen)
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	return claude.WriteFile(configFile(), append(data, '\n'), 0o600)
 }
 
 // run is what a command prints, if it can be found.

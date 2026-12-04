@@ -11,6 +11,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/project"
+	"claude-terminus/internal/todo"
 )
 
 // A project is a window with a name. Closing it keeps its tabs, to open it again later.
@@ -130,6 +131,9 @@ func (w *Window) showProject() {
 	w.projectBtn.SetChild(line)
 	if w.vaultBtn != nil {
 		w.showVaultButton()
+	}
+	if w.todoBtn != nil {
+		w.todoBtn.SetVisible(w.todoList() != nil)
 	}
 }
 
@@ -320,6 +324,19 @@ func (w *Window) projectSettings(then func()) {
 	aws.Add(on)
 	aws.Add(command)
 
+	list := adw.NewPreferencesGroup()
+	list.SetTitle("To Do")
+	list.SetDescription("With a file of its own, the project has a list of its own. Claude makes it from that file, which is only read, and the project's sessions.")
+	list.Add(w.todoFileRow("To-do file", "The one in Preferences", func() (source, target string) {
+		if p.Todo != "" {
+			source, target = todo.Files(p.Todo)
+		}
+		return
+	}, func(path string) {
+		p.Todo = path
+		w.app.todoChanged()
+	}))
+
 	setFolder(p.Folder)
 	name.ConnectChanged(func() {
 		text := strings.TrimSpace(name.Text())
@@ -340,6 +357,7 @@ func (w *Window) projectSettings(then func()) {
 	page := adw.NewPreferencesPage()
 	page.Add(names)
 	page.Add(sessions)
+	page.Add(list)
 	page.Add(aws)
 	d.Add(page)
 	d.ConnectClosed(func() {

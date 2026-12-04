@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,18 +56,100 @@ type todoView struct {
 	shown      string // what is on the screen, to draw it again only when that changed
 }
 
-// --- the app's list --------------------------------------------------------------------
+// --- the lists -------------------------------------------------------------------------
 
-// todoList is nil if it is not set up.
-func (a *App) todoList() *todo.Compiler {
-	if a.todo != nil || a.noTodo {
-		return a.todo
+// todoOf is a project's list, or the app's; nil if there is none.
+func (a *App) todoOf(p *project.Project) *todo.Compiler {
+	if a.todoConfig == nil {
+		a.todoConfig = todo.LoadConfig()
 	}
-	cfg := todo.LoadConfig()
-	if cfg == nil {
-		a.noTodo = true
+	cfg := a.todoConfig
+	if p != nil && p.Todo != "" {
+		if own := cfg.ForProject(p.Name, p.Folder, p.Todo); own.Target != cfg.Target {
+			cfg = own
+		}
+	}
+	if cfg.Target == "" {
 		return nil
 	}
+	if t := a.todos[cfg.Target]; t != nil && (cfg.Project == "") == (t.Project == "") {
+		if cfg.Project != "" && (t.Project != cfg.Project || t.Folder != cfg.Folder) && !t.Busy() {
+			t.Project, t.Folder = cfg.Project, cfg.Folder
+		}
+		return t
+	}
+	t := a.newTodo(cfg)
+	a.todos[cfg.Target] = t
+	return t
+}
+
+func (w *Window) todoList() *todo.Compiler { return w.app.todoOf(w.project) }
+
+// todoChanged is called after another file was chosen: open tabs show the new list.
+func (a *App) todoChanged() {
+	a.todoConfig = nil
+	for _, w := range a.windows {
+		w.showProject()
+	}
+	for _, v := range a.todoViews() {
+		p := v.pane
+		if p == nil || p.win.todoList() == v.list {
+			continue
+		}
+		page := p.view.Page(v)
+		at, shown := p.view.PagePosition(page), page.Selected()
+		if n := p.win.newTodoView(); n != nil {
+			made := p.add(n, false)
+			p.view.ReorderPage(made, at)
+			if shown {
+				p.view.SetSelectedPage(made)
+			}
+		}
+		p.view.ClosePage(page)
+	}
+	a.Save()
+}
+
+// todoFileRow chooses the file of a list. what says what is used without one.
+func (w *Window) todoFileRow(title, what string, files func() (source, target string), set func(path string)) *adw.ActionRow {
+	row := adw.NewActionRow()
+	row.SetTitle(title)
+	row.SetUseMarkup(false)
+	row.SetSubtitleLines(2)
+	var none *gtk.Button
+	show := func() {
+		source, target := files()
+		none.SetVisible(target != "")
+		if target == "" {
+			row.SetSubtitle(what)
+			return
+		}
+		row.SetSubtitle(claude.ShortPath(source) + "\nClaude's version: " + filepath.Base(target))
+	}
+	none = iconButton("edit-clear-symbolic", "No file", func() { set(""); show() })
+	choose := iconButton("document-open-symbolic", "Choose a file", func() {
+		d := gtk.NewFileDialog()
+		d.SetTitle(title)
+		from := w.projectFolder()
+		if _, target := files(); target != "" {
+			from = filepath.Dir(target)
+		}
+		d.SetInitialFolder(gio.NewFileForPath(cmp.Or(from, claude.Home)))
+		d.Open(context.Background(), &w.ApplicationWindow.Window, func(res gio.AsyncResulter) {
+			if f, err := d.OpenFinish(res); err == nil && f != nil && f.Path() != "" {
+				set(f.Path())
+				show()
+			}
+		})
+	})
+	row.AddSuffix(none)
+	row.AddSuffix(choose)
+	row.SetActivatableWidget(choose)
+	show()
+	return row
+}
+
+func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 	t := todo.NewCompiler(cfg)
 	t.Post = func(f func()) { idle(f) }
 	t.After = func(d time.Duration, f func()) {
@@ -73,14 +157,16 @@ func (a *App) todoList() *todo.Compiler {
 	}
 	t.Changed = func() {
 		for _, v := range a.todoViews() {
-			v.render()
+			if v.list == t {
+				v.render()
+			}
 		}
 	}
 	t.Scope = func() todo.Scope {
 		s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
 		add := func(p *project.Project, ids []string) {
 			for _, id := range append(ids, p.Sessions...) {
-				if cfg.IsWork(p.Folder) {
+				if a.todoOf(p) == t && (cfg.Project != "" || cfg.IsWork(p.Folder)) {
 					s.Yes[id] = true
 				} else {
 					s.No[id] = true
@@ -106,11 +192,11 @@ func (a *App) todoList() *todo.Compiler {
 		return s
 	}
 	t.Account = func() string {
-		if w := a.workWindow(); w != nil {
+		if w := a.workWindow(t); w != nil {
 			return w.project.Account
 		}
 		for _, v := range a.todoViews() {
-			if v.pane != nil {
+			if v.pane != nil && v.list == t {
 				return v.pane.win.Account()
 			}
 		}
@@ -119,7 +205,6 @@ func (a *App) todoList() *todo.Compiler {
 	if cfg.PausedBy != "" {
 		t.Other = func() bool { return a.onBus(cfg.PausedBy) && cfg.ShownThere() }
 	}
-	a.todo = t
 	return t
 }
 
@@ -134,10 +219,10 @@ func (a *App) onBus(name string) bool {
 	return err == nil && v.ChildValue(0).Boolean()
 }
 
-// workWindow is the open project of the list's folder, or nil.
-func (a *App) workWindow() *Window {
+// workWindow is the open project of a list, or nil.
+func (a *App) workWindow(t *todo.Compiler) *Window {
 	for _, w := range a.windows {
-		if w.project != nil && !w.closing && a.todo.IsWork(w.project.Folder) {
+		if w.project != nil && !w.closing && a.todoOf(w.project) == t && (t.Project != "" || t.IsWork(w.project.Folder)) {
 			return w
 		}
 	}
@@ -156,12 +241,12 @@ func (a *App) todoViews() (out []*todoView) {
 // openTodo goes to the window's To Do tab, or opens it.
 func (w *Window) openTodo() {
 	for _, t := range w.tabs() {
-		if v, ok := t.(*todoView); ok {
+		if v, ok := t.(*todoView); ok && v.list == w.todoList() {
 			w.app.focus(v)
 			return
 		}
 	}
-	if v := w.app.newTodoView(); v != nil {
+	if v := w.newTodoView(); v != nil {
 		p := w.firstPane()
 		p.view.SetSelectedPage(p.add(v, true))
 	}
@@ -169,8 +254,8 @@ func (w *Window) openTodo() {
 
 // --- the tab ---------------------------------------------------------------------------
 
-func (a *App) newTodoView() *todoView {
-	list := a.todoList()
+func (w *Window) newTodoView() *todoView {
+	a, list := w.app, w.todoList()
 	if list == nil {
 		return nil
 	}
@@ -1062,14 +1147,14 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 
 // startWork opens a session that works on a task, in the window of the list's project.
 func (a *App) startWork(from *todoView, text, mode string) {
-	w := a.workWindow()
+	w := a.workWindow(from.list)
 	if w == nil && from.pane != nil {
 		w = from.pane.win
 	}
 	if w == nil {
 		return
 	}
-	c := NewConversation(newID(), a.todo.Folder, w.Account(), "", false)
+	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
 	if mode != "" {
 		c.S.Mode = mode
 	}

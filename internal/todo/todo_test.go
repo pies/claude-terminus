@@ -202,3 +202,67 @@ func TestShownThere(t *testing.T) {
 		}
 	}
 }
+
+func TestFiles(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"/a/todo.md":        {"/a/todo.md", "/a/todo-claude.md"},
+		"/a/todo-claude.md": {"/a/todo.md", "/a/todo-claude.md"},
+		"/a.b/todo":         {"/a.b/todo", "/a.b/todo-claude"},
+	} {
+		if s, c := Files(in); s != want[0] || c != want[1] {
+			t.Error(in, s, c)
+		}
+	}
+}
+
+func TestSetFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	write := func(text string) { claude.WriteFile(configFile(), []byte(text), 0o600) }
+	write(`{"target":"/w/a-claude.md","source":"/w/a.md","gitlab":true,"paused_by":"x.y","import":"/i"}`)
+	if c := LoadConfig(); c.PausedBy != "x.y" || c.Import != "/i" {
+		t.Fatalf("%+v", c)
+	}
+	if err := SetFile("/w/b.md"); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfig(); c.Source != "/w/b.md" || c.Target != "/w/b-claude.md" || !c.GitLab || c.PausedBy != "" || c.Import != "" {
+		t.Errorf("%+v", c)
+	}
+	if p := LoadConfig().ForProject("A", "/w", "/w/a.md"); p.PausedBy != "x.y" {
+		t.Error("two apps would write a project's list")
+	}
+	if p := LoadConfig().ForProject("C", "/w", "/w/c.md"); p.PausedBy != "" {
+		t.Error("nothing else keeps this one")
+	}
+	SetFile("/w/a.md") // back: the other app keeps that one
+	if c := LoadConfig(); c.Target != "/w/a-claude.md" || c.PausedBy != "x.y" || c.Import != "/i" {
+		t.Errorf("%+v", c)
+	}
+	SetFile("")
+	if c := LoadConfig(); c.Target != "" || !c.GitLab {
+		t.Errorf("%+v", c)
+	}
+	write(`{"target": oops`)
+	if SetFile("/w/b.md") == nil || read(configFile()) != `{"target": oops` {
+		t.Error("a file with a mistake in it was replaced")
+	}
+}
+
+func TestOwnList(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := claude.WriteFile(filepath.Join(dir(), "state.json"), []byte(`{"compiled_at":5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &Config{Target: "/w/a-claude.md", About: "a cook", Model: "haiku", GitLab: true, OpenTasks: "x"}
+	own := app.ForProject("Pies", "/p", "/p/todo.md")
+	if c := NewCompiler(own); c.State.Compiled != 0 || own.GitLab || own.OpenTasks != "" || own.Model != "haiku" ||
+		!strings.Contains(c.prompt(), `project, "Pies"`) || strings.Contains(c.prompt(), "personal projects") {
+		t.Errorf("%+v", own)
+	}
+	if c := NewCompiler(app); c.State.Compiled != 5 || !strings.Contains(c.prompt(), "personal projects (apps, home)") {
+		t.Error("the app's list lost its state")
+	}
+	if c := NewCompiler(app); c.State.Compiled != 5 {
+		t.Error("the second time")
+	}
+}

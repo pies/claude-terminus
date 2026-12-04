@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 	"strings"
 
@@ -170,11 +171,21 @@ func (a *App) showPreferences() {
 	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when Claude needs it and you are there.")
 	aws.Add(on)
 	aws.Add(a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
+	list := adw.NewPreferencesGroup()
+	list.SetTitle("To Do")
+	list.SetDescription("A list that Claude keeps up to date from your own file, which is only read, and your sessions. A project can have another one.")
+	list.Add(w.todoFileRow("To-do file", "None", func() (string, string) { c := todo.LoadConfig(); return c.Source, c.Target }, func(path string) {
+		if err := todo.SetFile(path); err != nil {
+			w.say("The File Was Not Changed", err.Error())
+		}
+		a.todoChanged()
+	}))
+	page.Add(list)
 	page.Add(aws)
 	d := adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
-	d.SetContentHeight(480)
+	d.SetContentHeight(620)
 	d.Add(page)
 	d.ConnectClosed(w.refocus)
 	d.Present(w)

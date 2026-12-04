@@ -32,6 +32,7 @@ type Window struct {
 	projectBtn *gtk.MenuButton
 	usageBtn   *gtk.MenuButton
 	vaultBtn   *gtk.MenuButton
+	todoBtn    *gtk.Button
 	updateBtn  *gtk.Button
 	vaultBar   *vaultBar
 	stack      *gtk.Stack // the panes, or a page that says there are none
@@ -61,9 +62,9 @@ func (a *App) newWindow() *Window {
 	w.updateBtn.SetVisible(a.newer)
 	w.updateBtn.ConnectClicked(w.update)
 	header.PackEnd(w.updateBtn)
-	if a.todoList() != nil {
-		header.PackEnd(iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo))
-	}
+	w.todoBtn = iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo)
+	w.todoBtn.SetVisible(w.todoList() != nil)
+	header.PackEnd(w.todoBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")

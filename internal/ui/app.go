@@ -24,8 +24,8 @@ import (
 
 // App has the windows and remembers their tabs for the next start.
 type App struct {
-	todo        *todo.Compiler
-	noTodo      bool
+	todoConfig  *todo.Config              // the app's list; nil: to be read
+	todos       map[string]*todo.Compiler // by Claude's file
 	vault       *vaultSettings
 	vaults      *vault.Server
 	vaultAsked  bool
@@ -93,7 +93,7 @@ func stateFile() string { return filepath.Join(claude.StateHome(), "claude-termi
 var theApp *App // for links, which are in no window while they are made
 
 func NewApp(application *adw.Application) *App {
-	theApp = &App{Application: application, byTab: map[uintptr]tab{}, vaultWarned: map[*vault.Vault]bool{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, vaultWarned: map[*vault.Vault]bool{}, usage: map[string]*usage{}}
 	return theApp
 }
 

@@ -14,6 +14,7 @@ type Project struct {
 	Folder   string   `json:"folder,omitempty"` // of new tabs
 	Account  string   `json:"account,omitempty"`
 	Sessions []string `json:"sessions,omitempty"` // opened in it, the latest last
+	Todo     string   `json:"todo,omitempty"`     // a to-do list of its own: the file
 	// AWS Vault: nil and "" are as the app has it.
 	Vault        *bool  `json:"vault,omitempty"`
 	VaultCommand string `json:"vault_command,omitempty"`

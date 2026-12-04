@@ -120,6 +120,7 @@ type Compiler struct {
 func NewCompiler(c *Config) *Compiler {
 	t := &Compiler{Config: c}
 	t.ask = t.askClaude
+	t.moveOld()
 	claude.ReadJSON(t.stateFile(), &t.State)
 	t.takeOver()
 	if t.State.Offsets == nil {
@@ -129,11 +130,27 @@ func NewCompiler(c *Config) *Compiler {
 	return t
 }
 
-func dir() string                     { return filepath.Join(claude.StateHome(), "claude-terminus", "todo") }
-func (t *Compiler) stateFile() string { return filepath.Join(dir(), "state.json") }
-func (t *Compiler) jiraFile() string  { return filepath.Join(dir(), "jira.json") }
+func dir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "todo") }
+
+// dir has what is known about this list: each file has its own.
+func (t *Compiler) dir() string {
+	return filepath.Join(dir(), fmt.Sprintf("%x", sha1.Sum([]byte(t.Target)))[:12])
+}
+
+// moveOld takes what was kept when there was only the app's list.
+func (t *Compiler) moveOld() {
+	if _, err := os.Stat(filepath.Join(dir(), "state.json")); err != nil || t.Project != "" || os.MkdirAll(t.dir(), 0o700) != nil {
+		return
+	}
+	for _, name := range []string{"state.json", "jira.json", "history"} {
+		os.Rename(filepath.Join(dir(), name), filepath.Join(t.dir(), name))
+	}
+}
+
+func (t *Compiler) stateFile() string { return filepath.Join(t.dir(), "state.json") }
+func (t *Compiler) jiraFile() string  { return filepath.Join(t.dir(), "jira.json") }
 func (t *Compiler) history() []string {
-	files, _ := filepath.Glob(filepath.Join(dir(), "history", "*.md"))
+	files, _ := filepath.Glob(filepath.Join(t.dir(), "history", "*.md"))
 	return files // by time
 }
 
@@ -399,7 +416,7 @@ func (t *Compiler) backup(text string) {
 	if text == "" {
 		return
 	}
-	claude.WriteFile(filepath.Join(dir(), "history", time.Now().Format("2006-01-02 15.04.05.000.md")), []byte(text), 0o600)
+	claude.WriteFile(filepath.Join(t.dir(), "history", time.Now().Format("2006-01-02 15.04.05.000.md")), []byte(text), 0o600)
 	if files := t.history(); len(files) > historyKeep {
 		for _, f := range files[:len(files)-historyKeep] {
 			os.Remove(f)
@@ -672,12 +689,23 @@ func (t *Compiler) message(notes, old string) string {
 }
 
 // askClaude runs a claude without any tools.
+// prompt is for the app's list or a project's.
+func (t *Compiler) prompt() string {
+	text := strings.ReplaceAll(prompt, "{{about}}", t.About)
+	if t.Project != "" {
+		text = strings.NewReplacer("personal projects (apps, home)", "everything that isn't part of this project",
+			"no personal projects", "nothing of other projects").Replace(text)
+		text += fmt.Sprintf("\nThis list is for one project, %q, which may well be a personal one. Only its work belongs here.\n", t.Project)
+	}
+	return text
+}
+
 func (t *Compiler) askClaude(message string) (string, error) {
 	words := []string{"exec", "claude", "-p", "--model", claude.ShellQuote(t.Model), "--output-format", "json", "--no-session-persistence",
 		"--tools", "''", "--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt", claude.ShellQuote(strings.ReplaceAll(prompt, "{{about}}", t.About))}
+		"--system-prompt", claude.ShellQuote(t.prompt())}
 	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
-	cmd.Dir = dir()
+	cmd.Dir = t.dir()
 	if err := os.MkdirAll(cmd.Dir, 0o700); err != nil {
 		return "", err
 	}
