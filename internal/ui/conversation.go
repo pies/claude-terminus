@@ -149,7 +149,8 @@ func (c *Conversation) composer() gtk.Widgetter {
 		}
 		return ok
 	})
-	c.entry.AddController(drop)
+	drop.SetPropagationPhase(gtk.PhaseCapture) // before the field, which takes their names
+	c.AddController(drop)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetChild(c.entry)
 	scroll.SetPropagateNaturalHeight(true)
@@ -372,6 +373,11 @@ func (c *Conversation) Close() (wait func()) {
 	c.closed = true
 	c.endClicks()
 	c.search.pop.Unparent()
+	glib.TimeoutAdd(1000, func() bool { // once its tab is gone
+		takeApart(c)
+		c.forget()
+		return false
+	})
 	if c.running != nil {
 		c.running.cmd.Hangup()
 	}
@@ -910,11 +916,10 @@ func (c *Conversation) dropped(files *gdk.FileList) {
 func (c *Conversation) showImages() {
 	clearBox(c.attach)
 	for i, img := range c.images {
-		p := picture(img.Data)
+		p := picture(img.Data, 80)
 		if p == nil {
 			continue
 		}
-		gtk.BaseWidget(p).SetSizeRequest(-1, 64)
 		remove := gtk.NewButtonFromIconName("window-close-symbolic")
 		remove.SetCSSClasses([]string{"circular", "osd"})
 		remove.SetTooltipText("Remove")

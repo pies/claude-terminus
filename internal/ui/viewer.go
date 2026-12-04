@@ -141,6 +141,13 @@ func (v *viewer) now() float64 {
 	return v.scale
 }
 
+// scaled is a picture drawn at another size.
+func scaled(t gdk.Texturer, w, h float64) *gdk.Paintable {
+	s := gtk.NewSnapshot()
+	s.AppendTexture(t, graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
+	return s.ToPaintable(graphene.NewSizeAlloc().Init(float32(w), float32(h)))
+}
+
 func (v *viewer) draw() {
 	s := v.now()
 	if s == v.shown {
@@ -148,9 +155,7 @@ func (v *viewer) draw() {
 	}
 	v.shown = s
 	w, h := math.Max(1, math.Floor(v.w*s)), math.Max(1, math.Floor(v.h*s))
-	snap := gtk.NewSnapshot()
-	snap.AppendTexture(v.texture, graphene.RectAlloc().Init(0, 0, float32(w), float32(h)))
-	v.pic.SetPaintable(snap.ToPaintable(graphene.NewSizeAlloc().Init(float32(w), float32(h))))
+	v.pic.SetPaintable(scaled(v.texture, w, h))
 	v.label.SetText(fmt.Sprintf("%.0f%%  ·  %.0f×%.0f", 100*s, v.w, v.h))
 }
 

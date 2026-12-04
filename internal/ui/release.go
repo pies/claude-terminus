@@ -34,12 +34,11 @@ func terminusReleased(handle C.guintptr) { cgo.Handle(handle).Value().(func())()
 // text in it takes the click. (In C: the bindings take raw events for GObjects, which they
 // are not.) The returned function ends it; the widget must not be used after.
 func onRelease(w gtk.Widgetter, f func()) (end func()) {
-	on := true
 	h := cgo.NewHandle(func() {
-		if on {
+		if f != nil {
 			f()
 		}
 	})
 	C.watch_release(C.guintptr(glib.InternObject(w).Native()), C.guintptr(h))
-	return func() { on = false }
+	return func() { f = nil }
 }

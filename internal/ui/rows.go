@@ -200,7 +200,7 @@ func userRow(text string, images []string, cwd string) *gtk.ListBoxRow {
 	box := vbox(6, "conv-user")
 	box.SetHAlign(gtk.AlignStart)
 	for _, data := range images {
-		if p := picture(data); p != nil {
+		if p := picture(data, 240); p != nil {
 			box.Append(p)
 		}
 	}
@@ -314,7 +314,7 @@ func (t *toolRow) build() {
 		box.Append(diffView(a.Changes, t.cwd))
 	}
 	for _, data := range a.Images {
-		if p := picture(data); p != nil {
+		if p := picture(data, 240); p != nil {
 			box.Append(p)
 		}
 	}
@@ -410,7 +410,8 @@ func diffView(changes []claude.Change, cwd string) *gtk.TextView {
 	return v
 }
 
-func picture(data string) gtk.Widgetter {
+// picture is a thumbnail, at most this high.
+func picture(data string, height int) gtk.Widgetter {
 	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return nil
@@ -419,10 +420,12 @@ func picture(data string) gtk.Widgetter {
 	if err != nil {
 		return nil
 	}
-	p := gtk.NewPictureForPaintable(texture)
+	w, h := float64(texture.Width()), float64(texture.Height())
+	scale := min(1, float64(height)/h)
+	p := gtk.NewPictureForPaintable(scaled(texture, max(1, w*scale), max(1, h*scale)))
 	p.SetCanShrink(true)
 	p.SetContentFit(gtk.ContentFitContain)
-	p.SetSizeRequest(-1, min(240, texture.Height()))
+	p.SetSizeRequest(-1, int(h*scale))
 	p.SetHAlign(gtk.AlignStart)
 	p.AddCSSClass("side-image")
 	p.SetTooltipText(fmt.Sprintf("%d×%d, click to enlarge", texture.Width(), texture.Height()))
