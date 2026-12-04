@@ -114,6 +114,10 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 			}
 			return false
 		})
+	}, func(model string) { // also after a restart
+		if c.model = model; model == "default" {
+			c.model = ""
+		}
 	})
 	c.Append(c.bar)
 	return c

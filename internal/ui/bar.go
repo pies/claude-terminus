@@ -19,13 +19,14 @@ type sessionBar struct {
 	*gtk.Box
 	s                                                           *claude.Session
 	closed                                                      func() // a menu has closed
+	chosen                                                      func(model string)
 	mode                                                        *gtk.Button
 	modelBtn                                                    *gtk.MenuButton
 	model, context, turns, folder, activity, todo, tasks, spent *gtk.Label
 }
 
-func newSessionBar(s *claude.Session, compact, closed func()) *sessionBar {
-	b := &sessionBar{Box: hbox(14, "session-bar"), s: s, closed: closed}
+func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model string)) *sessionBar {
+	b := &sessionBar{Box: hbox(14, "session-bar"), s: s, closed: closed, chosen: chosen}
 	b.mode = gtk.NewButton()
 	b.mode.SetCSSClasses([]string{"flat", "session-mode"})
 	b.mode.SetVAlign(gtk.AlignCenter)
@@ -170,6 +171,7 @@ func (b *sessionBar) fillModels() {
 		item.ConnectClicked(func() {
 			pop.Popdown()
 			b.s.SetModel(m)
+			b.chosen(m.Value)
 		})
 		box.Append(item)
 	}
