@@ -17,10 +17,13 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/project"
+	"claude-terminus/internal/todo"
 )
 
 // App has the windows and remembers their tabs for the next start.
 type App struct {
+	todo       *todo.Compiler
+	noTodo     bool
 	publishing bool
 	published  string
 	*adw.Application
@@ -39,6 +42,7 @@ type App struct {
 
 // tabState is a conversation, or a file if that is set.
 type tabState struct {
+	Todo    bool   `json:"todo,omitempty"`
 	Icon    string `json:"icon,omitempty"`
 	ID      string `json:"id,omitempty"`
 	File    string `json:"file,omitempty"`

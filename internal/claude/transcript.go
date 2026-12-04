@@ -279,3 +279,58 @@ func (c *Changes) List() []*FileChange {
 	slices.SortFunc(out, func(a, b *FileChange) int { return strings.Compare(a.Path, b.Path) })
 	return out
 }
+
+// Said is something said in a conversation.
+type Said struct {
+	User bool
+	Text string
+}
+
+const talkBytes = 1_500_000
+
+// Talk is what was said in a transcript from an offset on (at most its last part), and where
+// it ends now.
+func Talk(path string, from int64) (said []Said, end int64, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if from > st.Size() {
+		from = 0
+	}
+	from = max(from, st.Size()-talkBytes)
+	data, err := io.ReadAll(io.NewSectionReader(f, from, st.Size()-from))
+	if err != nil {
+		return nil, 0, err
+	}
+	data = data[:bytes.LastIndexByte(data, '\n')+1] // a line being written is read the next time
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) {
+			continue
+		}
+		var r record
+		if decode(line, &r) != nil || r.Message == nil || r.IsMeta || r.IsCompact || r.IsSidechain ||
+			r.Type != "user" && r.Type != "assistant" {
+			continue
+		}
+		var texts []string
+		for _, b := range r.Message.Content.Blocks {
+			if b.Type == "text" {
+				if t := promptText(systemNote.ReplaceAllString(b.Text, "")); t != "" {
+					texts = append(texts, t)
+				}
+			}
+		}
+		if len(texts) > 0 {
+			said = append(said, Said{r.Type == "user", strings.Join(texts, "\n")})
+		}
+	}
+	return said, from + int64(len(data)), nil
+}
+
+var systemNote = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>|<pasted_content.*?</pasted_content[^>]*>`)

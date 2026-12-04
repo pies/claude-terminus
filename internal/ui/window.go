@@ -48,6 +48,9 @@ func (a *App) newWindow() *Window {
 	header.PackEnd(w.mainMenu())
 	w.usageBtn = w.newUsageButton()
 	header.PackEnd(w.usageBtn)
+	if a.todoList() != nil {
+		header.PackEnd(iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo))
+	}
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -271,8 +274,9 @@ func (w *Window) actions() {
 	move := gio.NewSimpleAction("tab-to-window", glibv2.NewVariantType("s"))
 	move.ConnectActivate(func(v *glibv2.Variant) { w.tabToWindow(v.String()) })
 	w.AddAction(move)
+	add("todo", w.openTodo)
 	add("search", func() {
-		if f, ok := w.tab().(*fileView); ok {
+		if f, ok := w.tab().(interface{ startSearch() }); ok {
 			f.startSearch()
 		}
 	})

@@ -1,0 +1,192 @@
+package todo
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"claude-terminus/internal/claude"
+)
+
+const sample = `- Releases - this week
+  - shop 1.2 to production - ABC-1
+    + stage
+  + web 3
+
+- Ideas
+  - dark mode
+
+- buy a cable
+`
+
+func TestParse(t *testing.T) {
+	items := Parse(sample)
+	if len(items) != 3 || len(items[0].Children) != 2 || items[0].Children[0].Children[0].Text != "stage" || !items[0].Children[1].Done || items[2].Line != 8 {
+		t.Fatalf("%+v", items)
+	}
+	if n := OpenCount(items); n != 3 {
+		t.Error("open", n)
+	}
+	moved := "- new\n\n" + sample
+	text, ok := toggle(moved, items[0].Children[0])
+	if !ok || !strings.Contains(text, "  + shop 1.2 to") || strings.Count(text, "+") != 3 {
+		t.Error(text)
+	}
+	if _, ok := toggle(sample, &Item{Text: "gone"}); ok {
+		t.Error("ticked nothing")
+	}
+}
+
+func TestSortThemes(t *testing.T) {
+	got := sortThemes(sample, "1. Buy a cable | now\n- releases | soon")
+	if !strings.HasPrefix(got, "- buy a cable\n\n- Releases - this week\n") || !strings.HasSuffix(got, "- Ideas\n  - dark mode\n") {
+		t.Error(got)
+	}
+}
+
+func TestCheckFile(t *testing.T) {
+	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", ""); err == nil {
+		t.Errorf("%q", got)
+	}
+	if got, err := checkFile("- a  \n\n\n\n- b\n", ""); err != nil || got != "- a\n\n- b\n" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := checkFile("- a\n", strings.Repeat("- x\n", 11)); err == nil {
+		t.Error("lost too much")
+	}
+	if _, err := checkFile(" ", ""); err == nil {
+		t.Error("empty")
+	}
+}
+
+const link = "https://gitlab.com/example/shop/-/merge_requests/"
+
+func TestLinks(t *testing.T) {
+	got := closeMerged("- shop MR open - "+link+"12\n    - MR still open - "+link+"12\n- MR open - "+link+"12 "+link+"13\n",
+		map[string]MergeRequest{"example/shop!12": {State: "merged"}, "example/shop!13": {State: "opened"}})
+	want := "- shop MR merged - " + link + "12\n    + MR merged - " + link + "12\n- MR open - " + link + "12 " + link + "13\n"
+	if got != want {
+		t.Errorf("%s", got)
+	}
+	if got := dropUnknownLinks("- a - "+link+"1 "+link+"2\n  - b - "+link+"3\n", "see "+link+"2#note"); got != "- a - "+link+"2\n  - b\n" {
+		t.Errorf("%q", got)
+	}
+	if got := withStates("x "+link+"1.", map[string]string{"example/shop!1": "merged"}); !strings.Contains(got, "[now: merged]") {
+		t.Error(got)
+	}
+}
+
+func TestParseAnswer(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.Local)
+	got := parseClosed("2026-12-03 Releases: shop 1.2\n- 2026-12-04 a thing: with a colon\n2026-11-01 old\n2026-12-02 KNOWN  thing\nnone", []Entry{{Text: "known thing"}}, now)
+	if len(got) != 2 || got[0].Theme != "Releases" || got[0].Text != "shop 1.2" || got[1].At != stamp(now) {
+		t.Errorf("%+v", got)
+	}
+	qs := parseQuestions(`[{"kind":"question","text":"Still wanted?","options":["a","b","c","d","e"]},{"kind":"run","text":"no prompt"},{"kind":"run","text":"Look","prompt":"do"},{"kind":"question","text":7}]`, map[string]bool{})
+	if len(qs) != 2 || len(qs[0].Options) != 4 || qs[1].Label != "Run" {
+		t.Errorf("%+v", qs)
+	}
+	if got := changedLines("a\nb\nc\n", "a\nc\nd\n"); got != "-b\n+d" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestCompile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("PATH", "/nonexistent") // no twg, glab or claude
+	claude.Home, claude.ProjectsDir = home, filepath.Join(home, "projects")
+	write := func(path, text string) string {
+		path = filepath.Join(home, path)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(text), 0o600)
+		return path
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	write("projects/-work/s1.jsonl", `{"type":"user","cwd":"`+home+`/work","timestamp":"`+now+`","message":{"role":"user","content":"deploy the shop"}}
+{"type":"assistant","cwd":"`+home+`/work","timestamp":"`+now+`","message":{"role":"assistant","id":"m","content":[{"type":"text","text":"Deployed."}]}}
+`)
+	write("projects/-play/s2.jsonl", `{"type":"user","cwd":"`+home+`/play","timestamp":"`+now+`","message":{"role":"user","content":"secret game"}}
+`)
+	write("vault/note.md", "a note in the vault")
+	posts := make(chan func(), 20)
+	c := NewCompiler(&Config{Folder: filepath.Join(home, "work"), Source: write("notes.md", "- shop\n- cable\n"),
+		Target: write("claude.md", sample), Vault: filepath.Join(home, "vault")})
+	c.Post = func(f func()) { posts <- f }
+	c.After = func(time.Duration, func()) {}
+	c.Changed = func() {}
+	c.Scope = func() Scope { return Scope{} }
+	var message string
+	answer := "<file>\n- Ideas\n  - dark mode\n\n- Releases\n  - shop 1.3 [now: open]\n</file><order>\nReleases | x\nIdeas | y\n</order>\n<changes>\n- Shop is out\n</changes><closed>\n" +
+		time.Now().Format("2006-01-02") + ` Releases: shop 1.2
+</closed><questions>[{"kind":"question","about":"Ideas","text":"Still?","options":["Yes"]}]</questions>`
+	tick := false
+	c.ask = func(m string) (string, error) {
+		message = m
+		if tick {
+			c.write("- changed meanwhile\n")
+		}
+		return answer, nil
+	}
+	c.compile()
+	(<-posts)()
+	if c.Error != "" || c.busy || c.Text() != "- Releases\n  - shop 1.3\n\n- Ideas\n  - dark mode\n" {
+		t.Fatalf("%s %s", c.Error, c.Text())
+	}
+	for _, s := range []string{"Engineer: deploy the shop\nClaude: Deployed.", "a note in the vault", "- cable", "- buy a cable"} {
+		if !strings.Contains(message, s) {
+			t.Errorf("no %q in %s", s, message)
+		}
+	}
+	if strings.Contains(message, "secret game") {
+		t.Error("a private session")
+	}
+	if len(c.Closed()) != 1 || len(c.State.Questions) != 1 || c.State.Changes[0] != "Shop is out" || c.State.Offsets["s1"] == 0 {
+		t.Errorf("%+v", c.State)
+	}
+	c.Settle(c.State.Questions[0], "answered", "No")
+	if c.pokedAt.IsZero() || !strings.Contains(c.message("", ""), ", answered, NEW] Ideas: Still? → No") {
+		t.Error(c.message("", ""))
+	}
+	// Another start has it all; undo goes back.
+	closed := *c.State.Closed
+	c.State.Closed = &[]Entry{}
+	c.save()
+	if NewCompiler(c.Config).State.Closed == nil {
+		t.Error("nothing closed is like never compiled")
+	}
+	c.State.Closed = &closed
+	c.save()
+	d := NewCompiler(c.Config)
+	d.Changed = func() {}
+	if len(d.State.Answers) != 1 || !d.CanUndo() {
+		t.Errorf("%+v", d.State)
+	}
+	d.Undo()
+	if d.Text() != sample {
+		t.Error(d.Text())
+	}
+	// A change meanwhile wins.
+	tick = true
+	c.compile()
+	(<-posts)()
+	if c.Text() != "- changed meanwhile\n" || !c.forced || c.Error != "" {
+		t.Error(c.Text(), c.forced, c.Error)
+	}
+	tick, answer, c.forced = false, "Sorry.", false
+	c.compile()
+	(<-posts)()
+	if c.Error == "" || c.Text() != "- changed meanwhile\n" || c.retryAt.IsZero() {
+		t.Error("a bad answer", c.Error)
+	}
+	// While the other app runs, nothing is compiled.
+	c.Other = func() bool { return true }
+	c.retryAt, c.pokedAt = time.Time{}, time.Now().Add(-time.Hour)
+	c.Refresh()
+	c.Look()
+	if c.Busy() {
+		t.Error("busy while paused")
+	}
+}

@@ -23,6 +23,7 @@ var shortcuts = []struct {
 		{"Open a session: an earlier one, or one in another folder", "win.launch", []string{"<Ctrl><Shift>o"}},
 		{"All sessions", "win.all-sessions", []string{"<Ctrl><Shift>s"}},
 		{"Projects", "win.projects", []string{"<Ctrl><Shift>p"}},
+		{"To do", "win.todo", []string{"<Ctrl><Shift>k"}},
 		{"New window", "app.new-window", []string{"<Ctrl><Shift>n"}},
 	}},
 	{"Conversation", []shortcut{
@@ -32,7 +33,7 @@ var shortcuts = []struct {
 		{"Permission mode", "", []string{"<Shift>Tab"}},
 		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
 		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
-		{"Search in a file", "win.search", []string{"<Ctrl><Shift>f"}},
+		{"Search in a file or the to-do list", "win.search", []string{"<Ctrl><Shift>f"}},
 	}},
 	{"Tabs", []shortcut{
 		{"Close", "win.close-tab", []string{"<Ctrl><Shift>w"}},

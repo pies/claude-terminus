@@ -206,9 +206,12 @@ func (p *pane) buttons() gtk.Widgetter {
 	plus.AddCSSClass("flat")
 	plus.SetTooltipText("New tab: new or earlier session (Ctrl+Shift+O)")
 	plus.ConnectClicked(func() { w.activate(p); w.launchTab() })
-	plus.SetPopover(menu(
-		item("ct-add-symbolic", "New Session Here", "win.new-here", w.newHere),
-		item("document-open-recent-symbolic", "Open a Session…", "win.launch", w.launchTab)))
+	items := []any{item("ct-add-symbolic", "New Session Here", "win.new-here", w.newHere),
+		item("document-open-recent-symbolic", "Open a Session…", "win.launch", w.launchTab)}
+	if w.app.todoList() != nil {
+		items = append(items, nil, item("checkbox-checked-symbolic", "To Do", "win.todo", w.openTodo))
+	}
+	plus.SetPopover(menu(items...))
 
 	remove := item("window-close-symbolic", "Remove This Pane", "win.remove-pane", func() { w.unsplit(p) })
 	remove.SetTooltipText("Its tabs move to the next pane")
@@ -280,6 +283,12 @@ func (p *pane) add(t tab, after bool) *adw.TabPage {
 }
 
 func (p *pane) restore(t tabState) {
+	if t.Todo {
+		if v := p.win.app.newTodoView(); v != nil {
+			p.add(v, false)
+		}
+		return
+	}
 	if t.File != "" {
 		if f := newFileView(t.File, t.Cwd); f != nil {
 			p.add(f, false)

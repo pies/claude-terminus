@@ -1,0 +1,1081 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/graphene"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+
+	"claude-terminus/internal/claude"
+	"claude-terminus/internal/markdown"
+	"claude-terminus/internal/project"
+	"claude-terminus/internal/todo"
+)
+
+const (
+	navWidth = 240 // the navigation at the left, with its margin
+	navFrom  = 700 // shown when the tab is at least this wide
+)
+
+// todoView is the To Do tab: what Claude needs from the user, then the list as themes with
+// tasks to tick.
+type todoView struct {
+	*gtk.Box
+	app   *App
+	list  *todo.Compiler
+	pane  *pane
+	entry *gtk.Entry
+
+	status, errorText *gtk.Label
+	spinner           *adw.Spinner
+	refresh           *gtk.Button
+	undo              *gtk.Button
+	search            *gtk.SearchEntry
+	showDone          *gtk.Switch
+	body, nav         *gtk.Box
+	scroll            *gtk.ScrolledWindow
+	themes            []gtk.Widgetter // what the navigation's buttons go to
+	here              []*gtk.Button
+
+	drafts     map[string]string // texts being typed, by question or task
+	composing  string            // the task (with its theme) a session is being started for
+	composer   *gtk.Entry
+	openClosed bool
+	shown      string // what is on the screen, to draw it again only when that changed
+}
+
+// --- the app's list --------------------------------------------------------------------
+
+// todoList is nil if it is not set up.
+func (a *App) todoList() *todo.Compiler {
+	if a.todo != nil || a.noTodo {
+		return a.todo
+	}
+	cfg := todo.LoadConfig()
+	if cfg == nil {
+		a.noTodo = true
+		return nil
+	}
+	t := todo.NewCompiler(cfg)
+	t.Post = func(f func()) { glib.IdleAdd(f) }
+	t.After = func(d time.Duration, f func()) {
+		glib.TimeoutAdd(uint(d.Milliseconds()), func() bool { f(); return false })
+	}
+	t.Changed = func() {
+		for _, v := range a.todoViews() {
+			v.render()
+		}
+	}
+	t.Scope = func() todo.Scope {
+		s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
+		add := func(p *project.Project, ids []string) {
+			for _, id := range append(ids, p.Sessions...) {
+				if cfg.IsWork(p.Folder) {
+					s.Yes[id] = true
+				} else {
+					s.No[id] = true
+				}
+			}
+		}
+		for _, w := range a.windows {
+			var ids []string
+			for _, c := range w.conversations() {
+				ids = append(ids, c.S.ID)
+				s.Open[c.S.ID] = true
+			}
+			if w.project != nil {
+				add(w.project, ids)
+			}
+		}
+		for _, st := range a.closed {
+			add(st.Project, nil)
+		}
+		for id := range s.Yes {
+			delete(s.No, id)
+		}
+		return s
+	}
+	t.Account = func() string {
+		if w := a.workWindow(); w != nil {
+			return w.project.Account
+		}
+		for _, v := range a.todoViews() {
+			if v.pane != nil {
+				return v.pane.win.Account()
+			}
+		}
+		return ""
+	}
+	if cfg.PausedBy != "" {
+		t.Other = func() bool { return a.onBus(cfg.PausedBy) }
+	}
+	a.todo = t
+	return t
+}
+
+// onBus says whether an app runs.
+func (a *App) onBus(name string) bool {
+	bus := a.DBusConnection()
+	if bus == nil {
+		return false
+	}
+	v, err := bus.CallSync(context.Background(), "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+		glibv2.NewVariantTuple([]*glibv2.Variant{glibv2.NewVariantString(name)}), nil, gio.DBusCallFlagsNone, 1000)
+	return err == nil && v.ChildValue(0).Boolean()
+}
+
+// workWindow is the open project of the list's folder, or nil.
+func (a *App) workWindow() *Window {
+	for _, w := range a.windows {
+		if w.project != nil && !w.closing && a.todo.IsWork(w.project.Folder) {
+			return w
+		}
+	}
+	return nil
+}
+
+func (a *App) todoViews() (out []*todoView) {
+	for _, t := range a.byTab {
+		if v, ok := t.(*todoView); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// openTodo goes to the window's To Do tab, or opens it.
+func (w *Window) openTodo() {
+	for _, t := range w.tabs() {
+		if v, ok := t.(*todoView); ok {
+			w.app.focus(v)
+			return
+		}
+	}
+	if v := w.app.newTodoView(); v != nil {
+		p := w.firstPane()
+		p.view.SetSelectedPage(p.add(v, true))
+	}
+}
+
+// --- the tab ---------------------------------------------------------------------------
+
+func (a *App) newTodoView() *todoView {
+	list := a.todoList()
+	if list == nil {
+		return nil
+	}
+	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
+		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), showDone: gtk.NewSwitch(),
+		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
+	v.status.SetEllipsize(pango.EllipsizeEnd)
+	v.errorText.SetVisible(false)
+
+	v.entry.SetPlaceholderText("Add a task")
+	v.entry.SetHExpand(true)
+	v.entry.SetWidthChars(5)
+	v.entry.AddCSSClass("todo-add")
+	v.entry.SetIconFromIconName(gtk.EntryIconPrimary, "ct-add-symbolic")
+	v.entry.SetIconActivatable(gtk.EntryIconPrimary, false)
+	v.entry.SetTooltipText("Enter adds it; Claude then puts it where it belongs")
+	v.entry.ConnectActivate(func() {
+		text := v.entry.Text()
+		v.entry.SetText("")
+		list.Add(text)
+	})
+	v.search.SetPlaceholderText("Search")
+	v.search.SetObjectProperty("width-chars", 5)
+	v.search.SetObjectProperty("max-width-chars", 22)
+	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
+	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
+
+	v.showDone.SetVAlign(gtk.AlignCenter)
+	v.showDone.SetActive(!list.State.HideDone)
+	v.showDone.SetTooltipText("Show done items, and those closed in the last 7 days")
+	v.showDone.NotifyProperty("active", func() {
+		if hide := !v.showDone.Active(); hide != list.State.HideDone {
+			list.State.HideDone = hide
+			glib.IdleAdd(list.SaveView)
+		}
+	})
+	doneLabel := label("Show done", "todo-quiet")
+	doneLabel.SetMarginStart(8)
+	doneLabel.SetVisible(false)
+
+	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
+	v.spinner.SetVisible(false)
+	pop, items := gtk.NewPopover(), vbox(0, "split-menu")
+	item := func(text string, f func()) *gtk.Button {
+		b := gtk.NewButton()
+		b.SetChild(label(text))
+		b.AddCSSClass("flat")
+		b.ConnectClicked(func() { pop.Popdown(); f() })
+		items.Append(b)
+		return b
+	}
+	item("Open My Notes", func() { openPath(list.Source, 0, v) })
+	item("Open Claude's List", func() { openPath(list.Target, 0, v) })
+	items.Append(separator())
+	v.undo = item("Undo Last Update", list.Undo)
+	pop.SetChild(items)
+	pop.ConnectShow(func() { v.undo.SetSensitive(list.CanUndo()) })
+	more := gtk.NewMenuButton()
+	more.SetIconName("view-more-symbolic")
+	more.AddCSSClass("flat")
+	more.SetVAlign(gtk.AlignCenter)
+	more.SetPopover(pop)
+
+	bar := hbox(8, "todo-bar")
+	for _, w := range []gtk.Widgetter{v.entry, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
+		bar.Append(w)
+	}
+	page := vbox(8, "todo-list")
+	page.SetMarginTop(16)
+	page.SetMarginBottom(48)
+	page.SetMarginStart(20)
+	page.SetMarginEnd(20)
+	page.Append(v.status)
+	page.Append(v.errorText)
+	page.Append(v.body)
+	clamp := adw.NewClamp()
+	clamp.SetMaximumSize(720)
+	clamp.SetTighteningThreshold(720)
+	clamp.SetChild(page)
+	v.scroll.SetChild(clamp)
+	v.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	v.scroll.SetVExpand(true)
+	// The themes, at the left when there is room for them: click one to go there.
+	nav := gtk.NewScrolledWindow()
+	nav.SetChild(v.nav)
+	nav.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	nav.SetPropagateNaturalHeight(true)
+	nav.SetSizeRequest(navWidth-16, -1)
+	nav.SetHAlign(gtk.AlignStart)
+	nav.SetVAlign(gtk.AlignStart)
+	nav.SetMarginTop(20)
+	nav.SetMarginBottom(20)
+	nav.SetMarginStart(8)
+	nav.SetVisible(false)
+	over := gtk.NewOverlay()
+	over.SetChild(v.scroll)
+	over.AddOverlay(nav)
+	over.SetVExpand(true)
+	over.AddCSSClass("todo-body")
+	column := vbox(0)
+	column.Append(bar)
+	column.Append(over)
+	bin := adw.NewBreakpointBin()
+	bin.SetSizeRequest(200, 120)
+	bin.SetVExpand(true)
+	bin.SetChild(column)
+	wide := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("min-width: %dpx", navFrom)))
+	set := func(on bool) func() {
+		return func() {
+			nav.SetVisible(on)
+			doneLabel.SetVisible(on)
+			clamp.SetMarginStart(0)
+			if on {
+				clamp.SetMarginStart(navWidth)
+			}
+		}
+	}
+	wide.ConnectApply(set(true))
+	wide.ConnectUnapply(set(false))
+	bin.AddBreakpoint(wide)
+	v.Append(bin)
+	adj := v.scroll.VAdjustment()
+	adj.ConnectValueChanged(v.showPlace)
+	adj.ConnectChanged(func() { glib.IdleAdd(v.showPlace) }) // where they are is known after the layout
+
+	open, seen := true, ""
+	ticks := 0
+	v.ConnectDestroy(func() { open = false })
+	glib.TimeoutAdd(1000, func() bool {
+		if !open || v.pane == nil && ticks > 5 {
+			return false // the tab was closed
+		}
+		if now := statText(list.Target); now != seen { // also when a session changed it
+			seen = now
+			v.render()
+		}
+		if ticks++; ticks%30 == 3 {
+			list.Look()
+			v.showStatus()
+		}
+		return true
+	})
+	v.render()
+	return v
+}
+
+func (v *todoView) Focus()           { v.entry.GrabFocus() }
+func (v *todoView) folder() string   { return v.list.Folder }
+func (v *todoView) in() *pane        { return v.pane }
+func (v *todoView) leave()           { v.pane = nil }
+func (v *todoView) state() tabState  { return tabState{Todo: true} }
+func (v *todoView) startSearch()     { v.search.GrabFocus() }
+func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
+func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
+func (v *todoView) later(f func())   { glib.IdleAdd(f) } // the row of the button goes away
+func (v *todoView) redraw()          { v.later(v.render) }
+func (v *todoView) openURL(u string) { gtk.NewURILauncher(u).Launch(context.Background(), nil, nil) }
+
+func (v *todoView) Label() string {
+	if n := len(v.list.State.Questions); n > 0 && !v.list.Paused() {
+		return fmt.Sprintf("To Do (%d)", n) // what waits for the user
+	}
+	return "To Do"
+}
+
+func (v *todoView) enter(p *pane) {
+	v.pane = p
+	page := p.view.Page(v)
+	page.SetTitle(v.Label())
+	page.SetIcon(gio.NewThemedIcon("checkbox-checked-symbolic"))
+}
+
+// --- showing it ------------------------------------------------------------------------
+
+func (v *todoView) showStatus() {
+	t := v.list
+	var parts []string
+	if n := todo.OpenCount(todo.Parse(t.Text())); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d open", n))
+	}
+	switch at := (todo.Entry{At: t.State.Compiled}).Time(); {
+	case t.Paused():
+		parts = append(parts, "kept by Claude Terminal while that runs")
+	case t.Busy():
+		parts = append(parts, "updating…")
+	case t.State.Compiled > 0:
+		parts = append(parts, "updated "+claude.Ago(at))
+	default:
+		parts = append(parts, "not updated yet")
+	}
+	v.status.SetText(strings.Join(parts, " · "))
+	v.spinner.SetVisible(t.Busy())
+	v.refresh.SetVisible(!t.Busy())
+	v.refresh.SetSensitive(!t.Paused())
+	v.errorText.SetVisible(t.Error != "")
+	v.errorText.SetText("Could not update the list: " + t.Error)
+}
+
+func (v *todoView) render() {
+	t := v.list
+	text := t.Text()
+	v.showStatus()
+	if v.pane != nil {
+		v.pane.view.Page(v).SetTitle(v.Label())
+		if v.pane.win.tab() == tab(v) {
+			v.pane.win.showTitle()
+		}
+	}
+	v.showDone.SetActive(!t.State.HideDone)
+	items, terms := todo.Parse(text), v.terms()
+	all := len(items)
+	var closed []todo.Entry
+	if !t.State.HideDone {
+		for _, e := range t.Closed() {
+			if matches(e.Theme+" "+e.Text, terms) {
+				closed = append(closed, e)
+			}
+		}
+	}
+	questions := t.State.Questions
+	if t.Paused() || len(terms) > 0 {
+		questions = nil
+	}
+	if len(terms) > 0 {
+		items = v.filter(items, "", terms)
+	}
+	if t.State.HideDone {
+		items = openOnly(items)
+	}
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %q %q", text, t.State.HideDone, questions, t.State.Changes, closed,
+		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed)
+	for _, i := range t.Issues {
+		shown += i.Key + i.Status.Name
+	}
+	if shown == v.shown {
+		return
+	}
+	v.shown = shown
+
+	at, typing := v.scroll.VAdjustment().Value(), v.composer != nil && v.composer.StateFlags()&gtk.StateFlagFocusWithin != 0
+	if v.body.StateFlags()&gtk.StateFlagFocusWithin != 0 {
+		v.Focus() // its widget goes away
+	}
+	opened := v.composer == nil && v.composing != ""
+	v.composer = nil
+	v.themes, v.here = nil, nil
+	for _, b := range []*gtk.Box{v.body, v.nav} {
+		for c := b.FirstChild(); c != nil; c = b.FirstChild() {
+			b.Remove(c)
+			takeApart(c)
+		}
+	}
+	if len(questions) > 0 {
+		box := vbox(0, "todo-asks")
+		for _, q := range questions {
+			box.Append(v.question(q))
+		}
+		v.body.Append(box)
+		v.addNav(box, "Needs you", len(questions))
+	}
+	if n := len(t.State.Changes); n > 0 && len(terms) == 0 {
+		box := vbox(4)
+		box.SetMarginStart(18)
+		box.SetMarginTop(6)
+		for _, line := range t.State.Changes {
+			box.Append(wrapped(line, "todo-quiet"))
+		}
+		title := fmt.Sprintf("%d changes in the last update", n)
+		if n == 1 {
+			title = "1 change in the last update"
+		}
+		v.body.Append(fold(title, box))
+	}
+	var loose []*todo.Item // top-level items without subitems go together, without a heading
+	flush := func() {
+		if len(loose) > 0 {
+			v.body.Append(v.theme(nil, loose))
+			loose = nil
+		}
+	}
+	for _, it := range items {
+		if len(it.Children) == 0 {
+			loose = append(loose, it)
+			continue
+		}
+		flush()
+		box := v.theme(it, it.Children)
+		v.body.Append(box)
+		name, _, _ := strings.Cut(it.Text, " - ")
+		v.addNav(box, name, it.Open())
+	}
+	flush()
+	if len(closed) > 0 {
+		box := v.closedBox(closed)
+		v.body.Append(box)
+		v.addNav(box, "Closed", len(closed))
+	}
+	if len(items) == 0 && len(closed) == 0 {
+		empty := "Nothing here yet. Claude makes the list at the first update."
+		if len(terms) > 0 {
+			empty = "Nothing found"
+		} else if all > 0 {
+			empty = "Everything is done"
+		}
+		l := gtk.NewLabel(empty)
+		l.AddCSSClass("dim-label")
+		l.SetMarginTop(40)
+		v.body.Append(l)
+	}
+	if v.composer != nil && (typing || opened) {
+		v.composer.GrabFocusWithoutSelecting()
+		v.composer.SetPosition(-1)
+	}
+	for _, ms := range []uint{1, 60} { // once the new list is laid out
+		glib.TimeoutAdd(ms, func() bool {
+			v.scroll.VAdjustment().SetValue(at)
+			if page, ok := v.scroll.Child().(*gtk.Viewport); ok && opened && v.composer != nil {
+				page.ScrollTo(v.composer, nil)
+			}
+			v.showPlace()
+			return false
+		})
+	}
+}
+
+func fold(title string, child gtk.Widgetter) *gtk.Expander {
+	e := gtk.NewExpander(title)
+	e.AddCSSClass("todo-changes")
+	e.SetChild(child)
+	return e
+}
+
+func matches(text string, terms []string) bool {
+	text = strings.ToLower(text)
+	return !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) })
+}
+
+// filter leaves what matches. A task is also found by its theme and its Jira task's title.
+func (v *todoView) filter(items []*todo.Item, path string, terms []string) (out []*todo.Item) {
+	for _, it := range items {
+		path := path + " " + it.Text
+		for _, k := range todo.Key.FindAllString(it.Text, -1) {
+			if i := v.issue(k); i != nil {
+				path += " " + i.Summary
+			}
+		}
+		if matches(path, terms) {
+			out = append(out, it)
+		} else if sub := v.filter(it.Children, path, terms); len(sub) > 0 {
+			c := *it
+			c.Children = sub
+			out = append(out, &c)
+		}
+	}
+	return out
+}
+
+// openOnly leaves out done items, and themes that have nothing open.
+func openOnly(items []*todo.Item) (out []*todo.Item) {
+	for _, it := range items {
+		if it.Done || it.Depth == 0 && len(it.Children) > 0 && it.Open() == 0 {
+			continue
+		}
+		c := *it
+		c.Children = openOnly(it.Children)
+		out = append(out, &c)
+	}
+	return out
+}
+
+func (v *todoView) issue(key string) *todo.Issue {
+	if i := slices.IndexFunc(v.list.Issues, func(i todo.Issue) bool { return i.Key == key }); i >= 0 {
+		return &v.list.Issues[i]
+	}
+	return nil
+}
+
+// --- the navigation --------------------------------------------------------------------
+
+func (v *todoView) addNav(theme gtk.Widgetter, name string, count int) {
+	l := label(name)
+	l.SetHExpand(true)
+	l.SetEllipsize(pango.EllipsizeEnd)
+	l.SetTooltipText(name)
+	line := hbox(8)
+	line.Append(l)
+	line.Append(label(fmt.Sprint(count), "numeric", "todo-nav-count"))
+	b := gtk.NewButton()
+	b.AddCSSClass("flat")
+	b.SetChild(line)
+	b.ConnectClicked(func() { v.scroll.VAdjustment().SetValue(v.top(theme) - 12) })
+	v.themes = append(v.themes, theme)
+	v.here = append(v.here, b)
+	v.nav.Append(b)
+}
+
+// top is where the scrolled page has this theme.
+func (v *todoView) top(theme gtk.Widgetter) float64 {
+	p, ok := gtk.BaseWidget(theme).ComputePoint(v.body, graphene.NewPointAlloc().Init(0, 0))
+	q, ok2 := v.body.ComputePoint(v.scroll, graphene.NewPointAlloc().Init(0, 0))
+	if !ok || !ok2 {
+		return 0
+	}
+	return v.scroll.VAdjustment().Value() + float64(p.Y()+q.Y())
+}
+
+// showPlace marks the theme that the page is at.
+func (v *todoView) showPlace() {
+	at, here := v.scroll.VAdjustment().Value(), 0
+	for i, t := range v.themes {
+		if v.top(t) <= at+60 {
+			here = i
+		}
+	}
+	for i, b := range v.here {
+		if i == here {
+			b.AddCSSClass("here")
+		} else {
+			b.RemoveCSSClass("here")
+		}
+	}
+}
+
+// --- themes and tasks ------------------------------------------------------------------
+
+func (v *todoView) heading(name, note string, folded bool, count int, click func()) (*gtk.Box, *gtk.Button) {
+	titles := vbox(0)
+	titles.SetHExpand(true)
+	titles.Append(wrapped(name, "todo-name"))
+	if note != "" {
+		titles.Append(wrapped(note, "todo-quiet"))
+	}
+	arrow := gtk.NewImageFromIconName("pan-down-symbolic")
+	if folded {
+		arrow.SetFromIconName("pan-end-symbolic")
+	}
+	arrow.AddCSSClass("todo-fold")
+	arrow.SetVAlign(gtk.AlignStart)
+	n := label(fmt.Sprint(count), "todo-quiet", "numeric")
+	n.SetVAlign(gtk.AlignStart)
+	line := hbox(6)
+	line.Append(titles)
+	line.Append(arrow)
+	line.Append(n)
+	b := gtk.NewButton()
+	b.SetCSSClasses([]string{"flat", "todo-head"})
+	b.SetHExpand(true)
+	b.SetChild(line)
+	b.ConnectClicked(click)
+	top := hbox(0, "todo-top")
+	top.Append(b)
+	return top, b
+}
+
+func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
+	box, name := vbox(0, "todo-theme"), ""
+	if it != nil {
+		var note string
+		name, note, _ = strings.Cut(it.Text, " - ")
+		links := v.links(note)
+		if len(links) > 0 && todo.Key.ReplaceAllString(note, "") == "" {
+			note = "" // nothing but its Jira task, which gets a button
+		}
+		folded := slices.Contains(v.list.State.Collapsed, name) && !v.searching()
+		open := 0
+		for _, i := range items {
+			if !i.Done {
+				open++
+			}
+		}
+		top, _ := v.heading(name, note, folded, open, func() {
+			list := &v.list.State.Collapsed
+			if i := slices.Index(*list, name); i >= 0 {
+				*list = slices.Delete(*list, i, i+1)
+			} else {
+				*list = append(*list, name)
+			}
+			v.later(v.list.SaveView)
+		})
+		if len(links) > 0 {
+			top.Append(column(links))
+		}
+		box.Append(top)
+		if folded {
+			return box
+		}
+	}
+	for _, i := range items {
+		v.rows(box, i, name, 0)
+	}
+	return box
+}
+
+// column puts the links of a row one under the other.
+func column(links []gtk.Widgetter) *gtk.Box {
+	box := vbox(0)
+	box.SetVAlign(gtk.AlignStart)
+	for _, l := range links {
+		gtk.BaseWidget(l).SetHAlign(gtk.AlignEnd)
+		box.Append(l)
+	}
+	return box
+}
+
+func tickBox(on bool, tip string, f func()) *gtk.CheckButton {
+	b := gtk.NewCheckButton()
+	b.SetActive(on)
+	b.SetVAlign(gtk.AlignStart)
+	b.SetTooltipText(tip)
+	b.ConnectToggled(f)
+	return b
+}
+
+var urlRE = regexp.MustCompile(`https?://[^\s<>"]+[^\s<>".,;:)]`)
+
+func urlMarkup(text string) string {
+	out, at := "", 0
+	for _, m := range urlRE.FindAllStringIndex(text, -1) {
+		u := markdown.Escape(text[m[0]:m[1]])
+		out += markdown.Escape(text[at:m[0]]) + `<a href="` + u + `">` + u + "</a>"
+		at = m[1]
+	}
+	return out + markdown.Escape(text[at:])
+}
+
+var (
+	keyAtEnd = regexp.MustCompile(`\s+[-–—]\s+` + todo.Key.String() + `$`)
+	dashes   = regexp.MustCompile(`\s+[-–—](\s+[-–—]\s)`)
+	dashEnd  = regexp.MustCompile(`[\s,]+[-–—]?\s*$`)
+)
+
+// bare is a task's text without the merge requests and Jira keys that are shown as buttons.
+func bare(text string) string {
+	if todo.MR.MatchString(text) {
+		text = dashes.ReplaceAllString(strings.Join(strings.Fields(todo.MR.ReplaceAllString(text, " ")), " "), "$1")
+	}
+	for keyAtEnd.MatchString(text) {
+		text = keyAtEnd.ReplaceAllString(text, "")
+	}
+	return dashEnd.ReplaceAllString(text, "")
+}
+
+// links are the buttons for a text's Jira tasks and merge requests.
+func (v *todoView) links(text string) (out []gtk.Widgetter) {
+	seen := map[string]bool{}
+	button := func(icon, name, tip, url string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		line := hbox(5)
+		if icon != "" {
+			i := gtk.NewImageFromIconName(icon)
+			i.SetPixelSize(11)
+			line.Append(i)
+		}
+		line.Append(label(name))
+		b := gtk.NewButton()
+		b.SetCSSClasses([]string{"flat", "todo-key"})
+		b.SetVAlign(gtk.AlignStart)
+		b.SetTooltipText(tip)
+		b.SetChild(line)
+		b.SetSensitive(url != "")
+		b.ConnectClicked(func() { v.openURL(url) })
+		out = append(out, b)
+	}
+	for _, key := range todo.Key.FindAllString(todo.MR.ReplaceAllString(text, " "), -1) {
+		if i := v.issue(key); i != nil {
+			icon := map[string]string{"new": "ct-task-new", "done": "ct-task-done"}[v.list.Stage(*i)]
+			if icon == "" {
+				icon = "ct-task-started"
+			}
+			button(icon, key, i.Summary+"\n"+i.Status.Name+" · open in the browser", i.URL)
+		} else if strings.HasSuffix(strings.TrimSpace(todo.MR.ReplaceAllString(text, " ")), key) { // finished, or someone else's
+			url := ""
+			for _, i := range v.list.Issues {
+				if at := strings.LastIndex(i.URL, "/"); at > 0 {
+					url = i.URL[:at+1] + key
+				}
+			}
+			button("", key, "Open in the browser", url)
+		}
+	}
+	for _, m := range todo.MR.FindAllStringSubmatch(text, -1) {
+		name := m[1] + "!" + m[2]
+		mr, icon := v.list.State.MRs[name], ""
+		state := map[string]string{"opened": "Open", "merged": "Merged", "closed": "Closed"}[mr.State]
+		if state != "" {
+			icon = "ct-mr-" + mr.State
+		}
+		if mr.Draft && mr.State == "opened" {
+			state = "Draft"
+		}
+		button(icon, m[1][strings.LastIndex(m[1], "/")+1:]+" !"+m[2], strings.TrimSpace(mr.Title+"\n"+strings.TrimPrefix(state+" · "+name, " · ")), m[0])
+	}
+	return out
+}
+
+func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
+	row := hbox(10, "todo-row")
+	row.SetMarginStart(24 * level)
+	if level > 0 {
+		row.AddCSSClass("todo-sub")
+	}
+	tip := "Done"
+	if it.Done {
+		row.AddCSSClass("todo-done")
+		tip = "Not done after all"
+	}
+	row.Append(tickBox(it.Done, tip, func() { v.later(func() { v.list.Toggle(it, theme) }) }))
+	l := wrapped("")
+	l.SetMarkup(urlMarkup(bare(it.Text)))
+	l.SetHExpand(true)
+	l.SetVAlign(gtk.AlignStart)
+	row.Append(l)
+	if links := v.links(it.Text); len(links) > 0 {
+		row.Append(column(links))
+	}
+	full := it.Text
+	if theme != "" {
+		full = theme + ": " + it.Text
+	}
+	compose := func() {
+		if v.composing == full {
+			v.composing = ""
+		} else {
+			v.composing = full
+			v.composer = nil
+		}
+		v.redraw()
+	}
+	start := iconButton("media-playback-start-symbolic", "Start a session for this (you can add details)", compose)
+	start.AddCSSClass("todo-go")
+	start.SetVAlign(gtk.AlignStart)
+	row.Append(start)
+	menu := gtk.NewGestureClick()
+	menu.SetButton(3)
+	menu.ConnectPressed(func(_ int, x, y float64) {
+		menu.SetState(gtk.EventSequenceClaimed)
+		v.taskMenu(row, x, y, it, theme, compose)
+	})
+	row.AddController(menu)
+	box.Append(row)
+	if v.composing == full {
+		box.Append(v.composerBox(full, v.brief(it, theme), 24*level))
+	}
+	for _, c := range it.Children {
+		v.rows(box, c, full, level+1)
+	}
+}
+
+// brief is what a session started for a task is told.
+func (v *todoView) brief(it *todo.Item, theme string) string {
+	out := []string{"Work on this task from my to-do list: " + it.Text}
+	if theme != "" {
+		out = append(out, "It is under: "+theme)
+	}
+	var subs func(it *todo.Item, depth int)
+	subs = func(it *todo.Item, depth int) {
+		for _, c := range it.Children {
+			line := strings.Repeat("  ", depth) + "- " + c.Text
+			if c.Done {
+				line += " (done)"
+			}
+			out = append(out, line)
+			subs(c, depth+1)
+		}
+	}
+	// All of them, also those that aren't shown.
+	var find func(items []*todo.Item) *todo.Item
+	find = func(items []*todo.Item) *todo.Item {
+		for _, i := range items {
+			if i.Line == it.Line && i.Text == it.Text {
+				return i
+			}
+			if f := find(i.Children); f != nil {
+				return f
+			}
+		}
+		return nil
+	}
+	if whole := find(todo.Parse(v.list.Text())); whole != nil {
+		it = whole
+	}
+	if len(it.Children) > 0 {
+		out = append(out, "Its subitems:")
+		subs(it, 0)
+	}
+	for _, key := range todo.Key.FindAllString(it.Text, -1) {
+		if i := v.issue(key); i != nil {
+			out = append(out, fmt.Sprintf("Jira %s: %s (%s)", key, i.Summary, i.URL))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// draft is a field whose text stays when the list is drawn again.
+func (v *todoView) draft(key, hint string, css string, f func(text string)) *gtk.Entry {
+	e := gtk.NewEntry()
+	e.SetPlaceholderText(hint)
+	e.SetText(v.drafts[key])
+	e.AddCSSClass(css)
+	e.ConnectChanged(func() { v.drafts[key] = e.Text() })
+	e.ConnectActivate(func() { f(strings.TrimSpace(e.Text())) })
+	return e
+}
+
+func (v *todoView) composerBox(full, brief string, margin int) *gtk.Box {
+	start := func(details string) {
+		delete(v.drafts, full)
+		v.composing = ""
+		if details != "" {
+			brief += "\n\n" + details
+		}
+		v.app.startWork(v, brief, "")
+		v.redraw()
+	}
+	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
+	v.composer.SetHExpand(true)
+	v.composer.SetWidthChars(10)
+	v.composer.SetTooltipText(brief)
+	keys := gtk.NewEventControllerKey()
+	keys.ConnectKeyPressed(func(key, _ uint, _ gdk.ModifierType) bool {
+		if key == gdk.KEY_Escape {
+			v.composing = ""
+			v.redraw()
+			return true
+		}
+		return false
+	})
+	v.composer.AddController(keys)
+	entry := v.composer
+	b := gtk.NewButtonWithLabel("Start Session")
+	b.SetCSSClasses([]string{"pill", "todo-run"})
+	b.SetVAlign(gtk.AlignCenter)
+	b.ConnectClicked(func() { start(strings.TrimSpace(entry.Text())) })
+	box := hbox(8)
+	box.SetMarginStart(margin + 24)
+	box.SetMarginTop(4)
+	box.SetMarginBottom(8)
+	box.Append(v.composer)
+	box.Append(b)
+	return box
+}
+
+func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme string, compose func()) {
+	pop, box := gtk.NewPopover(), vbox(0, "split-menu")
+	pop.SetHasArrow(false)
+	item := func(text string, f func()) {
+		l := label(text)
+		l.SetEllipsize(pango.EllipsizeEnd)
+		l.SetMaxWidthChars(50)
+		b := gtk.NewButton()
+		b.AddCSSClass("flat")
+		b.SetChild(l)
+		b.ConnectClicked(func() { pop.Popdown(); f() })
+		box.Append(b)
+	}
+	item("Copy", func() { v.Clipboard().SetText(it.Text) })
+	item("Start a Session for This", compose)
+	first := true
+	for _, w := range v.app.windows {
+		for _, c := range w.conversations() {
+			if c.S.Out == nil {
+				continue // it was not opened yet
+			}
+			if first {
+				first = false
+				box.Append(separator())
+				box.Append(label("Send to", "dim-label", "caption-heading", "menu-heading"))
+			}
+			name := c.Label()
+			if w.project != nil {
+				name += " · " + w.project.Label()
+			}
+			item(name, func() {
+				if c.S.Out != nil && !c.closed {
+					c.send(v.brief(it, theme))
+					v.app.focus(c)
+				}
+			})
+		}
+	}
+	pop.SetChild(box)
+	pop.SetParent(v)
+	if p, ok := row.ComputePoint(v, graphene.NewPointAlloc().Init(float32(x), float32(y))); ok {
+		at := gdk.NewRectangle(int(p.X()), int(p.Y()), 1, 1)
+		pop.SetPointingTo(&at)
+	}
+	pop.ConnectClosed(func() { glib.IdleAdd(pop.Unparent) })
+	pop.Popup()
+}
+
+// closedBox is what was finished in the last days; its tick puts a thing back on the list.
+func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
+	box := vbox(0, "todo-theme", "todo-closed")
+	top, _ := v.heading("Closed in the last 7 days", "", !v.openClosed, len(entries), func() {
+		v.openClosed = !v.openClosed
+		v.redraw()
+	})
+	box.Append(top)
+	if !v.openClosed && !v.searching() {
+		return box
+	}
+	for _, e := range entries {
+		row := hbox(10, "todo-row")
+		row.Append(tickBox(true, "Put it back on the list", func() { v.later(func() { v.list.Reopen(e) }) }))
+		l := wrapped("")
+		theme := ""
+		if e.Theme != "" {
+			theme = `<span alpha="65%">` + markdown.Escape(e.Theme) + " · </span>"
+		}
+		l.SetMarkup(theme + urlMarkup(bare(e.Text)))
+		l.SetHExpand(true)
+		l.SetVAlign(gtk.AlignStart)
+		row.Append(l)
+		if links := v.links(e.Text); len(links) > 0 {
+			row.Append(column(links))
+		}
+		day := label(e.Time().Format("Mon"), "todo-quiet")
+		day.SetVAlign(gtk.AlignStart)
+		day.SetTooltipText(e.Time().Format("Monday, 2 January"))
+		row.Append(day)
+		box.Append(row)
+	}
+	return box
+}
+
+// --- questions -------------------------------------------------------------------------
+
+func (v *todoView) question(q todo.Question) *gtk.Box {
+	box, top, texts := vbox(8, "todo-ask"), hbox(8), vbox(2)
+	texts.SetHExpand(true)
+	if q.About != "" {
+		texts.Append(wrapped(q.About, "todo-about"))
+	}
+	texts.Append(wrapped(q.Text))
+	top.Append(texts)
+	settle := func(how, said string) {
+		delete(v.drafts, q.ID)
+		v.later(func() { v.list.Settle(q, how, said) })
+	}
+	dismiss := iconButton("window-close-symbolic", "Dismiss: don't ask again", func() { settle("dismissed", "") })
+	dismiss.AddCSSClass("todo-close")
+	dismiss.SetVAlign(gtk.AlignStart)
+	top.Append(dismiss)
+	box.Append(top)
+	buttons := adw.NewWrapBox()
+	buttons.SetChildSpacing(6)
+	buttons.SetLineSpacing(6)
+	box.Append(buttons)
+	if q.Kind == "run" {
+		told := q.Prompt + "\n\n" + todo.LookOnly
+		b := gtk.NewButtonWithLabel(q.Label)
+		b.SetCSSClasses([]string{"pill", "todo-run"})
+		b.SetTooltipText("Starts a Claude tab in plan mode: it only looks and reports")
+		b.ConnectClicked(func() {
+			v.app.startWork(v, told, "plan")
+			settle("approved, started in a session", "")
+		})
+		buttons.Append(b)
+		// All of it, so that the user knows what they approve.
+		l := wrapped(told, "todo-quiet")
+		l.SetSelectable(true)
+		l.SetMarginStart(18)
+		l.SetMarginTop(6)
+		box.Append(fold("What it will be told", l))
+		return box
+	}
+	for _, o := range q.Options {
+		l := gtk.NewLabel(o)
+		l.SetWrap(true)
+		l.SetNaturalWrapMode(gtk.NaturalWrapNone)
+		b := gtk.NewButton()
+		b.SetCSSClasses([]string{"pill", "todo-option"})
+		b.SetChild(l)
+		b.ConnectClicked(func() { settle("answered", o) })
+		buttons.Append(b)
+	}
+	e := v.draft(q.ID, "Something else…", "todo-other", func(text string) {
+		if text != "" {
+			settle("answered", text)
+		}
+	})
+	e.SetWidthChars(16)
+	buttons.Append(e)
+	return box
+}
+
+// startWork opens a session that works on a task, in the window of the list's project.
+func (a *App) startWork(from *todoView, text, mode string) {
+	w := a.workWindow()
+	if w == nil && from.pane != nil {
+		w = from.pane.win
+	}
+	if w == nil {
+		return
+	}
+	c := NewConversation(newID(), a.todo.Folder, w.Account(), "", false)
+	if mode != "" {
+		c.S.Mode = mode
+	}
+	c.first = text
+	c.entry.set(text, true)
+	w.inTab(c)
+	w.Present()
+}

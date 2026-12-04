@@ -1,0 +1,358 @@
+// Package todo keeps a to-do list up to date with Claude: it compiles the list from the user's
+// own notes, Jira, GitLab, and what happened in sessions and other notes.
+//
+// The list is a plain file: "- " an item, indented "- " a subitem, "+" instead of "-" done.
+package todo
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var (
+	lineRE = regexp.MustCompile(`^( *)([-+]) (\S.*)$`)
+	MR     = regexp.MustCompile(`https://gitlab\.com/([\w./-]+?)/-/merge_requests/(\d+)(?:[/#?][^\s)>\]"]*)?`)
+	Key    = regexp.MustCompile(`\b[A-Z][A-Z0-9]+-\d+\b`)
+)
+
+type Item struct {
+	Text     string
+	Done     bool
+	Depth    int
+	Line     int // its number in the file
+	Children []*Item
+}
+
+func tidy(line string) string {
+	return strings.TrimRight(strings.ReplaceAll(line, "\t", "  "), " ")
+}
+
+func lines(text string) []string { return strings.Split(strings.TrimRight(text, "\n"), "\n") }
+
+func Parse(text string) []*Item {
+	var top, stack []*Item
+	for n, raw := range lines(text) {
+		m := lineRE.FindStringSubmatch(tidy(raw))
+		if m == nil {
+			continue
+		}
+		it := &Item{Text: m[3], Done: m[2] == "+", Depth: len(m[1]), Line: n}
+		for len(stack) > 0 && stack[len(stack)-1].Depth >= it.Depth {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) > 0 {
+			p := stack[len(stack)-1]
+			p.Children = append(p.Children, it)
+		} else {
+			top = append(top, it)
+		}
+		stack = append(stack, it)
+	}
+	return top
+}
+
+func (i *Item) Open() (n int) {
+	for _, c := range i.Children {
+		if !c.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// OpenCount is the number of open tasks: the items of each theme, and top-level ones without
+// any.
+func OpenCount(items []*Item) (n int) {
+	for _, i := range items {
+		if len(i.Children) > 0 {
+			n += i.Open()
+		} else if !i.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// toggle ticks an item, or unticks it. The file may have changed since it was read.
+func toggle(text string, it *Item) (string, bool) {
+	all, mark, other := lines(text), "-", "+"
+	if it.Done {
+		mark, other = "+", "-"
+	}
+	is := func(n int) bool {
+		if n >= len(all) {
+			return false
+		}
+		m := lineRE.FindStringSubmatch(tidy(all[n]))
+		return m != nil && m[2] == mark && m[3] == it.Text
+	}
+	n := it.Line
+	if !is(n) {
+		for n = 0; n < len(all) && !is(n); n++ {
+		}
+	}
+	if n == len(all) {
+		return text, false
+	}
+	all[n] = strings.Replace(all[n], mark, other, 1)
+	return strings.Join(all, "\n") + "\n", true
+}
+
+// doneTexts are the items in the list that are ticked.
+func doneTexts(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, l := range lines(text) {
+		if m := lineRE.FindStringSubmatch(l); m != nil && m[2] == "+" {
+			out[m[3]] = true
+		}
+	}
+	return out
+}
+
+// --- merge requests --------------------------------------------------------------------
+
+// MergeRequest is what became of one. They are named "group/project!12".
+type MergeRequest struct {
+	State string `json:"state"` // opened, merged or closed
+	Title string `json:"title"`
+	Draft bool   `json:"draft"`
+}
+
+func mrName(m []string) string { return m[1] + "!" + m[2] }
+
+func linksOf(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range MR.FindAllStringSubmatch(text, -1) {
+		out[mrName(m)] = true
+	}
+	return out
+}
+
+func replaceLinks(text string, f func(link, name string) string) string {
+	return MR.ReplaceAllStringFunc(text, func(l string) string { return f(l, mrName(MR.FindStringSubmatch(l))) })
+}
+
+// withStates says after each link what became of it, so that an old "MR open" doesn't mislead.
+func withStates(text string, states map[string]string) string {
+	return replaceLinks(text, func(l, name string) string {
+		switch s := states[name]; s {
+		case "":
+			return l
+		case "opened":
+			return l + " [now: open]"
+		default:
+			return l + " [now: " + s + "]"
+		}
+	})
+}
+
+var openMR = regexp.MustCompile(`\b(MRs?\b.{0,20}?)\b(?:still )?open\b|\b(?:still )?open( MRs?)\b`)
+
+// closeMerged turns "- spot MR open" into "spot MR merged" when all its links are merged.
+func closeMerged(text string, mrs map[string]MergeRequest) string {
+	all := lines(text)
+	for n, line := range all {
+		m, refs := lineRE.FindStringSubmatch(line), linksOf(line)
+		if m == nil || m[2] != "-" || len(refs) == 0 {
+			continue
+		}
+		merged := true
+		for r := range refs {
+			merged = merged && mrs[r].State == "merged"
+		}
+		said := openMR.ReplaceAllStringFunc(m[3], func(s string) string {
+			g := openMR.FindStringSubmatch(s)
+			if g[1] != "" {
+				return g[1] + "merged"
+			}
+			return "merged" + g[2]
+		})
+		if merged && said != m[3] {
+			mark := "-" // a task may still need a release, so it stays open; a subitem is done
+			if len(m[1]) >= 4 {
+				mark = "+"
+			}
+			all[n] = m[1] + mark + " " + said
+		}
+	}
+	return strings.Join(all, "\n") + "\n"
+}
+
+var (
+	endDash = regexp.MustCompile(`\s+-\s*$`)
+	gap     = regexp.MustCompile(`(\S)\s{2,}`)
+)
+
+// dropUnknownLinks leaves out merge requests that were not in the message: they are made up.
+func dropUnknownLinks(text, sources string) string {
+	known, all := linksOf(sources), lines(text)
+	for n, line := range all {
+		new := replaceLinks(line, func(l, name string) string {
+			if known[name] {
+				return l
+			}
+			return ""
+		})
+		if new != line {
+			all[n] = endDash.ReplaceAllString(strings.TrimRight(gap.ReplaceAllString(new, "$1 "), " "), "")
+		}
+	}
+	return strings.Join(all, "\n") + "\n"
+}
+
+// --- Claude's answer -------------------------------------------------------------------
+
+var fence = regexp.MustCompile("^```\\w*\n|\n```$")
+
+// part is what is between <tag> and </tag>.
+func part(text, tag string) (string, bool) {
+	_, rest, ok := strings.Cut(text, "<"+tag+">")
+	body, _, ok2 := strings.Cut(rest, "</"+tag+">")
+	return fence.ReplaceAllString(strings.Trim(body, "\n"), ""), ok && ok2
+}
+
+var blanks = regexp.MustCompile(`\n{3,}`)
+
+// checkFile tidies the new list, or says why it can't be a good one.
+func checkFile(new, old string) (string, error) {
+	if strings.TrimSpace(new) == "" {
+		return "", fmt.Errorf("Claude's answer had no list in it")
+	}
+	count, before := 0, 0
+	all := lines(new)
+	for n, l := range all {
+		all[n] = tidy(l)
+		if all[n] == "" {
+			continue
+		}
+		count++
+		if !lineRE.MatchString(all[n]) {
+			return "", fmt.Errorf("Claude's list has a line that isn't an item: %.80s", all[n])
+		}
+	}
+	for _, l := range lines(old) {
+		if strings.TrimSpace(l) != "" {
+			before++
+		}
+	}
+	if before > 10 && count*2 < before {
+		return "", fmt.Errorf("Claude's list lost too much (%d lines before, %d now)", before, count)
+	}
+	return strings.Trim(blanks.ReplaceAllString(strings.Join(all, "\n"), "\n\n"), "\n") + "\n", nil
+}
+
+var bullet = regexp.MustCompile(`^\s*(?:\d+[.)]|[-+*])\s+`)
+
+// sortThemes puts the top-level items, with what is below them, in the answer's order ("theme
+// | why" lines). One it doesn't name stays after the item it followed.
+func sortThemes(text, order string) string {
+	name := func(s string) string {
+		return strings.TrimRight(strings.Join(strings.Fields(strings.ToLower(bullet.ReplaceAllString(s, ""))), " "), ":")
+	}
+	rank := map[string]int{}
+	put := func(s string, n int) {
+		if _, ok := rank[s]; !ok {
+			rank[s] = n
+		}
+	}
+	for _, line := range lines(order) {
+		said, _, _ := strings.Cut(line, "|")
+		if said = name(said); said != "" {
+			put(said, len(rank))
+			bare, _, _ := strings.Cut(said, " - ") // without its note
+			put(bare, rank[said])
+		}
+	}
+	type block struct {
+		lines []string
+		rank  int
+	}
+	var blocks []block
+	for _, line := range lines(text) {
+		switch {
+		case line == "":
+		case !strings.HasPrefix(line, " "):
+			blocks = append(blocks, block{lines: []string{line}})
+		case len(blocks) > 0:
+			b := &blocks[len(blocks)-1]
+			b.lines = append(b.lines, line)
+		}
+	}
+	if len(blocks) == 0 {
+		return text
+	}
+	at := -1
+	for i := range blocks {
+		full := name(blocks[i].lines[0])
+		bare, _, _ := strings.Cut(full, " - ")
+		if n, ok := rank[full]; ok {
+			at = n
+		} else if n, ok := rank[bare]; ok {
+			at = n
+		}
+		blocks[i].rank = at
+	}
+	slices.SortStableFunc(blocks, func(a, b block) int { return cmp.Compare(a.rank, b.rank) })
+	var out []string
+	for _, b := range blocks {
+		out = append(out, strings.Join(b.lines, "\n"))
+	}
+	return strings.Join(out, "\n\n") + "\n"
+}
+
+// addMissing puts Jira tasks that the answer left out at the end: none may get lost.
+func addMissing(text string, issues []Issue) string {
+	have := map[string]bool{}
+	for _, k := range Key.FindAllString(text, -1) {
+		have[k] = true
+	}
+	var add []string
+	for _, i := range issues {
+		if !have[i.Key] {
+			add = append(add, "  - "+strings.Join(strings.Fields(i.Summary), " ")+" - "+i.Key)
+		}
+	}
+	if len(add) == 0 {
+		return text
+	}
+	return text + "\n- Other Jira tasks\n" + strings.Join(add, "\n") + "\n"
+}
+
+// changedLines is what was taken out of a text ("-") and put in ("+").
+func changedLines(old, new string) string {
+	a, b := lines(old), lines(new)
+	long := make([][]int, len(a)+1) // of the common lines from there on
+	for i := range long {
+		long[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				long[i][j] = long[i+1][j+1] + 1
+			} else {
+				long[i][j] = max(long[i+1][j], long[i][j+1])
+			}
+		}
+	}
+	var out []string
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || i < len(a) && long[i+1][j] >= long[i][j+1]:
+			out = append(out, "-"+a[i])
+			i++
+		default:
+			out = append(out, "+"+b[j])
+			j++
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func sorted(set map[string]bool) []string { return slices.Sorted(maps.Keys(set)) }

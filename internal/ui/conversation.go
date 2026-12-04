@@ -46,7 +46,8 @@ type Conversation struct {
 	icon      string // of its tab
 	list      *gtk.ListBox
 	scroll    *gtk.ScrolledWindow
-	stick     bool // stay at the bottom as messages come
+	first     string // sent once claude has started (until then it is in the prompt)
+	stick     bool   // stay at the bottom as messages come
 	texts     map[string]*textRow
 	tools     map[string]*toolRow
 	cards     []*card
@@ -347,6 +348,13 @@ func (c *Conversation) start() {
 	}
 	c.proc = proc
 	c.S.Started(proc)
+	if text := c.first; text != "" {
+		c.first = ""
+		if c.entry.text() == text { // else the user is changing it
+			c.entry.set("", true)
+			c.send(text)
+		}
+	}
 	c.Changed()
 }
 
