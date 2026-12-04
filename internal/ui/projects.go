@@ -278,22 +278,20 @@ func (w *Window) projectSettings(then func()) {
 	sessions.SetDescription("A project lists the earlier sessions in its folder, and those that were opened in it. A search finds the others too.")
 	sessions.Add(folder)
 
-	if accounts := accountDropDown(p.Account, func(name string) {
+	accounts := w.app.accountDropDown(p.Account, func(name string) {
 		if w.project == p {
 			w.setAccount(name)
 		} else {
 			p.Account = name
 		}
-	}); accounts != nil {
-		accounts.SetVAlign(gtk.AlignCenter)
-		accounts.AddCSSClass("flat")
-		account := adw.NewActionRow()
-		account.SetTitle("Claude account")
-		account.SetSubtitle("Open tabs change to it once Claude is idle")
-		account.AddSuffix(accounts)
-		account.SetActivatableWidget(accounts)
-		sessions.Add(account)
-	}
+	})
+	accounts.SetVAlign(gtk.AlignCenter)
+	account := adw.NewActionRow()
+	account.SetTitle("Claude account")
+	account.SetSubtitle("Open tabs change to it once Claude is idle")
+	account.AddSuffix(accounts)
+	account.SetActivatableWidget(accounts)
+	sessions.Add(account)
 
 	setIcon(p.Icon)
 	setFolder(p.Folder)

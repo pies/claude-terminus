@@ -37,7 +37,8 @@ type Conversation struct {
 	pane      *pane // whose tab it is in
 	proc      *claude.Process
 	resume    bool
-	stale     bool // start claude again once it is idle
+	login     *gtk.ListBoxRow // the card that asks for it
+	stale     bool            // start claude again once it is idle
 	opened    bool
 	closed    bool
 	endClicks func()
@@ -221,11 +222,11 @@ func (c *Conversation) held(h *claude.Holder) {
 	if h.JobID != "" {
 		text = fmt.Sprintf("This session runs in the background as job %s. It can be opened here once the job has ended.", h.JobID)
 	}
-	c.card("This session is open elsewhere.", wrapped(text, "dim-label"), "Try Again")
+	c.card("This session is open elsewhere.", wrapped(text, "dim-label"), "Try Again", nil)
 }
 
-// card is a box with a button that starts claude.
-func (c *Conversation) card(title string, body gtk.Widgetter, button string) {
+// card is a box with a button, which starts claude if there is no run.
+func (c *Conversation) card(title string, body gtk.Widgetter, button string, run func()) *gtk.ListBoxRow {
 	box := vbox(6, "card", "conv-card")
 	box.Append(label(title, "heading"))
 	if body != nil {
@@ -237,12 +238,51 @@ func (c *Conversation) card(title string, body gtk.Widgetter, button string) {
 	box.Append(b)
 	r := row(box)
 	b.ConnectClicked(func() {
+		if run != nil {
+			run()
+			return
+		}
 		c.list.Remove(r)
 		c.start()
 		c.Focus()
 	})
 	c.add(r)
 	c.Changed()
+	return r
+}
+
+// askLogin is a card to log in with; the conversation goes on after that.
+func (c *Conversation) askLogin() {
+	if c.login != nil {
+		c.list.Remove(c.login)
+	}
+	name := c.Account
+	if name == "" {
+		name = "main"
+	}
+	c.login = c.card("Not logged in to Claude.", wrapped("The “"+name+"” account needs a login.", "dim-label"), "Log In…", c.logIn)
+}
+
+func (c *Conversation) logIn() {
+	if c.pane != nil {
+		c.pane.win.app.login(c.Account, c, func(bool) { c.Focus() })
+	}
+}
+
+// relogin goes on with a new login or account.
+func (c *Conversation) relogin() {
+	asked := c.login != nil
+	if asked {
+		c.list.Remove(c.login)
+		c.login = nil
+	}
+	switch {
+	case c.proc != nil:
+		c.stale = true
+		c.renew()
+	case asked && !c.closed:
+		c.start()
+	}
 }
 
 func (c *Conversation) start() {
@@ -251,6 +291,10 @@ func (c *Conversation) start() {
 			c.held(h)
 			return
 		}
+	}
+	if c.Account != "" && !claude.LoggedIn(c.Account) {
+		c.askLogin()
+		return
 	}
 	claude.PrepareAccount(c.Account)
 	var proc *claude.Process
@@ -318,8 +362,7 @@ func (c *Conversation) Close() (wait func()) {
 // SetAccount goes on with another account, once claude is idle.
 func (c *Conversation) SetAccount(name string) {
 	c.Account = name
-	c.stale = c.proc != nil
-	c.renew()
+	c.relogin()
 }
 
 // renew starts claude again if that waits for it to be idle. The conversation goes on.
@@ -356,7 +399,7 @@ func (c *Conversation) exited(code int, stderr string) {
 	if s := strings.TrimSpace(stderr); s != "" {
 		body = textView(s, "side-mono")
 	}
-	c.card(title, body, "Start Again")
+	c.card(title, body, "Start Again", nil)
 }
 
 // --- the conversation (claude.View) ----------------------------------------------------
@@ -443,6 +486,7 @@ func (c *Conversation) Note(text string, isError bool) { c.add(noteRow(text, isE
 func (c *Conversation) Reset() {
 	c.list.RemoveAll()
 	c.forget()
+	c.login = nil
 }
 
 func (c *Conversation) Finished() {
@@ -450,7 +494,12 @@ func (c *Conversation) Finished() {
 		c.OnAttention("finished")
 	}
 }
-func (c *Conversation) Failed() { c.OnAttention("failed") }
+func (c *Conversation) Failed() {
+	if strings.Contains(c.S.Error, "/login") { // "Not logged in · Please run /login"
+		c.askLogin()
+	}
+	c.OnAttention("failed")
+}
 
 func (c *Conversation) Changed() {
 	s := c.S
@@ -720,11 +769,44 @@ func (c *Conversation) hint(text string, ms uint) {
 	})
 }
 
+// Commands that Claude Code has in the terminal only.
+var ownCommands = []claude.Command{
+	{Name: "login", Description: "Log in to Claude, or with another login"},
+	{Name: "rename", Description: "Give this session a name", ArgumentHint: "[name]"},
+	{Name: "resume", Description: "Open an earlier session"},
+}
+
+func (c *Conversation) ownCommand(text string) bool {
+	name, arg, _ := strings.Cut(text, " ")
+	arg = strings.TrimSpace(arg)
+	if c.pane == nil {
+		return false
+	}
+	w := c.pane.win
+	switch {
+	case text == "/login":
+		c.logIn()
+	case name == "/rename" && arg != "":
+		c.S.Rename(arg)
+	case name == "/rename":
+		w.rename(c)
+	case text == "/resume":
+		w.launchTab()
+	default:
+		return false
+	}
+	return true
+}
+
 func (c *Conversation) submit() {
 	if !c.shell && strings.HasPrefix(c.entry.text(), "!") {
 		c.setPrompt(c.entry.text(), true) // pasted with its "!"
 	}
 	shell, text := c.shell, strings.TrimSpace(c.entry.ed.Full(c.entry.text()))
+	if !shell && c.ownCommand(text) {
+		c.setPrompt("", true)
+		return
+	}
 	switch {
 	case text == "" && (shell || len(c.images) == 0):
 		return

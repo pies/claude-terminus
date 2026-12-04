@@ -71,23 +71,6 @@ func wordMatch(text, term string) int {
 	}
 }
 
-// accountDropDown chooses a Claude account; nil if there is only one.
-func accountDropDown(account string, chosen func(name string)) *gtk.DropDown {
-	names := append([]string{""}, claude.Accounts()...)
-	if len(names) == 1 {
-		return nil
-	}
-	var labels []string
-	for _, n := range names {
-		labels = append(labels, claude.AccountLabel(n))
-	}
-	drop := gtk.NewDropDownFromStrings(labels)
-	drop.SetTooltipText("The Claude account to use")
-	drop.SetSelected(uint(max(0, slices.Index(names, account))))
-	drop.NotifyProperty("selected", func() { chosen(names[drop.Selected()]) })
-	return drop
-}
-
 // launch asks for a new session's folder or an earlier session, and opens it in its place.
 func (w *Window) launch(title string, place placer) {
 	d := newListDialog(title, "Search sessions", 1000, 640)
@@ -96,15 +79,13 @@ func (w *Window) launch(title string, place placer) {
 	if c := w.current(); c != nil && w.project == nil {
 		account = c.Account
 	}
-	if drop := accountDropDown(account, func(name string) {
+	d.bar.Append(w.app.accountDropDown(account, func(name string) {
 		account = name
 		if w.project == nil {
 			w.app.account = account
 			w.app.Save()
 		}
-	}); drop != nil {
-		d.bar.Append(drop)
-	}
+	}))
 
 	column := func(text string, width int, mode pango.EllipsizeMode) *gtk.Label {
 		l := label(text, "dim-label")

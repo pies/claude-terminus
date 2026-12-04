@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/core/glib"
@@ -142,7 +143,7 @@ func (s *suggestions) fill() {
 	s.clear()
 	s.inserts = nil
 	if s.word[0] == '/' {
-		for _, cmd := range claude.RankedNames(s.c.S.Commands, s.word[1:], func(c claude.Command) string { return c.Name }) {
+		for _, cmd := range claude.RankedNames(append(slices.Clone(s.c.S.Commands), ownCommands...), s.word[1:], func(c claude.Command) string { return c.Name }) {
 			if cmd.Name == "" || s.n == suggested {
 				continue
 			}
@@ -194,6 +195,11 @@ func (s *suggestions) key(key uint, mods gdk.ModifierType) bool {
 	case gdk.KEY_Down:
 		s.move(1)
 	case gdk.KEY_Tab, gdk.KEY_Return, gdk.KEY_KP_Enter:
+		// A command that is there in full is sent.
+		if i := s.selected(); key != gdk.KEY_Tab && i >= 0 && i < len(s.inserts) && s.inserts[i] == s.word+" " {
+			s.hide()
+			return false
+		}
 		return s.accept()
 	case gdk.KEY_Escape:
 		s.dismissed = s.word
