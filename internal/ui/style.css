@@ -40,10 +40,13 @@ label.side-input { color: alpha(@window_fg_color, 0.8); }
 .session-bar button.session-mode.mode-acceptEdits { color: rgb(175, 135, 255); }
 .session-bar button.session-mode.mode-bypassPermissions, .session-bar button.session-mode.mode-dontAsk { color: @error_color; }
 button.model-item { font-weight: normal; }
-/* Tabs: a light shade, darker on hover; the selected one in the accent colour. */
+/* Tabs: a light shade, darker on hover; the selected one in the accent colour in the active pane. */
 tabbar tab { background-color: alpha(currentColor, 0.07); }
 tabbar tab:hover { background-color: alpha(currentColor, 0.10); }
-tabbar tab:selected { background-color: alpha(@accent_bg_color, 0.35); }
+tabbar tab:selected { background-color: alpha(currentColor, 0.17); }
+.group.current tabbar tab:selected { background-color: alpha(@accent_bg_color, 0.35); }
+.group.active tabbar .box { box-shadow: inset 0 -2px @accent_bg_color; }
+.split-menu button { font-weight: normal; padding: 6px 10px; }
 list.launcher-list { background: transparent; }
 list.launcher-list row { border-radius: 8px; }
 .launcher-heading { margin: 14px 8px 6px 8px; }

@@ -73,10 +73,10 @@ func wordMatch(text, term string) int {
 	}
 }
 
-// launch asks for a new session's folder or an earlier session, and opens it in a tab.
-func (w *Window) launch() {
+// launch asks for a new session's folder or an earlier session, and opens it in its place.
+func (w *Window) launch(title string, place placer) {
 	d := adw.NewDialog()
-	d.SetTitle("Open a Session")
+	d.SetTitle(title)
 	d.SetContentWidth(1000)
 	d.SetContentHeight(640)
 	search := gtk.NewSearchEntry()
@@ -166,8 +166,8 @@ func (w *Window) launch() {
 			if c := w.current(); c != nil && claude.IsDir(c.S.Cwd) {
 				cwd, name = c.S.Cwd, "In this tab's folder"
 			}
-			add(line("tab-new-symbolic", name, claude.ShortPath(cwd), ""), func() { w.OpenNew(cwd, account, "") })
-			add(line("folder-open-symbolic", "In another folder…", "", ""), func() { w.pickFolder(cwd, account) })
+			add(line("tab-new-symbolic", name, claude.ShortPath(cwd), ""), func() { w.openNew(cwd, account, "", place) })
+			add(line("folder-open-symbolic", "In another folder…", "", ""), func() { w.pickFolder(cwd, account, place) })
 		}
 		type hit struct {
 			i     *claude.SessionInfo
@@ -194,7 +194,7 @@ func (w *Window) launch() {
 		}
 		for _, h := range hits[:min(listed, len(hits))] {
 			add(line("", h.i.DisplayTitle(), claude.ShortPath(h.i.Cwd), claude.Ago(h.i.Time)),
-				func() { w.OpenSession(h.i, account, "") })
+				func() { w.openSession(h.i, account, "", place) })
 		}
 		for i, run := range runs {
 			if run != nil {
@@ -263,13 +263,13 @@ func (w *Window) launch() {
 	}()
 }
 
-func (w *Window) pickFolder(from, account string) {
+func (w *Window) pickFolder(from, account string, place placer) {
 	d := gtk.NewFileDialog()
 	d.SetTitle("Start a Claude session in…")
 	d.SetInitialFolder(gio.NewFileForPath(from))
 	d.SelectFolder(context.Background(), &w.ApplicationWindow.Window, func(res gio.AsyncResulter) {
 		if f, err := d.SelectFolderFinish(res); err == nil && f != nil && f.Path() != "" {
-			w.OpenNew(f.Path(), account, "")
+			w.openNew(f.Path(), account, "", place)
 		}
 	})
 }

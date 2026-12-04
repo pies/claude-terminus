@@ -34,6 +34,7 @@ type Conversation struct {
 	OnChange    func()
 	OnAttention func(what string)
 
+	pane      *pane // whose tab it is in
 	proc      *claude.Process
 	resume    bool
 	opened    bool
@@ -100,7 +101,14 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	})
 	c.Append(c.scroll)
 	c.Append(c.composer())
-	c.bar = newSessionBar(c.S, func() { c.send("/compact") })
+	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {
+		glib.TimeoutAdd(50, func() bool {
+			if !c.closed {
+				c.Focus()
+			}
+			return false
+		})
+	})
 	c.Append(c.bar)
 	return c
 }

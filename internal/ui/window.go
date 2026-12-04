@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -13,45 +14,25 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-// Window has tabs with conversations.
+// Window has one or more panes with conversations in tabs.
 type Window struct {
 	*adw.ApplicationWindow
-	app      *App
-	view     *adw.TabView
-	title    *adw.WindowTitle
-	stack    *gtk.Stack // the tabs, or a page that says there are none
-	menuPage *adw.TabPage
-	closing  bool
-	force    bool
+	app     *App
+	root    *adw.Bin
+	layout  *node // nil without any tab
+	active  *pane // the one with the focus, or that had it last
+	title   *adw.WindowTitle
+	stack   *gtk.Stack // the panes, or a page that says there are none
+	closing bool
+	force   bool
 }
 
 func (a *App) newWindow() *Window {
 	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&a.Application.Application), app: a,
-		view: adw.NewTabView(), title: adw.NewWindowTitle("Claude Terminus", ""), stack: gtk.NewStack()}
+		root: adw.NewBin(), title: adw.NewWindowTitle("Claude Terminus", ""), stack: gtk.NewStack()}
 	a.windows = append(a.windows, w)
 	w.SetTitle("Claude Terminus")
 	w.SetDefaultSize(1200, 850)
-	w.view.SetShortcuts(adw.TabViewShortcutNone) // ours are in appKeys
-	menu := gio.NewMenu()
-	menu.Append("Rename…", "win.rename-tab")
-	menu.Append("Copy Session ID", "win.copy-id")
-	menu.Append("Close", "win.close-menu-tab")
-	w.view.SetMenuModel(menu)
-
-	bar := adw.NewTabBar()
-	bar.SetView(w.view)
-	bar.SetAutohide(false)
-	bar.SetExpandTabs(true)
-	plusMenu := gio.NewMenu()
-	plusMenu.Append("New Session Here", "win.new-here")
-	plusMenu.Append("Open a Session…", "win.launch")
-	plus := adw.NewSplitButton()
-	plus.SetIconName("list-add-symbolic")
-	plus.AddCSSClass("flat")
-	plus.SetTooltipText("New tab: new or earlier session (Ctrl+Shift+O)")
-	plus.SetMenuModel(plusMenu)
-	plus.ConnectClicked(w.launch)
-	bar.SetEndActionWidget(plus)
 
 	header := adw.NewHeaderBar()
 	header.SetTitleWidget(w.title)
@@ -60,45 +41,16 @@ func (a *App) newWindow() *Window {
 	open := gtk.NewButtonWithLabel("Open a Session…")
 	open.SetHAlign(gtk.AlignCenter)
 	open.SetCSSClasses([]string{"pill", "suggested-action"})
-	open.ConnectClicked(w.launch)
+	open.ConnectClicked(w.launchTab)
 	empty.SetChild(open)
 	w.stack.AddNamed(empty, "empty")
-	w.stack.AddNamed(w.view, "tabs")
+	w.stack.AddNamed(w.root, "tabs")
 	content := adw.NewToolbarView()
 	content.AddTopBar(header)
-	content.AddTopBar(bar)
 	content.SetContent(w.stack)
 	w.SetContent(content)
 	w.actions()
 
-	w.view.ConnectClosePage(func(page *adw.TabPage) bool { w.closePage(page); return true })
-	w.view.ConnectSetupMenu(func(page *adw.TabPage) {
-		if page != nil { // (nil when the menu closes, before its action runs)
-			w.menuPage = page
-		}
-	})
-	w.view.ConnectCreateWindow(func() *adw.TabView { // a tab dragged out
-		n := a.newWindow()
-		n.Present()
-		return n.view
-	})
-	w.view.ConnectPageAttached(func(page *adw.TabPage, _ int) {
-		w.stack.SetVisibleChildName("tabs")
-		if c := a.conversation(page); c != nil {
-			w.adopt(c)
-		}
-		a.Save()
-	})
-	w.view.ConnectPageDetached(func(*adw.TabPage, int) {
-		a.Save()
-		glib.IdleAdd(func() {
-			if w.view.NPages() == 0 && !w.closing {
-				w.Close()
-			}
-		})
-	})
-	w.view.ConnectPageReordered(func(*adw.TabPage, int) { a.Save() })
-	w.view.NotifyProperty("selected-page", func() { glib.IdleAdd(w.selected) })
 	w.NotifyProperty("is-active", func() {
 		if w.IsActive() {
 			w.seen()
@@ -115,16 +67,56 @@ func (a *App) conversation(page *adw.TabPage) *Conversation {
 	return a.byTab[glib.InternObject(page.Child()).Native()]
 }
 
-func (w *Window) current() *Conversation { return w.app.conversation(w.view.SelectedPage()) }
+func (w *Window) current() *Conversation {
+	if w.active == nil {
+		return nil
+	}
+	return w.active.current()
+}
 
 func (w *Window) conversations() []*Conversation {
 	var out []*Conversation
-	for i := range w.view.NPages() {
-		if c := w.app.conversation(w.view.NthPage(i)); c != nil {
-			out = append(out, c)
-		}
+	for _, p := range w.layout.panes() {
+		out = append(out, p.conversations()...)
 	}
 	return out
+}
+
+// activate makes a pane the one that new tabs open in and that the shortcuts are for.
+func (w *Window) activate(p *pane) {
+	if p.gone || w.closing {
+		return
+	}
+	if w.active != p {
+		w.active = p
+		w.app.Save()
+	}
+	w.mark()
+	w.seen()
+	if c := p.current(); c != nil {
+		w.showTitle(c)
+	}
+}
+
+// mark shows which pane is active.
+func (w *Window) mark() {
+	panes := w.layout.panes()
+	for _, p := range panes {
+		p.RemoveCSSClass("current")
+		p.RemoveCSSClass("active")
+		if p == w.active {
+			p.AddCSSClass("current")
+			if len(panes) > 1 {
+				p.AddCSSClass("active")
+			}
+		}
+	}
+}
+
+func (w *Window) showTitle(c *Conversation) {
+	w.title.SetTitle(c.Label())
+	w.title.SetSubtitle(claude.ShortPath(c.S.Cwd))
+	w.SetTitle(c.Label())
 }
 
 func (w *Window) actions() {
@@ -134,86 +126,126 @@ func (w *Window) actions() {
 		w.AddAction(act)
 	}
 	add("new-here", w.newHere)
-	add("launch", w.launch)
-	add("close-tab", func() {
-		if p := w.view.SelectedPage(); p != nil {
-			w.view.ClosePage(p)
-		}
-	})
-	add("next-tab", func() { w.step(1) })
-	add("prev-tab", func() { w.step(-1) })
-	move := func(by int) func() {
-		return func() {
-			if p := w.view.SelectedPage(); p != nil {
-				if to := w.view.PagePosition(p) + by; to >= 0 && to < w.view.NPages() {
-					w.view.ReorderPage(p, to)
-				}
+	add("launch", w.launchTab)
+	add("split-left", func() { w.launchSplit(gtk.OrientationHorizontal, true) })
+	add("split-right", func() { w.launchSplit(gtk.OrientationHorizontal, false) })
+	add("split-down", func() { w.launchSplit(gtk.OrientationVertical, false) })
+	for name, d := range map[string][2]float64{"left": {-1, 0}, "right": {1, 0}, "up": {0, -1}, "down": {0, 1}} {
+		add("focus-"+name, func() {
+			if p := w.neighbour(d[0], d[1]); p != nil {
+				p.focus()
 			}
-		}
+		})
+		add("swap-"+name, func() { w.swap(d[0], d[1]) })
 	}
-	add("tab-left", move(-1))
-	add("tab-right", move(1))
-	for n := 1; n <= 9; n++ {
-		add(fmt.Sprintf("tab-%d", n), func() {
-			if n <= w.view.NPages() {
-				w.view.SetSelectedPage(w.view.NthPage(n - 1))
+	// The rest is for the active pane.
+	withPane := func(name string, f func(p *pane)) {
+		add(name, func() {
+			if w.active != nil {
+				f(w.active)
 			}
 		})
 	}
-	add("rename-tab", func() {
-		if c := w.app.conversation(w.menuPage); c != nil {
-			w.rename(c)
+	withPane("remove-pane", w.unsplit)
+	withPane("tab-to-other", func(*pane) { w.tabToOther() })
+	withPane("send-tab-prev", func(*pane) { w.sendTab(-1) })
+	withPane("send-tab-next", func(*pane) { w.sendTab(1) })
+	withPane("close-tab", func(p *pane) {
+		if page := p.view.SelectedPage(); page != nil {
+			p.view.ClosePage(page)
 		}
 	})
-	add("copy-id", func() {
-		if c := w.app.conversation(w.menuPage); c != nil {
-			w.Clipboard().SetText(c.S.ID)
-		}
-	})
-	add("close-menu-tab", func() {
-		if w.app.conversation(w.menuPage) != nil {
-			w.view.ClosePage(w.menuPage)
-		}
+	withPane("next-tab", func(p *pane) { p.step(1) })
+	withPane("prev-tab", func(p *pane) { p.step(-1) })
+	withPane("tab-left", func(p *pane) { p.move(-1) })
+	withPane("tab-right", func(p *pane) { p.move(1) })
+	for n := 1; n <= 9; n++ {
+		withPane(fmt.Sprintf("tab-%d", n), func(p *pane) {
+			if n <= p.view.NPages() {
+				p.view.SetSelectedPage(p.view.NthPage(n - 1))
+			}
+		})
+	}
+	withTab := func(name string, f func(c *Conversation)) {
+		add(name, func() {
+			if c := w.current(); c != nil {
+				f(c)
+			}
+		})
+	}
+	withTab("rename-tab", w.rename)
+	withTab("copy-id", func(c *Conversation) { w.Clipboard().SetText(c.S.ID) })
+	withTab("open-folder", func(c *Conversation) {
+		gtk.NewFileLauncher(gio.NewFileForPath(c.S.Cwd)).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
 	})
 }
 
 // step goes to the next or previous tab, around the ends.
-func (w *Window) step(by int) {
-	if n := w.view.NPages(); n > 1 {
-		i := (w.view.PagePosition(w.view.SelectedPage()) + by + n) % n
-		w.view.SetSelectedPage(w.view.NthPage(i))
+func (p *pane) step(by int) {
+	if n := p.view.NPages(); n > 1 {
+		i := (p.view.PagePosition(p.view.SelectedPage()) + by + n) % n
+		p.view.SetSelectedPage(p.view.NthPage(i))
+	}
+}
+
+func (p *pane) move(by int) {
+	if page := p.view.SelectedPage(); page != nil {
+		if to := p.view.PagePosition(page) + by; to >= 0 && to < p.view.NPages() {
+			p.view.ReorderPage(page, to)
+		}
 	}
 }
 
 // --- tabs ------------------------------------------------------------------------------
 
-// add opens a conversation in a tab.
-func (w *Window) add(c *Conversation, after bool) *adw.TabPage {
-	w.app.byTab[glib.InternObject(c.Box).Native()] = c
-	at := w.view.NPages()
-	if p := w.view.SelectedPage(); after && p != nil {
-		at = w.view.PagePosition(p) + 1
-	}
-	page := w.view.Insert(c, at)
-	w.adopt(c)
-	return page
+// placer puts a new conversation somewhere in the window.
+type placer func(c *Conversation)
+
+// inTab opens it in a tab of the active pane.
+func (w *Window) inTab(c *Conversation) {
+	p := w.firstPane()
+	p.view.SetSelectedPage(p.add(c, true))
 }
 
-// adopt makes this the window a conversation reports to.
-func (w *Window) adopt(c *Conversation) {
-	c.OnChange = func() { w.update(c) }
-	c.OnAttention = func(what string) { w.app.attention(w, c, what) }
-	w.update(c)
+// inSplit opens it in a new pane next to p.
+func (w *Window) inSplit(p *pane, o gtk.Orientation, before bool) placer {
+	return func(c *Conversation) {
+		if p == nil || p.gone {
+			w.inTab(c)
+			return
+		}
+		made := w.split(p, o, before)
+		made.add(c, false)
+		w.activate(made)
+		glib.IdleAdd(made.selected)
+	}
+}
+
+func (w *Window) launchTab() { w.launch("Open a Session", w.inTab) }
+
+func (w *Window) launchSplit(o gtk.Orientation, before bool) {
+	title := "Split Right"
+	if before {
+		title = "Split Left"
+	} else if o == gtk.OrientationVertical {
+		title = "Split Down"
+	}
+	w.launch(title, w.inSplit(w.active, o, before))
 }
 
 // OpenNew starts a session in a folder.
-func (w *Window) OpenNew(cwd, account, model string) {
-	c := NewConversation(newID(), cwd, account, model, false)
-	w.view.SetSelectedPage(w.add(c, true))
+func (w *Window) OpenNew(cwd, account, model string) { w.openNew(cwd, account, model, w.inTab) }
+
+func (w *Window) openNew(cwd, account, model string, place placer) {
+	place(NewConversation(newID(), cwd, account, model, false))
 }
 
 // OpenSession goes to a session's tab, or opens it in one.
 func (w *Window) OpenSession(i *claude.SessionInfo, account, model string) {
+	w.openSession(i, account, model, w.inTab)
+}
+
+func (w *Window) openSession(i *claude.SessionInfo, account, model string, place placer) {
 	if slices.Contains(w.app.openIDs(), i.ID) {
 		w.app.focusSession(i.ID)
 		return
@@ -225,7 +257,7 @@ func (w *Window) OpenSession(i *claude.SessionInfo, account, model string) {
 	}
 	c := NewConversation(i.ID, cwd, account, model, true)
 	c.S.Title = i.DisplayTitle()
-	w.view.SetSelectedPage(w.add(c, true))
+	place(c)
 }
 
 // newHere starts a session at once, in the folder and with the account of the current tab.
@@ -240,32 +272,16 @@ func (w *Window) newHere() {
 	w.OpenNew(cwd, account, "")
 }
 
-// selected is called when another tab shows.
-func (w *Window) selected() {
-	c := w.current()
-	if c == nil || w.closing {
-		return
-	}
-	c.Open()
-	c.Focus()
-	w.seen()
-	w.update(c)
-}
-
 // seen takes the marks off the current tab.
 func (w *Window) seen() {
 	if c := w.current(); c != nil && w.IsActive() {
-		w.view.SelectedPage().SetNeedsAttention(false)
+		w.active.view.SelectedPage().SetNeedsAttention(false)
 		w.app.WithdrawNotification(c.S.ID)
 	}
 }
 
-func (w *Window) update(c *Conversation) {
-	page := w.view.Page(c)
-	if page == nil {
-		return
-	}
-	s := c.S
+func (p *pane) update(c *Conversation) {
+	page, s, w := p.view.Page(c), c.S, p.win
 	page.SetTitle(c.Label())
 	page.SetTooltip(claude.ShortPath(s.Cwd))
 	icon := ""
@@ -288,9 +304,7 @@ func (w *Window) update(c *Conversation) {
 	}
 	page.SetLoading(s.State() == "working")
 	if w.current() == c {
-		w.title.SetTitle(c.Label())
-		w.title.SetSubtitle(claude.ShortPath(s.Cwd))
-		w.SetTitle(c.Label())
+		w.showTitle(c)
 	}
 	w.app.Save()
 }
@@ -334,23 +348,9 @@ func (w *Window) confirm(title, text string, f func(yes bool)) {
 
 // --- closing ---------------------------------------------------------------------------
 
-func (w *Window) closePage(page *adw.TabPage) {
-	c := w.app.conversation(page)
-	finish := func(yes bool) {
-		if yes && c != nil {
-			w.drop(c)
-		}
-		w.view.ClosePageFinish(page, yes)
-	}
-	if c != nil && c.Working() {
-		w.confirm("Close this tab?", "Claude is still working here. You can open the session again later.", finish)
-		return
-	}
-	finish(true)
-}
-
 func (w *Window) drop(c *Conversation) {
 	delete(w.app.byTab, glib.InternObject(c.Box).Native())
+	c.pane = nil
 	w.app.WithdrawNotification(c.S.ID)
 	w.app.waits = append(w.app.waits, c.Close())
 }
@@ -402,14 +402,8 @@ func (w *Window) end() {
 // --- state -----------------------------------------------------------------------------
 
 func (w *Window) state() windowState {
-	st := windowState{Maximized: w.IsMaximized()}
+	st := windowState{Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
 	st.Width, st.Height = w.DefaultSize()
-	for i, c := range w.conversations() {
-		if c == w.current() {
-			st.Selected = i
-		}
-		st.Tabs = append(st.Tabs, tabState{c.S.ID, c.S.Cwd, c.Account, c.Model(), c.S.Mode, c.S.Title})
-	}
 	return st
 }
 
@@ -420,14 +414,10 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	for _, t := range st.Tabs {
-		c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
-		c.S.Title, c.S.Mode = t.Title, t.Mode
-		c.bar.update()
-		w.add(c, false)
-	}
-	if st.Selected < w.view.NPages() {
-		w.view.SetSelectedPage(w.view.NthPage(st.Selected))
+	if w.layout = w.build(st.Layout); w.layout != nil {
+		w.put(w.layout, w.layout.widget())
+		w.stack.SetVisibleChildName("tabs")
+		w.mark()
 	}
 	w.Present()
 }

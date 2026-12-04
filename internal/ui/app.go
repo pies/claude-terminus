@@ -27,6 +27,7 @@ type App struct {
 	saving  bool
 	frozen  bool // quitting: what is saved stays
 	waits   []func()
+	dropOn  *pane // a tab was dropped on its conversation
 }
 
 type tabState struct {
@@ -39,11 +40,13 @@ type tabState struct {
 }
 
 type windowState struct {
-	Width     int        `json:"width"`
-	Height    int        `json:"height"`
-	Maximized bool       `json:"maximized,omitempty"`
-	Selected  int        `json:"selected"`
-	Tabs      []tabState `json:"tabs"`
+	Width     int          `json:"width"`
+	Height    int          `json:"height"`
+	Maximized bool         `json:"maximized,omitempty"`
+	Layout    *layoutState `json:"layout,omitempty"`
+	// Before there were splits:
+	Selected int        `json:"selected,omitempty"`
+	Tabs     []tabState `json:"tabs,omitempty"`
 }
 
 type state struct {
@@ -62,6 +65,7 @@ func NewApp(application *adw.Application) *App {
 func (a *App) Show() *Window {
 	if a.style == nil {
 		a.style = NewStyle()
+		addIcons()
 		a.actions()
 		var st state
 		claude.ReadJSON(stateFile(), &st)
@@ -70,7 +74,10 @@ func (a *App) Show() *Window {
 			a.style.SetZoom(st.Zoom)
 		}
 		for _, ws := range st.Windows {
-			if len(ws.Tabs) > 0 {
+			if ws.Layout == nil {
+				ws.Layout = &layoutState{Tabs: ws.Tabs, Selected: ws.Selected}
+			}
+			if ws.Layout.tabs() > 0 {
 				a.newWindow().restore(ws)
 			}
 		}
@@ -100,6 +107,12 @@ var appKeys = map[string][]string{
 	"win.new-here": {"<Ctrl><Shift>t"}, "win.launch": {"<Ctrl><Shift>o"}, "win.close-tab": {"<Ctrl><Shift>w"},
 	"win.next-tab": {"<Ctrl>Page_Down"}, "win.prev-tab": {"<Ctrl>Page_Up"},
 	"win.tab-left": {"<Ctrl><Shift>Page_Up"}, "win.tab-right": {"<Ctrl><Shift>Page_Down"},
+	"win.split-left": {"<Ctrl><Shift>l"}, "win.split-right": {"<Ctrl><Shift>r"}, "win.split-down": {"<Ctrl><Shift>d"},
+	"win.remove-pane": {"<Ctrl><Shift>g"}, "win.tab-to-other": {"<Ctrl><Shift>m"},
+	"win.send-tab-prev": {"<Ctrl><Alt>Page_Up"}, "win.send-tab-next": {"<Ctrl><Alt>Page_Down"},
+	"win.focus-left": {"<Alt>Left"}, "win.focus-right": {"<Alt>Right"}, "win.focus-up": {"<Alt>Up"}, "win.focus-down": {"<Alt>Down"},
+	"win.swap-left": {"<Alt><Shift>Left"}, "win.swap-right": {"<Alt><Shift>Right"},
+	"win.swap-up": {"<Alt><Shift>Up"}, "win.swap-down": {"<Alt><Shift>Down"},
 	"app.new-window": {"<Ctrl><Shift>n"}, "app.quit": {"<Ctrl><Shift>q"},
 	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
 	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
@@ -111,7 +124,7 @@ func (a *App) actions() {
 		act.ConnectActivate(func(*glibv2.Variant) { f() })
 		a.AddAction(act)
 	}
-	add("new-window", func() { w := a.newWindow(); w.Present(); w.launch() })
+	add("new-window", func() { w := a.newWindow(); w.Present(); w.launchTab() })
 	add("quit", a.Quit)
 	zoom := func(f func(z float64) float64) func() {
 		return func() { a.style.SetZoom(f(a.style.Zoom)); a.Save() }
@@ -131,13 +144,13 @@ func (a *App) actions() {
 }
 
 func (a *App) focusSession(id string) {
-	for _, w := range a.windows {
-		for _, c := range w.conversations() {
-			if c.S.ID == id {
-				w.view.SetSelectedPage(w.view.Page(c))
-				w.Present()
-				return
-			}
+	for _, c := range a.byTab {
+		if p := c.pane; c.S.ID == id && p != nil {
+			p.view.SetSelectedPage(p.view.Page(c))
+			p.win.activate(p)
+			p.win.Present()
+			c.Focus()
+			return
 		}
 	}
 }
@@ -151,11 +164,13 @@ func (a *App) openIDs() []string {
 }
 
 // attention marks a tab nobody looks at, and notifies if its window is not in use.
-func (a *App) attention(w *Window, c *Conversation, what string) {
-	if w == nil || w.IsActive() && w.current() == c {
+func (a *App) attention(c *Conversation, what string) {
+	p := c.pane
+	if p == nil || p.win.IsActive() && p.current() == c {
 		return
 	}
-	w.view.Page(c).SetNeedsAttention(true)
+	w := p.win
+	p.view.Page(c).SetNeedsAttention(true)
 	if w.IsActive() {
 		return
 	}

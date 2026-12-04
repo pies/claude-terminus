@@ -18,13 +18,14 @@ var modeNames = map[string]string{"default": "Manual mode", "auto": "Auto mode",
 type sessionBar struct {
 	*gtk.Box
 	s                                                           *claude.Session
+	closed                                                      func() // a menu has closed
 	mode                                                        *gtk.Button
 	modelBtn                                                    *gtk.MenuButton
 	model, context, turns, folder, activity, todo, tasks, spent *gtk.Label
 }
 
-func newSessionBar(s *claude.Session, compact func()) *sessionBar {
-	b := &sessionBar{Box: hbox(14, "session-bar"), s: s}
+func newSessionBar(s *claude.Session, compact, closed func()) *sessionBar {
+	b := &sessionBar{Box: hbox(14, "session-bar"), s: s, closed: closed}
 	b.mode = gtk.NewButton()
 	b.mode.SetCSSClasses([]string{"flat", "session-mode"})
 	b.mode.SetVAlign(gtk.AlignCenter)
@@ -153,6 +154,7 @@ func (b *sessionBar) update() {
 func (b *sessionBar) fillModels() {
 	box := vbox(2)
 	pop := gtk.NewPopover()
+	pop.ConnectClosed(b.closed)
 	for _, m := range b.s.Models {
 		line := hbox(8)
 		tick := gtk.NewImageFromIconName("object-select-symbolic")
