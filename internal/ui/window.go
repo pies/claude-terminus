@@ -12,23 +12,27 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/project"
 )
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
 	*adw.ApplicationWindow
-	app     *App
-	root    *adw.Bin
-	layout  *node // nil without any tab
-	active  *pane // the one with the focus, or that had it last
-	title   *adw.WindowTitle
-	stack   *gtk.Stack // the panes, or a page that says there are none
-	closing bool
-	force   bool
+	id         string // for the tab menu
+	app        *App
+	root       *adw.Bin
+	layout     *node // nil without any tab
+	active     *pane // the one with the focus, or that had it last
+	title      *adw.WindowTitle
+	project    *project.Project // nil: a window without a name
+	projectBtn *gtk.MenuButton
+	stack      *gtk.Stack // the panes, or a page that says there are none
+	closing    bool
+	force      bool
 }
 
 func (a *App) newWindow() *Window {
-	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&a.Application.Application), app: a,
+	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&a.Application.Application), app: a, id: newID(),
 		root: adw.NewBin(), title: adw.NewWindowTitle("Claude Terminus", ""), stack: gtk.NewStack()}
 	a.windows = append(a.windows, w)
 	w.SetTitle("Claude Terminus")
@@ -36,6 +40,9 @@ func (a *App) newWindow() *Window {
 
 	header := adw.NewHeaderBar()
 	header.SetTitleWidget(w.title)
+	w.projectBtn = w.newProjectButton()
+	w.showProject()
+	header.PackStart(w.projectBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -93,9 +100,7 @@ func (w *Window) activate(p *pane) {
 	}
 	w.mark()
 	w.seen()
-	if c := p.current(); c != nil {
-		w.showTitle(c)
-	}
+	w.showTitle()
 }
 
 // mark shows which pane is active.
@@ -113,10 +118,17 @@ func (w *Window) mark() {
 	}
 }
 
-func (w *Window) showTitle(c *Conversation) {
-	w.title.SetTitle(c.Label())
-	w.title.SetSubtitle(claude.ShortPath(c.S.Cwd))
-	w.SetTitle(c.Label())
+func (w *Window) showTitle() {
+	title, folder := "Claude Terminus", ""
+	if c := w.current(); c != nil {
+		title, folder = c.Label(), claude.ShortPath(c.S.Cwd)
+	}
+	w.title.SetTitle(title)
+	w.title.SetSubtitle(folder)
+	if w.project != nil {
+		title = w.project.Label() + " — " + title
+	}
+	w.SetTitle(title)
 }
 
 func (w *Window) actions() {
@@ -127,6 +139,11 @@ func (w *Window) actions() {
 	}
 	add("new-here", w.newHere)
 	add("launch", w.launchTab)
+	add("projects", func() {
+		if w.VisibleDialog() == nil {
+			w.manageProjects()
+		}
+	})
 	add("split-left", func() { w.launchSplit(gtk.OrientationHorizontal, true) })
 	add("split-right", func() { w.launchSplit(gtk.OrientationHorizontal, false) })
 	add("split-down", func() { w.launchSplit(gtk.OrientationVertical, false) })
@@ -173,6 +190,9 @@ func (w *Window) actions() {
 			}
 		})
 	}
+	move := gio.NewSimpleAction("tab-to-window", glibv2.NewVariantType("s"))
+	move.ConnectActivate(func(v *glibv2.Variant) { w.tabToWindow(v.String()) })
+	w.AddAction(move)
 	withTab("rename-tab", w.rename)
 	withTab("copy-id", func(c *Conversation) { w.Clipboard().SetText(c.S.ID) })
 	withTab("open-folder", func(c *Conversation) {
@@ -260,11 +280,17 @@ func (w *Window) openSession(i *claude.SessionInfo, account, model string, place
 	place(c)
 }
 
-// newHere starts a session at once, in the folder and with the account of the current tab.
+// newHere starts a session at once, in the folder of the current tab, with the project's
+// account or else the tab's.
 func (w *Window) newHere() {
-	cwd, account := claude.Home, w.app.account
+	cwd, account := claude.Home, w.Account()
+	if f := w.projectFolder(); f != "" {
+		cwd = f
+	}
 	if c := w.current(); c != nil {
-		account = c.Account
+		if w.project == nil {
+			account = c.Account
+		}
 		if claude.IsDir(c.S.Cwd) {
 			cwd = c.S.Cwd
 		}
@@ -304,7 +330,7 @@ func (p *pane) update(c *Conversation) {
 	}
 	page.SetLoading(s.State() == "working")
 	if w.current() == c {
-		w.showTitle(c)
+		w.showTitle()
 	}
 	w.app.Save()
 }
@@ -372,6 +398,8 @@ func (w *Window) closeRequest() bool {
 		}
 		if len(w.app.windows) == 1 {
 			text += " The tabs come back the next time you start the app."
+		} else if w.project != nil {
+			text += " The tabs come back when you open the project again."
 		}
 		w.confirm("Close this window?", text, func(yes bool) {
 			if yes {
@@ -384,6 +412,8 @@ func (w *Window) closeRequest() bool {
 	if len(w.app.windows) == 1 { // the last one: its tabs come back at the next start
 		w.app.saveNow()
 		w.app.frozen = true
+	} else if w.project != nil {
+		w.app.park(w.state())
 	}
 	w.end()
 	w.app.Save()
@@ -402,12 +432,19 @@ func (w *Window) end() {
 // --- state -----------------------------------------------------------------------------
 
 func (w *Window) state() windowState {
-	st := windowState{Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
+	if w.project != nil {
+		for _, c := range w.conversations() {
+			w.project.Remember(c.S.ID)
+		}
+	}
+	st := windowState{Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
 
 func (w *Window) restore(st windowState) {
+	w.project = st.Project
+	w.showProject()
 	if st.Width > 0 && st.Height > 0 {
 		w.SetDefaultSize(st.Width, st.Height)
 	}
@@ -419,5 +456,6 @@ func (w *Window) restore(st windowState) {
 		w.stack.SetVisibleChildName("tabs")
 		w.mark()
 	}
+	w.showTitle()
 	w.Present()
 }

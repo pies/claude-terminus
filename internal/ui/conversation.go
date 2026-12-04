@@ -37,6 +37,7 @@ type Conversation struct {
 	pane      *pane // whose tab it is in
 	proc      *claude.Process
 	resume    bool
+	stale     bool // start claude again once it is idle
 	opened    bool
 	closed    bool
 	endClicks func()
@@ -314,6 +315,34 @@ func (c *Conversation) Close() (wait func()) {
 	return func() { p.Wait(6 * time.Second) }
 }
 
+// SetAccount goes on with another account, once claude is idle.
+func (c *Conversation) SetAccount(name string) {
+	c.Account = name
+	c.stale = c.proc != nil
+	c.renew()
+}
+
+// renew starts claude again if that waits for it to be idle. The conversation goes on.
+func (c *Conversation) renew() {
+	s, p := c.S, c.proc
+	if !c.stale || c.closed || p == nil || c.Working() || len(s.Pending)+len(s.Background)+len(s.Agents) > 0 {
+		return
+	}
+	c.stale, c.proc = false, nil
+	s.Stopped()
+	c.Changed()
+	p.Stop()
+	go func() {
+		p.Wait(6 * time.Second)
+		c.later(func() {
+			if !c.closed && c.proc == nil {
+				c.resume = c.Resumable()
+				c.start()
+			}
+		})
+	}()
+}
+
 func (c *Conversation) exited(code int, stderr string) {
 	c.proc = nil
 	c.S.Stopped()
@@ -443,6 +472,9 @@ func (c *Conversation) Changed() {
 	c.toBack.SetVisible(s.Busy && s.Waits())
 	c.bar.update()
 	c.OnChange()
+	if c.stale {
+		c.later(c.renew)
+	}
 }
 
 // afterClick gives the focus back to the prompt. What is selected in the conversation stays

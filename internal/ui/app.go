@@ -14,6 +14,7 @@ import (
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/project"
 )
 
 // App has the windows and remembers their tabs for the next start.
@@ -22,7 +23,8 @@ type App struct {
 	style   *Style
 	windows []*Window
 	byTab   map[uintptr]*Conversation // by the widget in the tab
-	account string                    // of new tabs
+	account string                    // of new tabs outside projects
+	closed  []windowState             // projects, the last closed first
 	saved   []byte
 	saving  bool
 	frozen  bool // quitting: what is saved stays
@@ -40,10 +42,12 @@ type tabState struct {
 }
 
 type windowState struct {
-	Width     int          `json:"width"`
-	Height    int          `json:"height"`
-	Maximized bool         `json:"maximized,omitempty"`
-	Layout    *layoutState `json:"layout,omitempty"`
+	Project   *project.Project `json:"project,omitempty"`
+	Closed    int64            `json:"closed,omitempty"` // when
+	Width     int              `json:"width"`
+	Height    int              `json:"height"`
+	Maximized bool             `json:"maximized,omitempty"`
+	Layout    *layoutState     `json:"layout,omitempty"`
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`
 	Tabs     []tabState `json:"tabs,omitempty"`
@@ -53,6 +57,7 @@ type state struct {
 	Account string        `json:"account,omitempty"`
 	Zoom    float64       `json:"zoom,omitempty"`
 	Windows []windowState `json:"windows"`
+	Closed  []windowState `json:"closed,omitempty"` // projects
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -70,6 +75,7 @@ func (a *App) Show() *Window {
 		var st state
 		claude.ReadJSON(stateFile(), &st)
 		a.account = st.Account
+		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
 		if st.Zoom > 0 {
 			a.style.SetZoom(st.Zoom)
 		}
@@ -77,7 +83,7 @@ func (a *App) Show() *Window {
 			if ws.Layout == nil {
 				ws.Layout = &layoutState{Tabs: ws.Tabs, Selected: ws.Selected}
 			}
-			if ws.Layout.tabs() > 0 {
+			if ws.Layout.tabs() > 0 || ws.Project != nil {
 				a.newWindow().restore(ws)
 			}
 		}
@@ -90,11 +96,18 @@ func (a *App) Show() *Window {
 	return w
 }
 
-// active is the window in use, else the first one.
+// active is the window in use, or that was in use last.
 func (a *App) active() *Window {
 	for _, w := range a.windows {
 		if w.IsActive() {
 			return w
+		}
+	}
+	if last := a.ActiveWindow(); last != nil {
+		for _, w := range a.windows {
+			if glib.InternObject(w).Native() == glib.InternObject(last).Native() {
+				return w
+			}
 		}
 	}
 	if len(a.windows) > 0 {
@@ -113,7 +126,7 @@ var appKeys = map[string][]string{
 	"win.focus-left": {"<Alt>Left"}, "win.focus-right": {"<Alt>Right"}, "win.focus-up": {"<Alt>Up"}, "win.focus-down": {"<Alt>Down"},
 	"win.swap-left": {"<Alt><Shift>Left"}, "win.swap-right": {"<Alt><Shift>Right"},
 	"win.swap-up": {"<Alt><Shift>Up"}, "win.swap-down": {"<Alt><Shift>Down"},
-	"app.new-window": {"<Ctrl><Shift>n"}, "app.quit": {"<Ctrl><Shift>q"},
+	"app.new-window": {"<Ctrl><Shift>n"}, "win.projects": {"<Ctrl><Shift>p"}, "app.quit": {"<Ctrl><Shift>q"},
 	"app.zoom-in": {"<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"}, "app.zoom-out": {"<Ctrl>minus", "<Ctrl>KP_Subtract"},
 	"app.zoom-reset": {"<Ctrl>0", "<Ctrl>KP_0"},
 }
@@ -125,6 +138,7 @@ func (a *App) actions() {
 		a.AddAction(act)
 	}
 	add("new-window", func() { w := a.newWindow(); w.Present(); w.launchTab() })
+	add("new-project", a.newProject)
 	add("quit", a.Quit)
 	zoom := func(f func(z float64) float64) func() {
 		return func() { a.style.SetZoom(f(a.style.Zoom)); a.Save() }
@@ -207,7 +221,7 @@ func (a *App) saveNow() {
 	if a.frozen {
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Closed: a.closed}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

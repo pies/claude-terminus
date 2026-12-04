@@ -22,16 +22,22 @@ type pane struct {
 	gone bool
 }
 
-func tabMenu() *gio.Menu {
+// tabMenu has the windows a tab can move to in a menu of its own, filled when it opens.
+func tabMenu(windows *gio.Menu) *gio.Menu {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
-		{{"Rename…", "win.rename-tab"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"},
-			{"Move to Other Pane", "win.tab-to-other"}, {"Close", "win.close-tab"}},
+		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
+		{{"Rename…", "win.rename-tab"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
+		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()
 		for _, item := range section {
-			part.Append(item[0], item[1])
+			if item[1] == "" {
+				part.AppendSubmenu(item[0], windows)
+			} else {
+				part.Append(item[0], item[1])
+			}
 		}
 		menu.AppendSection("", part)
 	}
@@ -41,7 +47,8 @@ func tabMenu() *gio.Menu {
 func (w *Window) newPane() *pane {
 	p := &pane{Box: vbox(0, "group"), win: w, view: adw.NewTabView(), bar: adw.NewTabBar()}
 	p.view.SetShortcuts(adw.TabViewShortcutNone) // ours are in appKeys
-	p.view.SetMenuModel(tabMenu())
+	windows := gio.NewMenu()
+	p.view.SetMenuModel(tabMenu(windows))
 	p.view.SetVExpand(true)
 	p.bar.SetView(p.view)
 	p.bar.SetAutohide(false)
@@ -64,6 +71,7 @@ func (w *Window) newPane() *pane {
 		if page != nil { // the menu's actions are for the current tab (nil: the menu closes)
 			p.view.SetSelectedPage(page)
 			w.activate(p)
+			w.fillWindows(windows)
 		} else {
 			p.refocus()
 		}
@@ -145,10 +153,7 @@ func (p *pane) buttons() gtk.Widgetter {
 		box, pop := vbox(0, "split-menu"), gtk.NewPopover()
 		for _, it := range items {
 			if it == nil {
-				line := gtk.NewSeparator(gtk.OrientationHorizontal)
-				line.SetMarginTop(4)
-				line.SetMarginBottom(4)
-				box.Append(line)
+				box.Append(separator())
 				continue
 			}
 			b := it.(*gtk.Button)
@@ -288,7 +293,7 @@ func (p *pane) dropIfEmpty() {
 		return
 	}
 	w.remove(p)
-	if w.layout == nil && len(w.app.windows) > 1 {
+	if w.layout == nil && w.project == nil && len(w.app.windows) > 1 {
 		w.Close()
 	}
 }

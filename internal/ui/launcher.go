@@ -73,6 +73,23 @@ func wordMatch(text, term string) int {
 	}
 }
 
+// accountDropDown chooses a Claude account; nil if there is only one.
+func accountDropDown(account string, chosen func(name string)) *gtk.DropDown {
+	names := append([]string{""}, claude.Accounts()...)
+	if len(names) == 1 {
+		return nil
+	}
+	var labels []string
+	for _, n := range names {
+		labels = append(labels, claude.AccountLabel(n))
+	}
+	drop := gtk.NewDropDownFromStrings(labels)
+	drop.SetTooltipText("The Claude account to use")
+	drop.SetSelected(uint(max(0, slices.Index(names, account))))
+	drop.NotifyProperty("selected", func() { chosen(names[drop.Selected()]) })
+	return drop
+}
+
 // launch asks for a new session's folder or an earlier session, and opens it in its place.
 func (w *Window) launch(title string, place placer) {
 	d := adw.NewDialog()
@@ -87,9 +104,9 @@ func (w *Window) launch(title string, place placer) {
 	list.SetSelectionMode(gtk.SelectionBrowse)
 	list.AddCSSClass("launcher-list")
 
-	// The account: the current tab's, or the one chosen last.
-	account := w.app.account
-	if c := w.current(); c != nil {
+	// The account: the project's, the current tab's, or the one chosen last.
+	account := w.Account()
+	if c := w.current(); c != nil && w.project == nil {
 		account = c.Account
 	}
 	bar := hbox(6)
@@ -97,20 +114,13 @@ func (w *Window) launch(title string, place placer) {
 	bar.SetMarginEnd(12)
 	bar.SetMarginBottom(6)
 	bar.Append(search)
-	if names := claude.Accounts(); len(names) > 0 {
-		names = append([]string{""}, names...)
-		var labels []string
-		for _, n := range names {
-			labels = append(labels, claude.AccountLabel(n))
-		}
-		drop := gtk.NewDropDownFromStrings(labels)
-		drop.SetTooltipText("The Claude account to use")
-		drop.SetSelected(uint(max(0, slices.Index(names, account))))
-		drop.NotifyProperty("selected", func() {
-			account = names[drop.Selected()]
+	if drop := accountDropDown(account, func(name string) {
+		account = name
+		if w.project == nil {
 			w.app.account = account
 			w.app.Save()
-		})
+		}
+	}); drop != nil {
 		bar.Append(drop)
 	}
 
@@ -162,12 +172,24 @@ func (w *Window) launch(title string, place placer) {
 		query := strings.TrimSpace(search.Text())
 		if query == "" {
 			heading("Start a new session")
-			cwd, name := claude.Home, "In the home folder"
-			if c := w.current(); c != nil && claude.IsDir(c.S.Cwd) {
-				cwd, name = c.S.Cwd, "In this tab's folder"
+			in := func(cwd, name string) {
+				add(line("tab-new-symbolic", name, claude.ShortPath(cwd), ""), func() { w.openNew(cwd, account, "", place) })
 			}
-			add(line("tab-new-symbolic", name, claude.ShortPath(cwd), ""), func() { w.openNew(cwd, account, "", place) })
-			add(line("folder-open-symbolic", "In another folder…", "", ""), func() { w.pickFolder(cwd, account, place) })
+			from := w.projectFolder()
+			if from != "" {
+				in(from, "In the project folder")
+			}
+			if c := w.current(); c != nil && c.S.Cwd != from && claude.IsDir(c.S.Cwd) {
+				from = c.S.Cwd
+				in(from, "In this tab's folder")
+			}
+			if from == "" {
+				from = claude.Home
+				in(from, "In the home folder")
+			}
+			add(line("folder-open-symbolic", "In another folder…", "", ""), func() {
+				w.pickFolder("Start a Claude session in…", from, func(path string) { w.openNew(path, account, "", place) })
+			})
 		}
 		type hit struct {
 			i     *claude.SessionInfo
@@ -175,9 +197,16 @@ func (w *Window) launch(title string, place placer) {
 		}
 		var hits []hit
 		for _, i := range sessions {
-			score := 1
+			// A project lists its own sessions. The others are found by searching, after its own
+			// among equals.
+			score, own := 1, w.project.Has(i.ID, i.Cwd)
 			if query != "" {
-				score = matchScore(i, query)
+				score = 2 * matchScore(i, query)
+				if own && score > 0 {
+					score++
+				}
+			} else if !own {
+				continue
 			}
 			if score > 0 {
 				hits = append(hits, hit{i, score})
@@ -188,7 +217,11 @@ func (w *Window) launch(title string, place placer) {
 		case loading:
 			heading("Looking for sessions…")
 		case len(hits) == 0:
-			heading("No sessions found")
+			if query == "" && len(sessions) > 0 {
+				heading("No earlier sessions in this project. Search to find the others.")
+			} else {
+				heading("No sessions found")
+			}
 		default:
 			heading("Open an earlier session")
 		}
@@ -263,13 +296,16 @@ func (w *Window) launch(title string, place placer) {
 	}()
 }
 
-func (w *Window) pickFolder(from, account string, place placer) {
+func (w *Window) pickFolder(title, from string, picked func(path string)) {
 	d := gtk.NewFileDialog()
-	d.SetTitle("Start a Claude session in…")
+	d.SetTitle(title)
+	if from == "" {
+		from = claude.Home
+	}
 	d.SetInitialFolder(gio.NewFileForPath(from))
 	d.SelectFolder(context.Background(), &w.ApplicationWindow.Window, func(res gio.AsyncResulter) {
 		if f, err := d.SelectFolderFinish(res); err == nil && f != nil && f.Path() != "" {
-			w.openNew(f.Path(), account, "", place)
+			picked(f.Path())
 		}
 	})
 }

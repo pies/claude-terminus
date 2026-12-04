@@ -49,12 +49,17 @@ func run(app *ui.App, args []string, cwd string) int {
 		flags.PrintDefaults()
 	}
 	resume := flags.String("resume", "", "open this session")
-	account := flags.String("account", "", "the Claude account to use")
+	account := flags.String("account", "", "the Claude account to use (else the project's, or the one chosen last)")
 	model := flags.String("model", "", "the model to start with")
 	if flags.Parse(args[1:]) != nil {
 		return 2
 	}
 	w := app.Show()
+	given := false
+	flags.Visit(func(f *flag.Flag) { given = given || f.Name == "account" })
+	if !given {
+		*account = w.Account()
+	}
 	switch {
 	case *resume != "":
 		info, err := claude.ReadInfo(claude.FindTranscript(*resume))

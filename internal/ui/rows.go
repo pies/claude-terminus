@@ -57,6 +57,13 @@ func row(child gtk.Widgetter, css ...string) *gtk.ListBoxRow {
 	return r
 }
 
+func separator() *gtk.Separator {
+	line := gtk.NewSeparator(gtk.OrientationHorizontal)
+	line.SetMarginTop(4)
+	line.SetMarginBottom(4)
+	return line
+}
+
 func clearBox(b *gtk.Box) {
 	for c := b.FirstChild(); c != nil; c = b.FirstChild() {
 		b.Remove(c)

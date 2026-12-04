@@ -3,9 +3,14 @@ package ui
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"claude-terminus/internal/claude"
 )
 
 // node is a place in a window's layout: a pane, or two places side by side or one above the
@@ -143,9 +148,7 @@ func (w *Window) remove(p *pane) {
 		w.put(n, nil)
 		w.layout, w.active = nil, nil
 		w.stack.SetVisibleChildName("empty")
-		w.title.SetTitle("Claude Terminus")
-		w.title.SetSubtitle("")
-		w.SetTitle("Claude Terminus")
+		w.showTitle()
 		w.app.Save()
 		return
 	}
@@ -245,8 +248,46 @@ func (w *Window) moveTab(to *pane) {
 	page := from.view.SelectedPage()
 	from.view.TransferPage(page, to.view, to.view.NPages())
 	to.view.SetSelectedPage(page)
-	w.activate(to)
+	to.win.activate(to)
 	to.focus()
+}
+
+// fillWindows lists the other windows for the current tab, and a new one.
+func (w *Window) fillWindows(menu *gio.Menu) {
+	menu.RemoveAll()
+	for _, o := range w.app.windows {
+		if o != w {
+			name := o.Title()
+			if o.project != nil {
+				name = o.project.Label()
+			}
+			item := gio.NewMenuItem(strings.ReplaceAll(name, "_", "__"), "")
+			item.SetActionAndTargetValue("win.tab-to-window", glibv2.NewVariantString(o.id))
+			menu.AppendItem(item)
+		}
+	}
+	item := gio.NewMenuItem("New Window", "")
+	item.SetActionAndTargetValue("win.tab-to-window", glibv2.NewVariantString(""))
+	menu.AppendItem(item)
+}
+
+// tabToWindow moves the current tab to the window with this id, or to a new one.
+func (w *Window) tabToWindow(id string) {
+	if w.current() == nil {
+		return
+	}
+	i := slices.IndexFunc(w.app.windows, func(o *Window) bool { return o.id == id })
+	to := (*Window)(nil)
+	switch {
+	case i >= 0:
+		to = w.app.windows[i]
+	case id == "":
+		to = w.app.newWindow()
+	default:
+		return // closed since the menu was opened
+	}
+	w.moveTab(to.firstPane())
+	to.Present()
 }
 
 // tabToOther moves the current tab to the next pane; to a new one on the right if there is
@@ -325,6 +366,22 @@ func (st *layoutState) tabs() int {
 		n += s.tabs()
 	}
 	return n
+}
+
+// folders are those of its tabs, each once.
+func (st *layoutState) folders() []string {
+	if st == nil {
+		return nil
+	}
+	var out []string
+	for _, t := range st.Tabs {
+		out = append(out, claude.ShortPath(t.Cwd))
+	}
+	for _, s := range st.Sides {
+		out = append(out, s.folders()...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // build makes the layout anew, without the panes that had no tabs.
