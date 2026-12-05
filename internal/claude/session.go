@@ -13,8 +13,9 @@ import (
 
 // View shows a session's conversation and hears when its state changes.
 type View interface {
-	// AssistantText is a message of Claude's: called again with more as it streams in.
-	AssistantText(id, text string)
+	// AssistantText is a message of Claude's: called again with more as it streams in, until
+	// it is whole (a later part of it may still follow).
+	AssistantText(id, text string, whole bool)
 	ToolCall(a *Activity)
 	ToolDone(a *Activity)
 	// Ask shows a permission request or a question; Settled says it was answered or withdrawn.
@@ -117,6 +118,7 @@ type Session struct {
 	subTools  map[string]subTool
 	text      map[string]string // of messages streaming in
 	current   string            // the message streaming in
+	partial   string            // the same while a text of it does
 	unread    bool              // Claude was busy when the last prompt was sent
 	waits     map[string]string // task Claude waits for -> the tool call that started it
 	monitors  map[string]bool   // tasks started by the Monitor tool
@@ -142,7 +144,7 @@ func (s *Session) forget() {
 	s.Todos, s.tokens, s.oldTokens = map[string][]Todo{}, map[string]int{}, 0
 	s.tools, s.subTools, s.text = map[string]*Activity{}, map[string]subTool{}, map[string]string{}
 	s.waits, s.monitors = map[string]string{}, map[string]bool{}
-	s.Turns, s.ContextUsed, s.current, s.asked = 0, 0, "", false
+	s.Turns, s.ContextUsed, s.current, s.partial, s.asked = 0, 0, "", "", false
 }
 
 // --- sending -----------------------------------------------------------------------
@@ -158,6 +160,7 @@ func (s *Session) Started(out Sender) {
 
 // Stopped is called when the process has ended.
 func (s *Session) Stopped() {
+	s.endText()
 	s.Out, s.Busy, s.Compacting, s.Retry = nil, false, false, ""
 	for _, p := range slices.Clone(s.Pending) {
 		s.settle(p, "Not answered")
@@ -535,7 +538,7 @@ func (s *Session) system(m *Message) {
 	case "local_command_output":
 		if text := strings.TrimSpace(m.Content); text != "" {
 			s.nextID++
-			s.View.AssistantText("local-"+strconv.Itoa(s.nextID), text)
+			s.View.AssistantText("local-"+strconv.Itoa(s.nextID), text, true)
 		}
 	case "model_fallback":
 		s.View.Note(m.Content, false)
@@ -627,6 +630,7 @@ func (s *Session) stream(m *Message) {
 		if ev.Message == nil {
 			return
 		}
+		s.endText()
 		s.current, s.Retry = ev.Message.ID, ""
 		s.Busy = true // also when Claude goes on by itself, e.g. after a background task
 		if u := ev.Message.Usage; u != nil && u.Context() > 0 {
@@ -642,12 +646,23 @@ func (s *Session) stream(m *Message) {
 	case "content_block_delta":
 		if ev.Delta != nil && ev.Delta.Type == "text_delta" && s.current != "" {
 			s.text[s.current] += ev.Delta.Text
-			s.View.AssistantText(s.current, s.text[s.current])
+			s.partial = s.current
+			s.View.AssistantText(s.current, s.text[s.current], false)
 		}
+	case "content_block_stop":
+		s.endText()
 	case "message_delta":
 		if ev.Usage != nil {
 			s.tokens[s.current] = max(s.tokens[s.current], s.ContextUsed+ev.Usage.Output)
 		}
+	}
+}
+
+// endText is called when no more of a text comes, also because Claude was stopped.
+func (s *Session) endText() {
+	if id := s.partial; id != "" {
+		s.partial = ""
+		s.View.AssistantText(id, s.text[id], true)
 	}
 }
 
@@ -665,9 +680,11 @@ func (s *Session) assistant(m *Message) {
 	// Claude Code sends a message once per block: its text may have streamed in already.
 	if text := msg.Content.Text("\n\n"); strings.TrimSpace(text) != "" && len(text) > len(s.text[msg.ID]) {
 		s.text[msg.ID] = text
-		s.View.AssistantText(msg.ID, text)
+		s.partial = ""
+		s.View.AssistantText(msg.ID, text, true)
 		s.lastText = text
 	}
+	s.endText()
 	for _, b := range msg.Content.Blocks {
 		if b.Type == "tool_use" && s.tools[b.ID] == nil {
 			a := newActivity(b, time.Now())
@@ -852,6 +869,7 @@ func (s *Session) result(m *Message) {
 	if size > 0 {
 		s.ContextSize = size
 	}
+	s.endText()
 	clear(s.text)
 	switch {
 	case strings.HasPrefix(m.TerminalReason, "aborted"):

@@ -78,3 +78,29 @@ func flat(rows [][]string) (out []string) {
 	}
 	return
 }
+
+func TestFinished(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                "",
+		"One and":                         "",
+		"One and\ntwo.\n":                 "",
+		"One.\n\nTwo":                     "One.",
+		"One.\r\n\r\nTwo":                 "One.",
+		"One.\n\nTwo.\n\n":                "One.\n\nTwo.",
+		"List:\n- a\n- b":                 "List:\n- a",
+		"List:\n- a\n  more":              "List:",
+		"1. a\n2":                         "",
+		"1. a\n2. ":                       "1. a",
+		"Do:\n```sh\nls\n\n- x\n":         "Do:",
+		"Do:\n```sh\nls\n\n```\nso":       "Do:\n```sh\nls\n\n```",
+		"Do:\n```sh\nls\n``":              "Do:",
+		"See:\n| a | b |\n|---|---|\n| 1": "See:",
+		"| a |\n|---|\n| 1 |\nSo it\n":    "| a |\n|---|\n| 1 |",
+		"# Head\nText":                    "",
+		"# Head\n\nText":                  "# Head",
+	} {
+		if got := Finished(in); got != want {
+			t.Errorf("%q: %q, not %q", in, got, want)
+		}
+	}
+}

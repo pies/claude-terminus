@@ -11,14 +11,19 @@ import (
 )
 
 type fakeView struct {
+	whole bool // the last text
 	log   []string
 	texts map[string]string
 	cards []*Permission
 	tools []*Activity
 }
 
-func (v *fakeView) add(f string, a ...any)         { v.log = append(v.log, fmt.Sprintf(f, a...)) }
-func (v *fakeView) AssistantText(id, text string)  { v.texts[id] = text }
+func (v *fakeView) add(f string, a ...any) { v.log = append(v.log, fmt.Sprintf(f, a...)) }
+func (v *fakeView) AssistantText(id, text string, whole bool) {
+	v.texts[id] = text
+	v.whole = whole
+}
+
 func (v *fakeView) ToolCall(a *Activity)           { v.tools = append(v.tools, a); v.add("call %s", a.Name) }
 func (v *fakeView) ToolDone(a *Activity)           { v.add("done %s %v", a.Name, a.Error) }
 func (v *fakeView) Ask(p *Permission)              { v.cards = append(v.cards, p); v.add("ask %s", p.Name()) }
@@ -71,6 +76,9 @@ func TestTurn(t *testing.T) {
 		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"/w/a.txt","content":"x\ny"}}]}}`,
 		`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":30}}}`,
 		`{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/w/a.txt","content":"x\ny","n":12345678901234567},"permission_suggestions":[{"type":"setMode","mode":"acceptEdits"}]}}`)
+	if !v.whole {
+		t.Error("the text is not whole")
+	}
 	if s.Title != "Fix it" || v.texts["m1"] != "On it." || s.ContextUsed != 152 || s.Tokens() != 182 {
 		t.Errorf("title %q, text %q, context %d, tokens %d", s.Title, v.texts["m1"], s.ContextUsed, s.Tokens())
 	}
@@ -267,5 +275,19 @@ func TestQuery(t *testing.T) {
 	s.Stopped()
 	if got != `{"a":1}<nil> no Claude is not running` || len(v.log) != 0 {
 		t.Error(got, v.log)
+	}
+}
+
+func TestStoppedText(t *testing.T) {
+	s, v, _, feed := start(t)
+	s.Prompt("go", nil)
+	feed(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Half a"}}}`)
+	if v.whole {
+		t.Error("there may be more")
+	}
+	feed(`{"type":"result","subtype":"error_during_execution","terminal_reason":"aborted_streaming"}`)
+	if !v.whole || v.texts["m1"] != "Half a" {
+		t.Errorf("%v %q", v.whole, v.texts["m1"])
 	}
 }

@@ -305,3 +305,33 @@ func IsFullAnswer(text string) bool {
 	text = strings.TrimSpace(text)
 	return fullRE.MatchString(text) || strings.Contains(text, "\n\n") || len([]rune(text)) > 280
 }
+
+var startRE = regexp.MustCompile("^\\s*(#{1,6} |[-*+] |\\d+[.)] )")
+
+// Finished is the part of a text streaming in that can be shown: whole paragraphs, list
+// items, tables and code blocks.
+func Finished(text string) string {
+	end, at, fence, table := 0, 0, "", false
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		next, whole := at+len(line), strings.HasSuffix(line, "\n")
+		line = strings.TrimRight(line, "\r\n")
+		m := fenceRE.FindStringSubmatch(line)
+		row := strings.HasPrefix(strings.TrimSpace(line), "|")
+		switch {
+		case fence != "":
+			if whole && m != nil && strings.HasPrefix(m[1], fence) && strings.TrimSpace(line) == m[1] {
+				fence, end = "", next
+			}
+		case !whole && !startRE.MatchString(line): // it may become anything
+		case m != nil:
+			fence, end = m[1], at
+		case strings.TrimSpace(line) == "":
+			end = next
+		case startRE.MatchString(line) || row != table: // what was before it is done
+			end = at
+		}
+		table = row && fence == ""
+		at = next
+	}
+	return strings.TrimRight(text[:end], " \r\n")
+}

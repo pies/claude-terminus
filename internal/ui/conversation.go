@@ -21,6 +21,7 @@ import (
 
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/vault"
 )
 
@@ -561,9 +562,15 @@ func (c *Conversation) load(id, at string) {
 	c.bar.update()
 }
 
-func (c *Conversation) AssistantText(id, text string) {
+// AssistantText shows a text paragraph by paragraph as it comes in.
+func (c *Conversation) AssistantText(id, text string, whole bool) {
+	if !whole {
+		text = markdown.Finished(text)
+	}
 	if r := c.texts[id]; r != nil {
-		r.setText(text)
+		if r.text != text {
+			r.setText(text)
+		}
 		return
 	}
 	if strings.TrimSpace(text) == "" {
