@@ -33,7 +33,7 @@ Get `claude-terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases]
     cd claude-terminus-linux-x86_64
     ./install.sh
 
-The same file works on every distribution that has those GTK and libadwaita versions. Put the folder where it can stay first: the app runs from it.
+The same file works on every distribution that has those GTK and libadwaita versions. Put the folder where it can stay first: the app runs from it. At the first start, it checks for `claude` and the other programs it runs; **Check Setup…** in the main menu does that again.
 
 ### Build
 

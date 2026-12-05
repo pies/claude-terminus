@@ -32,6 +32,7 @@ type App struct {
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
 	imported    bool
+	checked     bool // the programs the app runs, at the first start
 	vaults      *vault.Server
 	vaultAsked  bool
 	vaultWarned map[*vault.Vault]bool
@@ -99,6 +100,7 @@ type state struct {
 	Browser  string         `json:"browser,omitempty"`
 	Mode     string         `json:"mode,omitempty"`     // of new tabs
 	Imported bool           `json:"imported,omitempty"` // Claude Terminal's projects were copied
+	Checked  bool           `json:"checked,omitempty"`  // see checkSetup
 	Windows  []windowState  `json:"windows"`
 	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
@@ -124,7 +126,7 @@ func (a *App) Show() *Window {
 		a.exportStatus()
 		var st state
 		claude.ReadJSON(stateFile(), &st)
-		a.account, a.browser = st.Account, st.Browser
+		a.account, a.browser, a.checked = st.Account, st.Browser, st.Checked
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
@@ -166,6 +168,7 @@ func (a *App) Show() *Window {
 		a.readUsage()
 		a.watchProgram()
 		a.showProblems()
+		a.checkSetup(false)
 	}
 	return w
 }
@@ -245,6 +248,7 @@ func (a *App) actions() {
 		}
 	})
 	add("preferences", a.showPreferences)
+	add("check-setup", func() { a.checkSetup(true) })
 	for n := 1; n <= 9; n++ {
 		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
 	}
@@ -330,7 +334,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Mode: newMode, Imported: a.imported}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
