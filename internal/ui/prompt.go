@@ -9,8 +9,10 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/lineedit"
+	"claude-terminus/internal/markdown"
 )
 
 // promptEntry is the prompt field: it looks and edits like Claude Code's own.
@@ -44,9 +46,45 @@ func newPromptEntry() *promptEntry {
 		})
 	})
 	e.NotifyProperty("has-focus", e.QueueDraw)
+	e.styles()
 	e.ConnectMap(func() { idle(e.QueueResize) }) // a text set before it had a width is one row high
 	e.Buffer().NotifyProperty("cursor-position", e.QueueDraw)
 	return e
+}
+
+// styles shows `code`, *bold* and _underline_ as they will look, marks and all.
+func (e *promptEntry) styles() {
+	buf := e.Buffer()
+	tag := func(props map[string]any) *gtk.TextTag {
+		t := gtk.NewTextTag("")
+		for k, v := range props {
+			t.SetObjectProperty(k, v)
+		}
+		buf.TagTable().Add(t)
+		return t
+	}
+	tags := map[string]*gtk.TextTag{
+		"code":      tag(map[string]any{"background": "rgba(127,127,127,0.22)"}),
+		"bold":      tag(map[string]any{"weight": 700}),
+		"underline": tag(map[string]any{"underline": int(pango.UnderlineSingle)}),
+	}
+	mark := tag(map[string]any{"foreground": "rgba(150,150,150,0.75)"})
+	buf.ConnectChanged(func() {
+		start, end := buf.StartIter(), buf.EndIter()
+		for _, t := range tags {
+			buf.RemoveTag(t, start, end)
+		}
+		buf.RemoveTag(mark, start, end)
+		for _, s := range markdown.Emphasis(e.text()) {
+			if s.Kind == "code" {
+				buf.ApplyTag(tags[s.Kind], buf.IterAtOffset(s.From), buf.IterAtOffset(s.To))
+			} else {
+				buf.ApplyTag(tags[s.Kind], buf.IterAtOffset(s.From+s.MarkLength), buf.IterAtOffset(s.To-s.MarkLength))
+				buf.ApplyTag(mark, buf.IterAtOffset(s.From), buf.IterAtOffset(s.From+s.MarkLength))
+				buf.ApplyTag(mark, buf.IterAtOffset(s.To-s.MarkLength), buf.IterAtOffset(s.To))
+			}
+		}
+	})
 }
 
 // text is what the field shows, with placeholders for long pastes.
