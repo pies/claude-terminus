@@ -103,6 +103,13 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, stick: true,
 		histI: -1, OnChange: func() {}, OnAttention: func(string) {}}
 	c.S = claude.NewSession(id, cwd, c)
+	c.S.OnLimits = func(limits []claude.Limit) {
+		idle(func() {
+			if c.pane != nil {
+				c.pane.win.app.setUsage(c.Account, limits)
+			}
+		})
+	}
 	c.S.Mode = newMode
 	c.forget()
 	c.list = gtk.NewListBox()
@@ -539,6 +546,10 @@ func (c *Conversation) exited(code int, stderr string) {
 	var body gtk.Widgetter
 	if s := strings.TrimSpace(stderr); s != "" {
 		body = textView(s, "side-mono")
+	}
+	if code == 127 { // the login shell found no claude
+		title = "Claude Code isn't installed, or isn't on your login shell's PATH."
+		body = wrapped("Install it from https://claude.com/claude-code, check that claude runs in a terminal, then start again.", "dim-label")
 	}
 	c.card(title, body, "Start Again", nil)
 	c.watched()

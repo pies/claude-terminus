@@ -1,10 +1,10 @@
 #!/bin/sh
 # Unpack the development headers the build needs into .sysroot, without root.
-# (Not needed when libadwaita-1-dev and libgirepository-1.0-dev are installed.)
+# Debian and Ubuntu only. (Not needed when libadwaita-1-dev and libgirepository-1.0-dev are installed.)
 set -eu
 cd "$(dirname "$0")"
 root=$PWD/.sysroot
-lib=usr/lib/x86_64-linux-gnu
+lib=usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 mkdir -p "$root"
 cd "$root"
 for p in libadwaita-1-dev libgirepository-1.0-dev gobject-introspection; do

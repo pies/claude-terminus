@@ -11,49 +11,34 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-const usageEvery = 15 * time.Second // it looks at what is on disk
-
-// usage is an account's, as it was read last.
+// usage is an account's limits as Claude Code last reported them (with each answer).
 type usage struct {
 	claude.UsageState
-	reading bool
 }
 
-// readUsage reads the limits of the accounts in use, now and then.
+// readUsage shows the limits kept from before.
 func (a *App) readUsage() {
 	for _, w := range a.windows {
 		w.showUsage()
 	}
-	after(uint(usageEvery/time.Millisecond), func() bool {
-		for _, w := range a.windows {
-			a.usageOf(w.usageAccount())
-		}
-		return true
-	})
 }
 
-// usageOf is what is known now; it is read again for the next time.
+// usageOf is what is known for the account.
 func (a *App) usageOf(account string) *usage {
 	u := a.usage[account]
 	if u == nil {
-		u = &usage{}
+		u = &usage{claude.ReadUsage(account)}
 		a.usage[account] = u
 	}
-	if u.reading {
-		return u
-	}
-	u.reading = true
-	go func() {
-		now := claude.ReadUsage(account)
-		idle(func() {
-			u.reading = false
-			u.UsageState = now
-			for _, w := range a.windows {
-				w.showUsage()
-			}
-		})
-	}()
 	return u
+}
+
+// setUsage takes the limits a session of the account just reported.
+func (a *App) setUsage(account string, limits []claude.Limit) {
+	a.usage[account] = &usage{claude.SaveUsage(account, limits)}
+	for _, w := range a.windows {
+		w.showUsage()
+	}
 }
 
 // usageAccount is the current tab's.
@@ -79,14 +64,8 @@ func (w *Window) newUsageButton() *gtk.MenuButton {
 }
 
 func (w *Window) showUsage() {
-	u := w.app.usage[w.usageAccount()]
-	if u == nil {
-		u = w.app.usageOf(w.usageAccount())
-	}
+	u := w.app.usageOf(w.usageAccount())
 	text, level := claude.UsageText(u.Limits, time.Now())
-	if text == "" && u.Error != "" {
-		text, level = "⚠", "warning"
-	}
 	w.usageBtn.SetLabel(text)
 	w.usageBtn.SetVisible(text != "")
 	css := []string{"flat"}
@@ -108,15 +87,8 @@ func (w *Window) usagePopover() *gtk.Popover {
 	if len(claude.Accounts()) > 0 {
 		box.Append(label(claude.AccountLabel(account), "caption", "dim-label"))
 	}
-	if u.Error != "" {
-		text := "Can't read the usage: " + u.Error + "."
-		if wait := u.Next.Sub(now); wait > 0 {
-			text += " It is tried again in " + claude.Duration(max(wait, time.Minute)) + "."
-		}
-		if len(u.Limits) > 0 {
-			text += " This is from " + claude.Duration(now.Sub(u.At)) + " ago."
-		}
-		l := wrapped(text, "dim-label", "caption")
+	if !u.At.IsZero() {
+		l := wrapped("As Claude Code reported it "+claude.Duration(now.Sub(u.At))+" ago, with an answer.", "dim-label", "caption")
 		l.SetMaxWidthChars(30)
 		box.Append(l)
 	}

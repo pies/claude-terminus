@@ -95,6 +95,9 @@ type Session struct {
 	View  View
 	Out   Sender // nil while claude is not running
 
+	// OnLimits gets the account's usage limits whenever Claude Code reports them.
+	OnLimits func([]Limit)
+
 	Busy        bool
 	Compacting  bool
 	Interrupted bool   // the last turn was stopped by the user
@@ -482,6 +485,10 @@ func (s *Session) Handle(m *Message) {
 	case "user":
 		if m.Message != nil {
 			s.results(m)
+		}
+	case "rate_limit_event":
+		if limits := RateLimits(m.RateLimitInfo); len(limits) > 0 && s.OnLimits != nil {
+			s.OnLimits(limits)
 		}
 	case "conversation_reset":
 		s.forget()

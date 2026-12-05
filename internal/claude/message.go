@@ -54,6 +54,9 @@ type Message struct {
 	// system: session_title_changed
 	Title string `json:"title"`
 
+	// rate_limit_event: the account's usage limits
+	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
+
 	// result
 	IsError        bool                  `json:"is_error"`
 	Result         string                `json:"result"`

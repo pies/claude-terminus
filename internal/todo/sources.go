@@ -60,7 +60,7 @@ func LoadConfig() *Config {
 	if c.PausedTarget != c.Target { // the other app keeps another list
 		c.PausedBy, c.PausedState, c.Import = "", "", ""
 	}
-	c.About, c.Model = cmp.Or(c.About, "an engineer"), cmp.Or(c.Model, "sonnet")
+	c.About, c.Model = cmp.Or(c.About, "a software developer"), cmp.Or(c.Model, "sonnet")
 	return c
 }
 
@@ -208,8 +208,8 @@ func (c *Config) jiraText(issues []Issue, before map[string][3]string) string {
 	}
 	slices.Sort(gone)
 	return "## Jira: to do\n\n" + orNone(mine) +
-		"\n\n## Jira: with the tester, on stage or waiting for a release (not work for the engineer)\n\n" + orNone(rest) +
-		"\n\n## Jira: left the engineer's list since the last update (done or reassigned)\n\n" + orNone(gone)
+		"\n\n## Jira: with the tester, on stage or waiting for a release (not work for the user)\n\n" + orNone(rest) +
+		"\n\n## Jira: left the user's list since the last update (done or reassigned)\n\n" + orNone(gone)
 }
 
 func (c *Config) finishedText() string {
@@ -224,7 +224,7 @@ func (c *Config) finishedText() string {
 	for _, i := range issues {
 		list = append(list, fmt.Sprintf("- %.10s %s [%s] %s", cmp.Or(i.Done, i.Updated), i.Key, i.Status.Name, i.Summary))
 	}
-	return "## Jira: the engineer's tasks done or handed over in the last 7 days\n\n" + orNone(list) + "\n\n"
+	return "## Jira: the user's tasks done or handed over in the last 7 days\n\n" + orNone(list) + "\n\n"
 }
 
 // --- GitLab ----------------------------------------------------------------------------
@@ -266,7 +266,7 @@ func (c *Config) myMergeRequests() (text string, states map[string]string) {
 				list = append(list, fmt.Sprintf("- %.10s %s %s", cmp.Or(m.Merged, m.Updated), m.URL, m.Title))
 			}
 		}
-		parts = append(parts, "## GitLab: the engineer's merge requests, "+q[0]+"\n\n"+orNone(list))
+		parts = append(parts, "## GitLab: the user's merge requests, "+q[0]+"\n\n"+orNone(list))
 	}
 	return strings.Join(parts, "\n\n"), states
 }

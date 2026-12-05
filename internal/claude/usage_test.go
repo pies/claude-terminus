@@ -2,10 +2,7 @@ package claude
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"strings"
+	"math"
 	"testing"
 	"time"
 )
@@ -32,27 +29,20 @@ func TestUsage(t *testing.T) {
 	}
 }
 
-func TestLimits(t *testing.T) {
-	kept := keptLimits([]byte(`{"weekly_scoped:Opus":{"resetMin":20,"samples":[[1,2]]},
-		"weekly_all":{"resetMin":10,"samples":[[1,2],[2,27]]},"session":{"resetMin":null,"samples":[[1,5]]},"x":{"samples":[]}}`))
-	if len(kept) != 3 || kept[0].Name() != "Session (5 h)" || !kept[0].Resets.IsZero() ||
-		kept[1] != (Limit{"weekly_all", 27, time.Unix(600, 0)}) || kept[2].Name() != "Weekly · Opus" {
-		t.Errorf("%+v", kept)
+func TestRateLimits(t *testing.T) {
+	// As Claude Code 2.1 sends it in a rate_limit_event.
+	info := json.RawMessage(`{"status":"allowed","resetsAt":1796499600,"rateLimitType":"five_hour",
+		"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1796499600,"status":"allowed"},
+		"seven_day":{"utilization":0.09,"resetsAt":1797040800,"status":"allowed"},
+		"seven_day_opus":{"utilization":0.5,"status":"allowed"},"other":{"utilization":1}}}`)
+	limits := RateLimits(info)
+	if len(limits) != 3 || limits[0] != (Limit{"session", 20, time.Unix(1796499600, 0)}) ||
+		limits[1].Key != "weekly_all" || math.Abs(limits[1].Percent-9) > 1e-9 ||
+		limits[2].Name() != "Weekly · Opus" || !limits[2].Resets.IsZero() {
+		t.Errorf("%+v", limits)
 	}
-	for in, want := range map[string]string{
-		`{"limits":[{"kind":"weekly_all","percent":3,"resets_at":"2026-01-02T03:04:05.123+00:00","scope":null},
-		  {"kind":"session","percent":4,"resets_at":null},
-		  {"kind":"weekly_scoped","percent":5,"scope":{"model":{"display_name":"Opus"}}}]}`: "session weekly_all weekly_scoped:Opus",
-		`{"five_hour":{"utilization":1,"resets_at":"2026-01-02T03:04:05Z"},"seven_day":{"utilization":2},"seven_day_opus":null}`: "five_hour seven_day",
-	} {
-		limits, err := askedLimits(json.NewDecoder(strings.NewReader(in)))
-		var keys []string
-		for _, l := range limits {
-			keys = append(keys, l.Key)
-		}
-		if strings.Join(keys, " ") != want || err != nil {
-			t.Errorf("%v %v", keys, err)
-		}
+	if RateLimits(json.RawMessage(`{"status":"allowed"}`)) != nil || RateLimits(nil) != nil {
+		t.Error("limits from nothing")
 	}
 }
 
@@ -65,49 +55,16 @@ func TestDuration(t *testing.T) {
 	}
 }
 
-func TestReadUsage(t *testing.T) {
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	defer func(dir string) { accountsDir = dir }(accountsDir)
-	accountsDir = t.TempDir()
-	if err := WriteFile(credentialsFile("test"), []byte(`{"claudeAiOauth":{"accessToken":"x"}}`), 0o600); err != nil {
-		t.Fatal(err)
+func TestSaveUsage(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if u := ReadUsage("test"); len(u.Limits) != 0 || !u.At.IsZero() {
+		t.Fatal(u)
 	}
-	asked, status := 0, http.StatusOK
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		asked++
-		w.Header().Set("Retry-After", "7200")
-		w.WriteHeader(status)
-		w.Write([]byte(`{"limits":[{"kind":"weekly_all","percent":3}]}`))
-	}))
-	defer server.Close()
-	defer func(u string) { usageURL = u }(usageURL)
-	usageURL = server.URL
-
-	path := filepath.Join(cache, "claude-terminus", "usage-test.json")
-	old := func() { // as if it was long ago
-		var u UsageState
-		ReadJSON(path, &u)
-		u.At, u.Next = u.At.Add(-time.Hour), time.Time{}
-		data, _ := json.Marshal(u)
-		WriteFile(path, data, 0o600)
+	SaveUsage("test", []Limit{{Key: "weekly_all", Percent: 3}})
+	if u := ReadUsage("test"); len(u.Limits) != 1 || u.Limits[0].Percent != 3 || time.Since(u.At) > time.Minute {
+		t.Fatal(u)
 	}
-	for range 3 {
-		if u := ReadUsage("test"); len(u.Limits) != 1 || u.Error != "" || asked != 1 {
-			t.Fatal(u, asked)
-		}
-	}
-	old()
-	status = http.StatusTooManyRequests
-	for range 3 {
-		u := ReadUsage("test")
-		if len(u.Limits) != 1 || u.Error != "too many requests" || asked != 2 || time.Until(u.Next) < 119*time.Minute {
-			t.Fatal(u, asked)
-		}
-	}
-	old()
-	status = http.StatusOK
-	if u := ReadUsage("test"); u.Error != "" || asked != 3 {
-		t.Fatal(u, asked)
+	if u := ReadUsage(""); len(u.Limits) != 0 {
+		t.Fatal("another account's limits", u)
 	}
 }

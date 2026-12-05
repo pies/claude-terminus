@@ -653,7 +653,7 @@ func (t *Compiler) message(notes, old string) string {
 	}
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
 		"## notes-claude.md, the current file\n\n" + old,
-		"## notes.md, the engineer's own list\n\n" + notes}
+		"## notes.md, the user's own list\n\n" + notes}
 	if s.Notes != nil {
 		changes := changedLines(*s.Notes, notes)
 		if changes == "" {
@@ -681,8 +681,8 @@ func (t *Compiler) message(notes, old string) string {
 		}
 		settled = append(settled, fmt.Sprintf("- [%s, %s%s] %s: %s%s", Entry{At: a.At}.Time().Format("2006-01-02"), a.How, new, a.About, a.Text, said))
 	}
-	parts = append(parts, "## Ticked as done by the engineer\n\n"+list(s.Ticked),
-		"## Added by the engineer in the to-do app\n\n"+list(s.Added),
+	parts = append(parts, "## Ticked as done by the user\n\n"+list(s.Ticked),
+		"## Added by the user in the to-do app\n\n"+list(s.Added),
 		"## Closed already\n\n"+list(closed),
 		"## Pending questions\n\n"+string(questions),
 		"## Settled questions\n\n"+orNone(settled))

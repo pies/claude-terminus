@@ -3,14 +3,10 @@ package claude
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
-	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -115,165 +111,74 @@ func Duration(d time.Duration) string {
 	return strings.Join(parts, " ")
 }
 
-// --- reading ---------------------------------------------------------------------------
+// --- from Claude Code ----------------------------------------------------------------
 
-const (
-	usageStale  = 10 * time.Minute // what the top bar extension wrote
-	usageEvery  = 10 * time.Minute // at most then Claude's API is asked, for an account
-	usageRefuse = 30 * time.Minute // at least so long it isn't after "too many requests"
-)
+// Claude Code reports an account's limits in its output (rate_limit_event) with each answer; the
+// last report is kept on disk for each account, so a restart of the app shows it at once.
 
-var usageURL = "https://api.anthropic.com/api/oauth/usage"
-
-// UsageState is what is known about an account's limits. It is kept on disk: a restart of the app
-// is no reason to ask again.
+// UsageState is what is known about an account's limits.
 type UsageState struct {
 	Limits []Limit   `json:"limits"`
-	At     time.Time `json:"at"`              // when they were so
-	Next   time.Time `json:"next"`            // before that, the API isn't asked
-	Error  string    `json:"error,omitempty"` // of the last time it was
+	At     time.Time `json:"at"` // when Claude Code reported them
 }
 
-// ReadUsage is an account's usage. The top bar extension asks for it every few minutes and
-// keeps the answers; only without a recent one is Claude's API asked, and not often.
-func ReadUsage(account string) UsageState {
+func usagePath(account string) string {
 	suffix := ""
 	if account != "" {
 		suffix = "-" + account
 	}
+	return filepath.Join(CacheHome(), "claude-terminus", "usage"+suffix+".json")
+}
+
+// ReadUsage is the account's last reported limits.
+func ReadUsage(account string) UsageState {
 	var u UsageState
-	path := filepath.Join(CacheHome(), "claude-terminus", "usage"+suffix+".json")
-	ReadJSON(path, &u)
-	kept := filepath.Join(CacheHome(), "claude-usage-indicator", "history"+suffix+".json")
-	if st, err := os.Stat(kept); err == nil && st.ModTime().After(u.At) {
-		if data, err := os.ReadFile(kept); err == nil {
-			if limits := keptLimits(data); len(limits) > 0 {
-				u.Limits, u.At = limits, st.ModTime()
-			}
-		}
-	}
-	now := time.Now()
-	if now.Sub(u.At) < usageStale {
-		u.Error = ""
-		return u
-	}
-	if now.Before(u.Next) && u.Next.Sub(now) < 24*time.Hour { // (the clock may have been wrong)
-		return u
-	}
-	var creds struct {
-		OAuth struct {
-			Token string `json:"accessToken"`
-		} `json:"claudeAiOauth"`
-	}
-	if ReadJSON(credentialsFile(account), &creds); creds.OAuth.Token == "" {
-		u.Error = "not logged in"
-		return u
-	}
-	save := func() {
-		if data, err := json.Marshal(u); err == nil {
-			WriteFile(path, data, 0o600)
-		}
-	}
-	u.Next = now.Add(usageEvery)
-	save() // also if the app ends before there is an answer
-	limits, wait, err := askUsage(creds.OAuth.Token)
-	if err != nil {
-		u.Error, u.Next = err.Error(), now.Add(max(usageEvery, wait))
-	} else {
-		u.Limits, u.At, u.Error = limits, time.Now(), ""
-	}
-	save()
+	ReadJSON(usagePath(account), &u)
 	return u
 }
 
-// askUsage asks the API. After a refusal, wait is how long not to ask again.
-func askUsage(token string) (limits []Limit, wait time.Duration, err error) {
-	req, err := http.NewRequest("GET", usageURL, nil)
-	if err != nil {
-		return nil, 0, err
+// SaveUsage keeps the account's limits as just reported.
+func SaveUsage(account string, limits []Limit) UsageState {
+	u := UsageState{Limits: limits, At: time.Now()}
+	if data, err := json.Marshal(u); err == nil {
+		WriteFile(usagePath(account), data, 0o600)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	req.Header.Set("User-Agent", "claude-terminus")
-	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests {
-		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-		wait = min(12*time.Hour, max(usageRefuse, time.Duration(seconds)*time.Second))
-		return nil, wait, errors.New("too many requests")
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, 0, errors.New(res.Status)
-	}
-	limits, err = askedLimits(json.NewDecoder(res.Body))
-	return limits, 0, err
+	return u
 }
 
-// keptLimits is what the extension keeps: for each limit its reset (in minutes) and readings
-// (time in ms, percent), the last one the newest.
-func keptLimits(data []byte) []Limit {
-	var kept map[string]struct {
-		Reset   float64      `json:"resetMin"`
-		Samples [][2]float64 `json:"samples"`
+// RateLimits reads the limits from a rate_limit_event's rate_limit_info: its unifiedWindows, with
+// utilization as a fraction and resetsAt in Unix seconds.
+func RateLimits(info json.RawMessage) []Limit {
+	var r struct {
+		Windows map[string]struct {
+			Utilization float64 `json:"utilization"`
+			ResetsAt    int64   `json:"resetsAt"`
+		} `json:"unifiedWindows"`
 	}
-	if json.Unmarshal(data, &kept) != nil {
+	if json.Unmarshal(info, &r) != nil {
 		return nil
 	}
 	var out []Limit
-	for key, h := range kept {
-		if len(h.Samples) > 0 {
-			l := Limit{Key: key, Percent: h.Samples[len(h.Samples)-1][1]}
-			if h.Reset > 0 {
-				l.Resets = time.Unix(int64(h.Reset*60), 0)
-			}
-			out = append(out, l)
+	for name, w := range r.Windows {
+		var key string
+		switch {
+		case name == "five_hour":
+			key = "session"
+		case name == "seven_day":
+			key = "weekly_all"
+		case strings.HasPrefix(name, "seven_day_"):
+			model := strings.TrimPrefix(name, "seven_day_")
+			key = "weekly_scoped:" + strings.ToUpper(model[:1]) + model[1:]
+		default:
+			continue
 		}
+		l := Limit{Key: key, Percent: 100 * w.Utilization}
+		if w.ResetsAt > 0 {
+			l.Resets = time.Unix(w.ResetsAt, 0)
+		}
+		out = append(out, l)
 	}
 	return sorted(out)
-}
-
-func askedLimits(d *json.Decoder) ([]Limit, error) {
-	type old struct {
-		Percent float64   `json:"utilization"`
-		Resets  time.Time `json:"resets_at"`
-	}
-	var answer struct {
-		Limits []struct {
-			Kind    string    `json:"kind"`
-			Percent float64   `json:"percent"`
-			Resets  time.Time `json:"resets_at"`
-			Scope   struct {
-				Model struct {
-					Name string `json:"display_name"`
-				} `json:"model"`
-				Surface string `json:"surface"`
-			} `json:"scope"`
-		} `json:"limits"`
-		FiveHour *old `json:"five_hour"`
-		SevenDay *old `json:"seven_day"`
-	}
-	if err := d.Decode(&answer); err != nil {
-		return nil, err
-	}
-	var out []Limit
-	for _, l := range answer.Limits {
-		key := l.Kind
-		if scope := cmp.Or(l.Scope.Model.Name, l.Scope.Surface); scope != "" {
-			key += ":" + scope
-		}
-		out = append(out, Limit{key, l.Percent, l.Resets})
-	}
-	if len(out) == 0 {
-		for key, l := range map[string]*old{"five_hour": answer.FiveHour, "seven_day": answer.SevenDay} {
-			if l != nil {
-				out = append(out, Limit{key, l.Percent, l.Resets})
-			}
-		}
-	}
-	return sorted(out), nil
 }
 
 // sorted puts the 5 hours first, then the week, then single models.

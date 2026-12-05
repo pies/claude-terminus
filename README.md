@@ -8,25 +8,34 @@ A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal
 
 - **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3.
 - **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode.
+- **New tabs start in Claude Code's auto mode**, where it runs most tools without asking you first (see Claude Code's permission modes). Shift+Tab changes the mode; tabs that come back after a restart keep their own.
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
 - **Tabs and splits** that come back after a restart. The marks on them say whether Claude works, waits for you or has finished. You get a notification when you are elsewhere.
 - **Projects**: windows with a name, an icon, a folder and a Claude account of their own.
 - **Files** named in a conversation open in a tab, at their line. Pictures open over the window, and can move to one of their own.
-- **Usage limits** in the header, for the account of the current tab.
+- **Usage limits** in the header, for the account of the current tab, as Claude Code reports them with each answer.
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
 - **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). Nothing waits for it to start. The app asks for your YubiKey or passphrase in a strip under the header, when Claude needs it and you are there.
 - **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
-- **To Do** (optional): a list that Claude keeps up to date from your own notes, your sessions, Jira and GitLab.
+- **To Do** (optional): a list that Claude keeps up to date from your own notes, your sessions, and optionally Jira and GitLab.
 
 All shortcuts are in the main menu (Ctrl+?).
 
 ## Install
 
-You need Linux with GTK 4 and libadwaita (it is made with 4.22 and 1.9), Go 1.27, a C compiler and `claude`.
+You need Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, for example), Go 1.27 or later, a C compiler, and [Claude Code](https://claude.com/claude-code) logged in.
 
+    sudo apt install gcc libgtk-4-dev libadwaita-1-dev libgirepository-1.0-dev       # Debian, Ubuntu
+    sudo dnf install gcc gtk4-devel libadwaita-devel gobject-introspection-devel      # Fedora
+    sudo pacman -S gcc gtk4 libadwaita gobject-introspection                         # Arch
+
+    git clone https://github.com/pies/claude-terminus
+    cd claude-terminus
     ./install.sh
 
-This builds the app and adds it to your app grid. It runs from this folder. The first build compiles the GTK bindings and takes several minutes. On Ubuntu and Debian, `build.sh` gets the headers into this folder when the development packages aren't installed.
+This builds the app and adds it to your app grid. The first build compiles the GTK bindings and takes several minutes. On Debian and Ubuntu, `build.sh` can also get the libadwaita and GObject Introspection headers into this folder without root.
+
+The app runs from this folder: if you move or delete it, the launcher stops working. Run `./install.sh` again from the new place.
 
 ## Set up
 
@@ -67,7 +76,7 @@ The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. O
 | `vault` | a folder with other notes in Markdown |
 | `about` | who you are, for Claude |
 | `gitlab` | read your merge requests, with `glab` |
-| `open_tasks`, `finished_tasks` | Jira queries, read with `twg` |
+| `open_tasks`, `finished_tasks` | Jira queries, read with `twg`, a command-line Jira client (leave them out without one) |
 | `not_mine` | Jira statuses that leave you nothing to do |
 
 The open items of your projects' `TODO.md` files are in the list too: those in `folder`, up to two levels below it, and where you had sessions in the last week. They are only read.
@@ -81,10 +90,11 @@ The list is updated while its tab is open, by a Claude without any tools. What i
 | `~/.local/state/claude-terminus` | open tabs, settings, the to-do list's state, aws-vault's log |
 | `~/.config/claude-terminus` | `todo.json` |
 | `~/.claude` | Claude Code's own: sessions, settings, login |
-| `~/.local/share/claude-terminus/accounts` | more Claude accounts (moved from Claude Terminal's folder on the first start; a link stays there) |
+| `~/.local/share/claude-terminus/accounts` | more Claude accounts |
+| `~/.cache/claude-terminus` | each account's last reported usage limits |
 
-The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeTerminus/Status`), for example for a top bar extension.
+The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeTerminus/Status`), for example for a top bar extension (the author's own isn't published).
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
