@@ -2,9 +2,12 @@ package ui
 
 import (
 	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"iter"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,6 +44,7 @@ type App struct {
 	saved          []byte
 	saving         bool
 	newer, restart bool // version
+	restartWaits   bool // the restart waits until nothing runs
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
 	usage          map[string]*usage // by account
@@ -53,21 +57,22 @@ type App struct {
 
 // tabState is a conversation, or a file if that is set.
 type tabState struct {
-	Todo    bool     `json:"todo,omitempty"`
-	Icon    string   `json:"icon,omitempty"`
-	Draft   string   `json:"draft,omitempty"` // in the prompt
-	ID      string   `json:"id,omitempty"`
-	File    string   `json:"file,omitempty"`
-	Cwd     string   `json:"cwd"`
-	Account string   `json:"account,omitempty"`
-	Model   string   `json:"model,omitempty"`
-	Mode    string   `json:"mode,omitempty"`
-	Title   string   `json:"title,omitempty"`
-	Color   string   `json:"color,omitempty"`
-	Effort  string   `json:"effort,omitempty"`
-	Dirs    []string `json:"dirs,omitempty"`
-	Fork    string   `json:"fork,omitempty"` // until the session has a transcript of its own
-	At      string   `json:"at,omitempty"`
+	Todo     bool     `json:"todo,omitempty"`
+	Icon     string   `json:"icon,omitempty"`
+	Draft    string   `json:"draft,omitempty"`    // in the prompt
+	Pictures []string `json:"pictures,omitempty"` // of the prompt: files in drafts/
+	ID       string   `json:"id,omitempty"`
+	File     string   `json:"file,omitempty"`
+	Cwd      string   `json:"cwd"`
+	Account  string   `json:"account,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Color    string   `json:"color,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	Dirs     []string `json:"dirs,omitempty"`
+	Fork     string   `json:"fork,omitempty"` // until the session has a transcript of its own
+	At       string   `json:"at,omitempty"`
 }
 
 type windowState struct {
@@ -319,6 +324,50 @@ func (a *App) saveNow() {
 		return
 	}
 	a.saved = data
+	// Pictures of prompts that are gone.
+	dir := draftsDir()
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if !strings.Contains(string(data), `"`+f.Name()+`"`) {
+			os.Remove(filepath.Join(dir, f.Name()))
+		}
+	}
+}
+
+func draftsDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "drafts") }
+
+// savePictures keeps the pictures of a prompt, by their contents.
+func savePictures(images []claude.Image) (names []string) {
+	for _, img := range images {
+		name := fmt.Sprintf("%x", sha1.Sum([]byte(img.Data)))[:20] + "." + strings.TrimPrefix(img.MediaType, "image/")
+		path := filepath.Join(draftsDir(), name)
+		if _, err := os.Stat(path); err != nil {
+			data, err := base64.StdEncoding.DecodeString(img.Data)
+			if err != nil {
+				continue
+			}
+			os.MkdirAll(draftsDir(), 0o700)
+			if err := claude.WriteFile(path, data, 0o600); err != nil {
+				warn("cannot save a picture of a prompt", err)
+				continue
+			}
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// loadPictures reads them again.
+func loadPictures(names []string) (images []claude.Image) {
+	for _, name := range names {
+		data, err := os.ReadFile(filepath.Join(draftsDir(), filepath.Base(name)))
+		if err != nil {
+			continue
+		}
+		mime := "image/" + strings.TrimPrefix(filepath.Ext(name), ".")
+		images = append(images, claude.Image{MediaType: mime, Data: base64.StdEncoding.EncodeToString(data)})
+	}
+	return images
 }
 
 // Quit closes everything; the tabs come back at the next start.

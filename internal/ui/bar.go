@@ -21,6 +21,7 @@ type sessionBar struct {
 	closed                                                      func() // a menu has closed
 	chosen                                                      func(model string)
 	choice                                                      func() string // the model's name in the list
+	showTasks                                                   func()        // what runs in the background
 	mode                                                        *gtk.Button
 	modelBtn                                                    *gtk.MenuButton
 	model, context, turns, folder, activity, todo, tasks, spent *gtk.Label
@@ -59,6 +60,15 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 	b.todo = label("", "success", "numeric")
 	b.todo.SetEllipsize(pango.EllipsizeEnd)
 	b.tasks = label("", "success")
+	b.tasks.SetTooltipText("Click to see what runs in the background")
+	b.tasks.SetCursorFromName("pointer")
+	tasks := gtk.NewGestureClick()
+	tasks.ConnectReleased(func(int, float64, float64) {
+		if b.showTasks != nil {
+			idle(b.showTasks)
+		}
+	})
+	b.tasks.AddController(tasks)
 	gap := hbox(0)
 	gap.SetHExpand(true)
 	b.spent = label("", "dim-label", "numeric")

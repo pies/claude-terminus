@@ -44,6 +44,7 @@ func newPromptEntry() *promptEntry {
 		})
 	})
 	e.NotifyProperty("has-focus", e.QueueDraw)
+	e.ConnectMap(func() { idle(e.QueueResize) }) // a text set before it had a width is one row high
 	e.Buffer().NotifyProperty("cursor-position", e.QueueDraw)
 	return e
 }

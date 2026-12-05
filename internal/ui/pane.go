@@ -28,7 +28,7 @@ func (c *Conversation) folder() string { return c.S.Cwd }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent(),
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent(), Pictures: savePictures(c.images),
 		Color: c.S.Color, Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
@@ -353,6 +353,9 @@ func (p *pane) restore(t tabState) {
 	c.bar.update()
 	if t.Draft != "" {
 		c.setPrompt(t.Draft, true)
+	}
+	if c.images = loadPictures(t.Pictures); len(c.images) > 0 {
+		c.showImages()
 	}
 	p.add(c, false)
 }

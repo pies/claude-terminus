@@ -147,6 +147,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 		}
 	})
 	c.bar.choice = func() string { return cmp.Or(c.model, "default") }
+	c.bar.showTasks = func() { c.tasks("") }
 	c.Append(c.bar)
 	return c
 }
@@ -1057,4 +1058,7 @@ func (c *Conversation) showImages() {
 		c.attach.Append(over)
 	}
 	c.attach.SetVisible(len(c.images) > 0)
+	if c.pane != nil {
+		c.pane.win.app.Save()
+	}
 }

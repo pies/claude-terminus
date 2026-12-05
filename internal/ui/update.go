@@ -3,7 +3,10 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 )
 
 // The program when it started. (Later, the path of one that was replaced can't be asked for.)
@@ -43,26 +46,126 @@ func (a *App) Restart() string {
 	return ""
 }
 
-func (w *Window) update() {
-	again := func(yes bool) {
-		if yes {
-			w.app.restart = true
-			w.app.Quit()
-		}
-	}
-	working := 0
-	for c := range w.app.conversations() {
+// running says what would stop with a restart; "" if nothing.
+func (a *App) running() string {
+	working, counts := 0, map[string]int{}
+	for c := range a.conversations() {
 		if c.Working() {
 			working++
 		}
+		if c.S.Out == nil {
+			continue
+		}
+		counts["agent"] += len(c.S.Agents)
+		for _, t := range c.S.Background {
+			counts[t.Kind]++
+		}
 	}
-	if working == 0 {
-		again(true)
+	var parts []string
+	for _, k := range []string{"agent", "monitor", "shell", "task", "workflow"} {
+		if n := counts[k]; n == 1 {
+			parts = append(parts, "1 "+k)
+		} else if n > 1 {
+			parts = append(parts, fmt.Sprintf("%d %ss", n, k))
+		}
+	}
+	var out []string
+	if working == 1 {
+		out = append(out, "Claude works in 1 session.")
+	} else if working > 1 {
+		out = append(out, fmt.Sprintf("Claude works in %d sessions.", working))
+	}
+	if len(parts) > 0 {
+		run := " runs"
+		if len(parts) > 1 || !strings.HasPrefix(parts[0], "1 ") {
+			run = " run"
+		}
+		out = append(out, strings.Join(parts, ", ")+run+" in the background.")
+	}
+	return strings.Join(out, " ")
+}
+
+func (a *App) restartNow() {
+	a.restart = true
+	a.Quit()
+}
+
+// showUpdate shows on the windows' buttons whether the restart waits.
+func (a *App) showUpdate() {
+	for _, w := range a.windows {
+		if a.restartWaits {
+			w.updateBtn.SetLabel("Restart When Done")
+			w.updateBtn.SetTooltipText("Claude Terminus restarts once nothing runs any more. " + a.running())
+		} else {
+			w.updateBtn.SetLabel("Restart to Update")
+			w.updateBtn.SetTooltipText("There is a newer version of Claude Terminus. Every window and tab comes back")
+		}
+	}
+}
+
+// waitToRestart restarts once nothing runs.
+func (a *App) waitToRestart() {
+	if a.restartWaits {
 		return
 	}
-	tabs := "a tab"
-	if working > 1 {
-		tabs = fmt.Sprintf("%d tabs", working)
+	a.restartWaits = true
+	a.showUpdate()
+	after(1000, func() bool {
+		switch {
+		case !a.restartWaits:
+			return false
+		case a.running() == "":
+			a.restartNow()
+			return false
+		}
+		a.showUpdate()
+		return true
+	})
+}
+
+// update restarts with the newer version, now or once what runs is done. What runs is shown
+// as it changes.
+func (w *Window) update() {
+	a := w.app
+	if a.running() == "" {
+		a.restartNow()
+		return
 	}
-	w.ask("Restart Claude Terminus?", "Claude still works in "+tabs+". That stops; every session is opened again.", "Restart", again)
+	d := adw.NewAlertDialog("Restart Claude Terminus?", "")
+	open := true
+	show := func() bool {
+		if open {
+			text := a.running()
+			if text == "" {
+				text = "Nothing runs now."
+			}
+			d.SetBody(text + "\n\nA restart stops that. Every window and session is opened again.")
+		}
+		return open
+	}
+	show()
+	after(500, show)
+	d.AddResponse("cancel", "Cancel")
+	if a.restartWaits {
+		d.SetResponseLabel("cancel", "Don't Restart")
+	}
+	d.AddResponse("now", "Restart Now")
+	d.SetResponseAppearance("now", adw.ResponseDestructive)
+	d.AddResponse("wait", "Restart When Done")
+	d.SetResponseAppearance("wait", adw.ResponseSuggested)
+	d.SetDefaultResponse("wait")
+	d.SetCloseResponse("close")
+	d.ConnectResponse(func(r string) {
+		open = false
+		switch r {
+		case "now":
+			a.restartNow()
+		case "wait":
+			a.waitToRestart()
+		case "cancel":
+			a.restartWaits = false
+			a.showUpdate()
+		}
+	})
+	d.Present(w)
 }
