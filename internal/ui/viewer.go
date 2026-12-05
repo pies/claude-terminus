@@ -73,9 +73,10 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	if path != "" {
 		title = filepath.Base(path)
 	}
-	t := gdk.BaseTexture(texture)
-	width := max(360, min(t.Width(), root.Width()*9/10))
-	height := max(240, min(t.Height(), root.Height()*9/10-47)) + 47
+	// The window's size, less a margin that shows it is over the window and takes a click to
+	// close it. The same for all pictures, as it goes to the conversation's other ones.
+	const margin = 48
+	width, height := max(360, root.Width()-2*margin), max(240, root.Height()-2*margin)
 
 	v, d := newViewer(texture), adw.NewDialog()
 	d.SetTitle(title)
