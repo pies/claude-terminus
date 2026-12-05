@@ -32,22 +32,39 @@ func NewStyle() *Style {
 	gtk.StyleContextAddProviderForDisplay(display, base, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 	gtk.StyleContextAddProviderForDisplay(display, s.font, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
 	adw.StyleManagerGetDefault().NotifyProperty("dark", s.Apply)
-	iface.ConnectChanged(func(key string) {
-		if key == "monospace-font-name" || key == "font-name" {
-			s.Apply()
-		}
-	})
+	if iface != nil {
+		iface.ConnectChanged(func(key string) {
+			if key == "monospace-font-name" || key == "font-name" {
+				s.Apply()
+			}
+		})
+	}
 	s.Apply()
 	return s
 }
 
-var iface = gio.NewSettings("org.gnome.desktop.interface")
+// iface is GNOME's interface settings; nil where they are not installed (macOS), as GSettings
+// would stop the app for a schema it does not know.
+var iface = func() *gio.Settings {
+	if src := gio.SettingsSchemaSourceGetDefault(); src != nil && src.Lookup("org.gnome.desktop.interface", true) != nil {
+		return gio.NewSettings("org.gnome.desktop.interface")
+	}
+	return nil
+}()
+
+// ifaceString is a GNOME interface setting, "" without them.
+func ifaceString(key string) string {
+	if iface == nil {
+		return ""
+	}
+	return iface.String(key)
+}
 
 func (s *Style) family() string {
 	if s.Family != "" {
 		return s.Family
 	}
-	if f := pango.FontDescriptionFromString(iface.String("monospace-font-name")).Family(); f != "" {
+	if f := pango.FontDescriptionFromString(ifaceString("monospace-font-name")).Family(); f != "" {
 		return f
 	}
 	return "Monospace"
@@ -63,7 +80,7 @@ func (s *Style) SetZoom(z float64) {
 func (s *Style) Apply() {
 	plain := strings.NewReplacer(`\`, "", `"`, "")
 	family := plain.Replace(s.family())
-	other := pango.FontDescriptionFromString(iface.String("font-name")) // of the rest of the app
+	other := pango.FontDescriptionFromString(ifaceString("font-name")) // of the rest of the app
 	otherSize := float64(other.Size()) / pango.SCALE
 	if otherSize <= 0 {
 		otherSize = 11

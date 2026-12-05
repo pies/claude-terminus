@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"claude-terminus/internal/tty"
 	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 
 	"claude-terminus/internal/claude"
 )
@@ -480,11 +480,11 @@ func (v *Vault) said(r *run, text string) {
 	})
 }
 
-func hides(tty *os.File) (hidden bool) {
-	if raw, err := tty.SyscallConn(); err == nil {
+func hides(term *os.File) (hidden bool) {
+	if raw, err := term.SyscallConn(); err == nil {
 		raw.Control(func(fd uintptr) {
-			if t, err := unix.IoctlGetTermios(int(fd), unix.TCGETS); err == nil {
-				hidden = t.Lflag&unix.ECHO == 0
+			if echo, _, ok := tty.Echoes(int(fd)); ok {
+				hidden = !echo
 			}
 		})
 	}

@@ -7,8 +7,8 @@ import (
 	"syscall"
 	"time"
 
+	"claude-terminus/internal/tty"
 	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 )
 
 // Columns is the width that commands see.
@@ -105,8 +105,8 @@ func (c *Command) Hidden() bool {
 	hidden := false
 	if raw, err := c.tty.SyscallConn(); err == nil {
 		raw.Control(func(fd uintptr) {
-			if t, err := unix.IoctlGetTermios(int(fd), unix.TCGETS); err == nil {
-				hidden = t.Lflag&unix.ECHO == 0 && t.Lflag&unix.ICANON != 0
+			if echo, canonical, ok := tty.Echoes(int(fd)); ok {
+				hidden = !echo && canonical
 			}
 		})
 	}
