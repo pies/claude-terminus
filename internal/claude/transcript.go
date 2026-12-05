@@ -198,12 +198,17 @@ func ReadHistory(id, at string) *History {
 	return h
 }
 
+// Colors are the prompt colors Claude Code knows (/color).
+var Colors = []string{"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"}
+
 // Resume fills in what is known of a session from its history.
 func (s *Session) Resume(h *History) {
 	if h.Title != "" {
 		s.Title = h.Title
 	}
-	s.Color = cmp.Or(h.Color, s.Color)
+	if s.Color == "" || s.Color == "default" || slices.Contains(Colors, s.Color) { // the others only the app keeps
+		s.Color = cmp.Or(h.Color, s.Color)
+	}
 	s.Model, s.ContextUsed, s.oldTokens = h.Model, h.Used, h.Tokens
 }
 

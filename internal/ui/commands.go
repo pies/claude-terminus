@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +47,7 @@ func init() { // (not in the declaration: /help lists them)
 	})
 	add("btw", "<question>", "Ask something on the side, without interrupting Claude", (*Conversation).aside)
 	add("cd", "<path>", "Go on in another folder", (*Conversation).changeDir)
-	add("color", "["+strings.Join(promptColors, "|")+"|default]", "The color of this session's prompt", (*Conversation).setColor)
+	add("color", "[name|#rrggbb|default|random]", "The color of this session's prompt, from a grid without a name", (*Conversation).setColor)
 	add("copy", "[n]", "Copy Claude's last answer, or the n-th last", (*Conversation).copyAnswer)
 	add("diff", "", "Show the changes that are not committed yet", (*Conversation).showDiff)
 	add("exit", "", "Close this tab", func(c *Conversation, _ string) { c.pane.view.ClosePage(c.pane.view.Page(c)) }, "quit")
@@ -325,39 +324,6 @@ func (c *Conversation) plan(arg string) {
 }
 
 // --- this session --------------------------------------------------------------------------
-
-var promptColors = []string{"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"}
-
-func (c *Conversation) setColor(arg string) {
-	arg = strings.ToLower(arg)
-	switch {
-	case arg == "": // another one, as in the terminal
-		for arg == "" || arg == c.S.Color {
-			arg = promptColors[rand.IntN(len(promptColors))]
-		}
-	case slices.Contains([]string{"default", "reset", "none", "gray", "grey"}, arg):
-		arg = "default"
-	case !slices.Contains(promptColors, arg):
-		c.reply("/color "+arg, "The colors are "+strings.Join(promptColors, ", ")+", and default.")
-		return
-	}
-	c.S.Color = arg
-	c.showColor()
-	c.Changed()
-	if c.S.Out != nil {
-		c.send("/color " + arg) // Claude Code keeps it with the session
-	}
-}
-
-func (c *Conversation) showColor() {
-	for _, k := range promptColors {
-		if k == c.S.Color {
-			c.promptBox.AddCSSClass("color-" + k)
-		} else {
-			c.promptBox.RemoveCSSClass("color-" + k)
-		}
-	}
-}
 
 func (c *Conversation) chooseModel(arg string) {
 	if arg == "" {

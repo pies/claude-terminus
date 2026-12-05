@@ -68,6 +68,7 @@ type Conversation struct {
 	bar       *sessionBar
 	entry     *promptEntry
 	promptBox *gtk.Box
+	colorClass string // of the prompt's color
 	mark      *gtk.Label
 	suggest   *suggestions
 	search    *promptSearch
@@ -227,6 +228,10 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.mark = label("❯", "conv-prompt-mark")
 	c.mark.SetWidthChars(2)
 	c.mark.SetVAlign(gtk.AlignStart)
+	c.mark.SetTooltipText("Color of the prompt")
+	markClick := gtk.NewGestureClick()
+	markClick.ConnectReleased(func(int, float64, float64) { c.chooseColor() })
+	c.mark.AddController(markClick)
 	c.hintBox = label("", "caption", "dim-label")
 	c.hintBox.SetVisible(false)
 	c.promptBox = hbox(0, "conv-prompt")

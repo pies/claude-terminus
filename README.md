@@ -7,7 +7,7 @@ A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal
 ## What it does
 
 - **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3.
-- **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode.
+- **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode. A click on the ❯ (or `/color`) gives the prompt one of 24 colors, or any other.
 - **New tabs start in Claude Code's auto mode**, where it runs most tools without asking you first (see Claude Code's permission modes). Shift+Tab changes the mode; tabs that come back after a restart keep their own.
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
 - **Tabs and splits** that come back after a restart. The marks on them say whether Claude works, waits for you or has finished. You get a notification when you are elsewhere.
