@@ -3,7 +3,9 @@ package ui
 import (
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -31,7 +33,7 @@ type viewer struct {
 	step    func(by int) // to another picture, or nil
 }
 
-func newViewer(texture gdk.Texturer) *viewer {
+func newViewer(texture gdk.Texturer, path string) *viewer {
 	v := &viewer{ToolbarView: adw.NewToolbarView(), header: adw.NewHeaderBar(),
 		pic: gtk.NewPicture(), scroll: gtk.NewScrolledWindow(), label: label("", "osd", "viewer-zoom")}
 	v.pic.SetCanShrink(false)
@@ -50,10 +52,41 @@ func newViewer(texture gdk.Texturer) *viewer {
 	v.SetContent(over)
 	v.controllers()
 	v.set(texture)
+	if path != "" {
+		v.follow(path)
+	}
 	for _, adj := range []*gtk.Adjustment{v.scroll.HAdjustment(), v.scroll.VAdjustment()} {
 		adj.NotifyProperty("page-size", func() { idle(v.draw) })
 	}
 	return v
+}
+
+// follow shows the file again when it changes, as long as the viewer is open.
+func (v *viewer) follow(path string) {
+	seen := statText(path)
+	after(700, func() bool {
+		if v.Root() == nil && v.shown != 0 { // closed
+			return false
+		}
+		now := statText(path)
+		if now == seen || now == "" {
+			return true
+		}
+		if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < 300*time.Millisecond {
+			return true // it may still be written
+		}
+		t, err := gdk.NewTextureFromFilename(path)
+		if err != nil {
+			return true // not whole yet: once more
+		}
+		seen = now
+		scale, w, h := v.scale, v.w, v.h
+		v.set(t)
+		if b := gdk.BaseTexture(t); float64(b.Width()) == w && float64(b.Height()) == h && scale != 0 {
+			v.zoom(scale, -1, -1) // the same size: as close as it was
+		}
+		return true
+	})
 }
 
 // set shows another picture, all of it.
@@ -78,7 +111,7 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	const margin = 48
 	width, height := max(360, root.Width()-2*margin), max(240, root.Height()-2*margin)
 
-	v, d := newViewer(texture), adw.NewDialog()
+	v, d := newViewer(texture, path), adw.NewDialog()
 	d.SetTitle(title)
 	d.SetContentWidth(width)
 	d.SetContentHeight(height)
@@ -110,7 +143,7 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	})
 	d.AddController(click)
 	v.header.PackStart(iconButton("window-new-symbolic", "Open in a window of its own", func() {
-		w, win := newViewer(v.texture), adw.NewWindow()
+		w, win := newViewer(v.texture, path), adw.NewWindow()
 		w.scale = v.scale
 		win.SetTitle(title)
 		win.SetApplication(root.Application())
