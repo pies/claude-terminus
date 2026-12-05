@@ -13,10 +13,12 @@ import (
 
 const maxScale = 8
 
-// viewer is a picture in a window of its own, to look at while Claude goes on. Scroll, pinch,
-// + - 0 or a double click zoom, dragging moves it, Esc or Ctrl+W closes.
+// viewer is a picture over the window, or in one of its own, to look at while Claude goes on.
+// Scroll, pinch, + - 0 or a double click zoom, dragging moves it, Esc or Ctrl+W closes.
 type viewer struct {
-	*adw.Window
+	*adw.ToolbarView
+	header  *adw.HeaderBar
+	close   func()
 	texture gdk.Texturer
 	w, h    float64
 	scale   float64 // 0: all of it, or its real size if smaller
@@ -26,21 +28,10 @@ type viewer struct {
 	label   *gtk.Label
 }
 
-// showPicture opens a picture, as large as it is, within most of the window it is opened from.
-func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
-	root, _ := gtk.BaseWidget(from).Root().CastType(gtk.GTypeWindow).(*gtk.Window)
+func newViewer(texture gdk.Texturer) *viewer {
 	t := gdk.BaseTexture(texture)
-	v := &viewer{Window: adw.NewWindow(), texture: texture, w: float64(t.Width()), h: float64(t.Height()),
+	v := &viewer{ToolbarView: adw.NewToolbarView(), header: adw.NewHeaderBar(), texture: texture, w: float64(t.Width()), h: float64(t.Height()),
 		pic: gtk.NewPicture(), scroll: gtk.NewScrolledWindow(), label: label("", "osd", "viewer-zoom")}
-	v.SetTitle("Picture")
-	if path != "" {
-		v.SetTitle(filepath.Base(path))
-	}
-	v.AddCSSClass("viewer")
-	if root != nil {
-		v.SetApplication(root.Application())
-		v.SetDefaultSize(max(360, min(t.Width(), root.Width()*8/10)), max(240, min(t.Height(), root.Height()*8/10))+47)
-	}
 	v.pic.SetCanShrink(false)
 	v.pic.SetHAlign(gtk.AlignCenter)
 	v.pic.SetVAlign(gtk.AlignCenter)
@@ -53,15 +44,51 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	over := gtk.NewOverlay()
 	over.SetChild(v.scroll)
 	over.AddOverlay(v.label)
-	content := adw.NewToolbarView()
-	content.AddTopBar(adw.NewHeaderBar())
-	content.SetContent(over)
-	v.SetContent(content)
+	v.AddTopBar(v.header)
+	v.SetContent(over)
 	v.controllers()
 	for _, adj := range []*gtk.Adjustment{v.scroll.HAdjustment(), v.scroll.VAdjustment()} {
 		adj.NotifyProperty("page-size", func() { idle(v.draw) })
 	}
-	v.Present()
+	return v
+}
+
+// showPicture opens a picture over the window, as large as it is if it fits.
+func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
+	root, _ := gtk.BaseWidget(from).Root().CastType(gtk.GTypeWindow).(*gtk.Window)
+	if root == nil {
+		return
+	}
+	title := "Picture"
+	if path != "" {
+		title = filepath.Base(path)
+	}
+	t := gdk.BaseTexture(texture)
+	width := max(360, min(t.Width(), root.Width()*9/10))
+	height := max(240, min(t.Height(), root.Height()*9/10-47)) + 47
+
+	v, d := newViewer(texture), adw.NewDialog()
+	d.SetTitle(title)
+	d.SetContentWidth(width)
+	d.SetContentHeight(height)
+	d.AddCSSClass("viewer")
+	d.SetChild(v)
+	v.close = func() { d.Close() }
+	d.AddController(v.keys())
+	v.header.PackStart(iconButton("window-new-symbolic", "Open in a window of its own", func() {
+		w, win := newViewer(texture), adw.NewWindow()
+		w.scale = v.scale
+		win.SetTitle(title)
+		win.SetApplication(root.Application())
+		win.SetDefaultSize(width, height)
+		win.AddCSSClass("viewer")
+		win.SetContent(w)
+		w.close = win.Close
+		win.AddController(w.keys())
+		d.Close()
+		win.Present()
+	}))
+	d.Present(from)
 }
 
 func (v *viewer) controllers() {
@@ -100,6 +127,9 @@ func (v *viewer) controllers() {
 		}
 	})
 	v.scroll.AddController(click)
+}
+
+func (v *viewer) keys() *gtk.EventControllerKey {
 	keys := gtk.NewEventControllerKey()
 	keys.ConnectKeyPressed(func(key, _ uint, mods gdk.ModifierType) bool {
 		switch key {
@@ -110,18 +140,18 @@ func (v *viewer) controllers() {
 		case gdk.KEY_0, gdk.KEY_KP_0:
 			v.zoom(0, -1, -1)
 		case gdk.KEY_Escape:
-			v.Close()
+			v.close()
 		case gdk.KEY_w:
 			if mods&gdk.ControlMask == 0 {
 				return false
 			}
-			v.Close()
+			v.close()
 		default:
 			return false
 		}
 		return true
 	})
-	v.AddController(keys)
+	return keys
 }
 
 // fit is the scale at which all of it shows.

@@ -11,7 +11,7 @@ A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
 - **Tabs and splits** that come back after a restart. The marks on them say whether Claude works, waits for you or has finished. You get a notification when you are elsewhere.
 - **Projects**: windows with a name, an icon, a folder and a Claude account of their own.
-- **Files** named in a conversation open in a tab, at their line. Pictures open in a window.
+- **Files** named in a conversation open in a tab, at their line. Pictures open over the window, and can move to one of their own.
 - **Usage limits** in the header, for the account of the current tab.
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
 - **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). Nothing waits for it to start. The app asks for your YubiKey or passphrase in a strip under the header, when Claude needs it and you are there.
