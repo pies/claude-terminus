@@ -101,7 +101,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.scroll.SetVExpand(true)
 	c.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	adj := c.scroll.VAdjustment()
-	adj.ConnectValueChanged(func() { c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40 })
+	adj.ConnectValueChanged(c.stickAtEnd)
 	for _, change := range []string{"upper", "page-size"} {
 		adj.NotifyProperty(change, func() {
 			if c.stick {
@@ -536,8 +536,19 @@ func (c *Conversation) AssistantText(id, text string) {
 	c.add(r)
 }
 
+// stickAtEnd follows new messages if the end is in view.
+func (c *Conversation) stickAtEnd() {
+	adj := c.scroll.VAdjustment()
+	c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40
+}
+
 func (c *Conversation) ToolCall(a *claude.Activity) {
 	r := newToolRow(a, c.S.Cwd)
+	// Its head stays under the pointer, so that another click closes it.
+	r.expander.ConnectActivate(func() {
+		c.stick = false
+		after(100, func() bool { c.stickAtEnd(); return false }) // it has its new height
+	})
 	c.tools[a.ID] = r
 	c.add(r)
 }
