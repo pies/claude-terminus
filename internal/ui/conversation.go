@@ -51,7 +51,9 @@ type Conversation struct {
 	dirs      []string // that Claude can use too
 	fork, at  string   // the session this one goes on from, and its last message (or "")
 	answers   []*textRow
-	icon      string // of its tab
+	home      *Window // of a session that started without a tab
+	watch     func()  // called when something changed, for who waits for its end; or nil
+	icon      string  // of its tab
 	list      *gtk.ListBox
 	scroll    *gtk.ScrolledWindow
 	first     string // sent once claude has started (until then it is in the prompt)
@@ -318,6 +320,7 @@ func (c *Conversation) askLogin() {
 		name = "main"
 	}
 	c.login = c.card("Not logged in to Claude.", wrapped("The “"+name+"” account needs a login.", "dim-label"), "Log In…", c.logIn)
+	c.watched()
 }
 
 func (c *Conversation) logIn() {
@@ -342,6 +345,12 @@ func (c *Conversation) relogin() {
 	}
 }
 
+func (c *Conversation) watched() {
+	if c.watch != nil {
+		c.watch()
+	}
+}
+
 func (c *Conversation) start() {
 	if c.resume {
 		if h := claude.HeldBy(c.S.ID, c.Account); h != nil {
@@ -357,6 +366,8 @@ func (c *Conversation) start() {
 	c.vault = nil
 	if c.pane != nil {
 		c.vault = c.pane.win.usedVault()
+	} else if c.home != nil {
+		c.vault = c.home.usedVault()
 	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
@@ -422,6 +433,7 @@ func (c *Conversation) later(f func()) {
 // Close stops claude. The returned function waits for its end.
 func (c *Conversation) Close() (wait func()) {
 	c.closed = true
+	c.watched()
 	c.endClicks()
 	c.search.pop.Unparent()
 	after(1000, func() bool { // once its tab is gone
@@ -497,6 +509,7 @@ func (c *Conversation) exited(code int, stderr string) {
 		body = textView(s, "side-mono")
 	}
 	c.card(title, body, "Start Again", nil)
+	c.watched()
 }
 
 // --- the conversation (claude.View) ----------------------------------------------------
@@ -642,6 +655,7 @@ func (c *Conversation) Changed() {
 	c.toBack.SetVisible(s.Busy && s.Waits())
 	c.bar.update()
 	c.OnChange()
+	c.watched()
 	if c.stale {
 		c.later(c.renew)
 	}

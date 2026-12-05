@@ -359,7 +359,7 @@ func (p *pane) restore(t tabState) {
 
 // enter makes p the pane that the conversation is in and reports to.
 func (c *Conversation) enter(p *pane) {
-	c.pane = p
+	c.pane, c.home = p, nil
 	c.OnChange = func() {
 		if c.pane != nil { // (nil while its tab is dragged)
 			c.pane.update(c)

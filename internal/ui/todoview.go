@@ -186,6 +186,12 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 		for _, st := range a.closed {
 			add(st.Project, nil)
 		}
+		for _, k := range t.State.Checks {
+			s.Yes[k.Session] = true
+			if !k.Over() {
+				s.Open[k.Session] = true
+			}
+		}
 		for id := range s.Yes {
 			delete(s.No, id)
 		}
@@ -415,7 +421,16 @@ func (v *todoView) redraw()          { v.later(v.render) }
 func (v *todoView) openURL(u string) { gtk.NewURILauncher(u).Launch(context.Background(), nil, nil) }
 
 func (v *todoView) Label() string {
-	if n := len(v.list.State.Questions); n > 0 && !v.list.Paused() {
+	n := 0
+	if !v.list.Paused() {
+		n = len(v.list.State.Questions)
+	}
+	for _, k := range v.list.State.Checks {
+		if k.State == "waiting" {
+			n++
+		}
+	}
+	if n > 0 {
 		return fmt.Sprintf("To Do (%d)", n) // what waits for the user
 	}
 	return "To Do"
@@ -475,9 +490,12 @@ func (v *todoView) render() {
 			}
 		}
 	}
-	questions := t.State.Questions
+	questions, checks := t.State.Questions, t.State.Checks
 	if t.Paused() || len(terms) > 0 {
 		questions = nil
+	}
+	if len(terms) > 0 {
+		checks = nil
 	}
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
@@ -485,7 +503,7 @@ func (v *todoView) render() {
 	if t.State.HideDone {
 		items = openOnly(items)
 	}
-	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %q %q", text, t.State.HideDone, questions, t.State.Changes, closed,
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
 		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed)
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
@@ -508,13 +526,16 @@ func (v *todoView) render() {
 			takeApart(c)
 		}
 	}
-	if len(questions) > 0 {
+	if len(questions)+len(checks) > 0 {
 		box := vbox(0, "todo-asks")
+		for _, k := range checks {
+			box.Append(v.check(k))
+		}
 		for _, q := range questions {
 			box.Append(v.question(q))
 		}
 		v.body.Append(box)
-		v.addNav(box, "Needs you", len(questions))
+		v.addNav(box, "Needs you", len(questions)+len(checks))
 	}
 	if n := len(t.State.Changes); n > 0 && len(terms) == 0 {
 		box := vbox(4)
@@ -970,7 +991,7 @@ func (v *todoView) composerBox(full, brief string, margin int) *gtk.Box {
 		if details != "" {
 			brief += "\n\n" + details
 		}
-		v.app.startWork(v, brief, "")
+		v.app.startWork(v, brief)
 		v.redraw()
 	}
 	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
@@ -1108,13 +1129,13 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 	buttons.SetLineSpacing(6)
 	box.Append(buttons)
 	if q.Kind == "run" {
-		told := q.Prompt + "\n\n" + todo.LookOnly
+		told := q.Told()
 		b := gtk.NewButtonWithLabel(q.Label)
 		b.SetCSSClasses([]string{"pill", "todo-run"})
-		b.SetTooltipText("Starts a Claude tab in plan mode: it only looks and reports")
+		b.SetTooltipText("A session looks into it in the background, in plan mode: it only looks and reports")
 		b.ConnectClicked(func() {
-			v.app.startWork(v, told, "plan")
-			settle("approved, started in a session", "")
+			delete(v.drafts, q.ID)
+			v.later(func() { v.startCheck(q) })
 		})
 		buttons.Append(b)
 		// All of it, so that the user knows what they approve.
@@ -1146,7 +1167,7 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 }
 
 // startWork opens a session that works on a task, in the window of the list's project.
-func (a *App) startWork(from *todoView, text, mode string) {
+func (a *App) startWork(from *todoView, text string) {
 	w := a.workWindow(from.list)
 	if w == nil && from.pane != nil {
 		w = from.pane.win
@@ -1155,9 +1176,6 @@ func (a *App) startWork(from *todoView, text, mode string) {
 		return
 	}
 	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
-	if mode != "" {
-		c.S.Mode = mode
-	}
 	c.first = text
 	c.entry.set(text, true)
 	w.inTab(c)

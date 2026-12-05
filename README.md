@@ -38,7 +38,7 @@ Most settings are in Preferences (Ctrl+,) and in a project's settings.
 
 The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. The app keeps your passphrase in memory until you quit.
 
-**To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it.
+**To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
 A project can have another file, in its settings. Its list is made from that file and the project's own sessions and memories, without the sources below.
 

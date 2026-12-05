@@ -274,3 +274,46 @@ func TestOwnList(t *testing.T) {
 		t.Error("the second time")
 	}
 }
+
+func TestChecks(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	cfg := &Config{Target: filepath.Join(t.TempDir(), "x-claude.md")}
+	c := NewCompiler(cfg)
+	c.Changed, c.After = func() {}, func(time.Duration, func()) {}
+	q := Question{ID: "q", Kind: "run", About: "Nodes", Text: "Are they there?", Label: "Check", Prompt: "Look."}
+	c.State.Questions = []Question{q}
+	c.StartCheck(q, "s1")
+	if len(c.State.Questions) != 0 || c.Check("s1").State != "running" || !c.State.Answers[0].Used {
+		t.Fatalf("%+v", c.State)
+	}
+	if d := NewCompiler(cfg); d.Check("s1").State != "failed" {
+		t.Error("it ran when the app ended")
+	}
+	c.SetCheck("s1", "failed", "no")
+	c.StartCheck(q, "s2")
+	c.SetCheck("s2", "done", "All three are there.")
+	if len(c.State.Checks) != 1 || len(c.State.Answers) != 1 || c.pokedAt.IsZero() ||
+		!strings.Contains(c.message("", ""), "checked by a session, NEW] Nodes: Are they there? → All three are there.") {
+		t.Errorf("%+v %s", c.State, c.message("", ""))
+	}
+	if d := NewCompiler(cfg); d.Check("s2").Result != "All three are there." {
+		t.Error("the result did not stay")
+	}
+	c.DropCheck("s2")
+	if len(c.State.Checks) != 0 || len(c.State.Answers) != 1 {
+		t.Errorf("%+v", c.State)
+	}
+}
+
+func TestShortResult(t *testing.T) {
+	for in, want := range map[string]string{
+		"Long story.\n\nResult: it is fine.":             "it is fine.",
+		"Result: no\n\n**Result:** yes, and\nit is open": "yes, and\nit is open",
+		"I looked.\n\nIt is there.":                      "It is there.",
+		"The result: many. But":                          "The result: many. But",
+	} {
+		if got := ShortResult(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

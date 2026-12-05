@@ -87,6 +87,7 @@ type State struct {
 	Closed    *[]Entry                `json:"closed,omitempty"` // nil before the first compile
 	Answers   []answer                `json:"answers"`
 	Questions []Question              `json:"questions"`
+	Checks    []Check                 `json:"checks,omitempty"`
 	Changes   []string                `json:"changes"`
 	Collapsed []string                `json:"collapsed"`
 	HideDone  bool                    `json:"hide_done"`
@@ -123,6 +124,7 @@ func NewCompiler(c *Config) *Compiler {
 	t.moveOld()
 	claude.ReadJSON(t.stateFile(), &t.State)
 	t.takeOver()
+	t.endChecks()
 	if t.State.Offsets == nil {
 		t.State.Offsets = map[string]int64{}
 	}
@@ -158,6 +160,7 @@ func (t *Compiler) history() []string {
 func (t *Compiler) takeOver() {
 	var other State
 	if t.Import != "" && claude.ReadJSON(t.Import, &other) && other.Compiled > t.State.Compiled {
+		other.Checks = t.State.Checks
 		other.Collapsed, other.HideDone = t.State.Collapsed, t.State.HideDone || t.State.Compiled == 0 && other.HideDone
 		t.State = other
 	}

@@ -416,6 +416,9 @@ func (w *Window) newHere() {
 
 // seen takes the marks off the current tab.
 func (w *Window) seen() {
+	if v, ok := w.tab().(*todoView); ok && w.IsActive() {
+		v.pane.view.Page(v).SetNeedsAttention(false)
+	}
 	if c := w.current(); c != nil && w.IsActive() {
 		w.active.view.SelectedPage().SetNeedsAttention(false)
 		w.app.WithdrawNotification(c.S.ID)
@@ -563,6 +566,9 @@ func (w *Window) closeRequest() bool {
 			busy++
 		}
 	}
+	if len(w.app.windows) == 1 {
+		busy += len(w.app.hidden())
+	}
 	if busy > 0 && !w.force {
 		text := "Claude is still working in a tab."
 		if busy > 1 {
@@ -600,6 +606,9 @@ func (w *Window) end() {
 	}
 	w.app.windows = slices.DeleteFunc(w.app.windows, func(o *Window) bool { return o == w })
 	if len(w.app.windows) == 0 {
+		for _, c := range w.app.hidden() {
+			w.app.endHidden(c)
+		}
 		idle(w.app.Application.Quit) // also with a picture open
 	}
 }
