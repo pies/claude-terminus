@@ -97,7 +97,7 @@ type state struct {
 	Zoom     float64        `json:"zoom,omitempty"`
 	Vault    *vaultSettings `json:"aws_vault,omitempty"`
 	Browser  string         `json:"browser,omitempty"`
-	Mode     string         `json:"mode,omitempty"` // of new tabs
+	Mode     string         `json:"mode,omitempty"`     // of new tabs
 	Imported bool           `json:"imported,omitempty"` // Claude Terminal's projects were copied
 	Windows  []windowState  `json:"windows"`
 	Closed   []windowState  `json:"closed,omitempty"` // projects

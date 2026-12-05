@@ -3,6 +3,7 @@ package ui
 import (
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
+	"cmp"
 	"slices"
 	"strings"
 
@@ -184,6 +185,7 @@ func (a *App) showPreferences() {
 	}))
 	sessions := adw.NewPreferencesGroup()
 	sessions.SetTitle("Sessions")
+	sessions.SetDescription("Claude Code's mode is permissions.defaultMode in its settings. Shift+Tab changes the mode in a tab, and tabs that are opened again keep theirs.")
 	sessions.Add(modeRow())
 	page.Add(sessions)
 	page.Add(list)
@@ -203,17 +205,16 @@ func (a *App) showPreferences() {
 }
 
 // newModes are the permission modes a new tab can start in.
-var newModes = []string{"default", "acceptEdits", "plan", "auto", "dontAsk"}
+var newModes = []string{"", "default", "acceptEdits", "plan", "auto", "dontAsk"}
 
 // modeRow chooses the permission mode of new tabs.
 func modeRow() *adw.ComboRow {
 	names := make([]string, len(newModes))
 	for i, m := range newModes {
-		names[i] = modeNames[m]
+		names[i] = cmp.Or(modeNames[m], "As in Claude Code")
 	}
 	row := adw.NewComboRow()
 	row.SetTitle("Mode of new tabs")
-	row.SetSubtitle("Shift+Tab changes it in a tab. Tabs that are opened again keep theirs.")
 	row.SetModel(gtk.NewStringList(names))
 	row.SetSelected(uint(max(0, slices.Index(newModes, newMode))))
 	row.NotifyProperty("selected", func() {
