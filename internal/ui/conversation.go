@@ -60,6 +60,8 @@ type Conversation struct {
 	scroll    *gtk.ScrolledWindow
 	first     string // sent once claude has started (until then it is in the prompt)
 	stick     bool   // stay at the bottom as messages come
+	unseen    bool   // something came below what is in view
+	down      *gtk.Button
 	texts     map[string]*textRow
 	tools     map[string]*toolRow
 	cards     []*card
@@ -120,8 +122,23 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 			if c.stick {
 				idle(c.toBottom)
 			}
+			c.showDown()
 		})
 	}
+	// As in Claude Code: a way back to the bottom, which says when something new is there.
+	c.down = gtk.NewButton()
+	c.down.SetCSSClasses([]string{"pill", "conv-down"})
+	c.down.SetHAlign(gtk.AlignCenter)
+	c.down.SetVAlign(gtk.AlignEnd)
+	c.down.SetMarginBottom(12)
+	c.down.SetFocusOnClick(false)
+	c.down.SetVisible(false)
+	c.down.ConnectClicked(func() {
+		c.stick, c.unseen = true, false
+		c.toBottom()
+		c.showDown()
+		c.Focus()
+	})
 	// A click in the conversation gives the focus back to the prompt.
 	c.endClicks = onRelease(c.scroll, func() {
 		after(50, func() bool { c.afterClick(); return false })
@@ -132,7 +149,10 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	})
 	c.find = newFinder(c)
 	c.Append(c.find)
-	c.Append(c.scroll)
+	over := gtk.NewOverlay()
+	over.SetChild(c.scroll)
+	over.AddOverlay(c.down)
+	c.Append(over)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {
 		after(50, func() bool {
@@ -526,7 +546,37 @@ func (c *Conversation) exited(code int, stderr string) {
 
 // --- the conversation (claude.View) ----------------------------------------------------
 
-func (c *Conversation) add(w gtk.Widgetter) { c.list.Append(w) }
+func (c *Conversation) add(w gtk.Widgetter) {
+	c.list.Append(w)
+	c.cameBelow()
+}
+
+// cameBelow is for something new at the end of the conversation.
+func (c *Conversation) cameBelow() {
+	if !c.stick && !c.unseen {
+		c.unseen = true
+		c.showDown()
+	}
+}
+
+func (c *Conversation) showDown() {
+	if c.down == nil {
+		return
+	}
+	adj := c.scroll.VAdjustment()
+	away := !c.stick && adj.Upper() > adj.PageSize()+40
+	if !away {
+		c.unseen = false
+	}
+	c.down.SetVisible(away)
+	if c.unseen {
+		c.down.SetLabel("↓  New messages below")
+		c.down.AddCSSClass("conv-down-new")
+	} else {
+		c.down.SetLabel("↓  Scroll to bottom")
+		c.down.RemoveCSSClass("conv-down-new")
+	}
+}
 
 func (c *Conversation) toBottom() {
 	adj := c.scroll.VAdjustment()
@@ -571,6 +621,7 @@ func (c *Conversation) AssistantText(id, text string, whole bool) {
 	if r := c.texts[id]; r != nil {
 		if r.text != text {
 			r.setText(text)
+			c.cameBelow()
 		}
 		return
 	}
@@ -588,6 +639,7 @@ func (c *Conversation) AssistantText(id, text string, whole bool) {
 func (c *Conversation) stickAtEnd() {
 	adj := c.scroll.VAdjustment()
 	c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40
+	c.showDown()
 }
 
 func (c *Conversation) ToolCall(a *claude.Activity) {
