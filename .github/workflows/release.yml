@@ -65,16 +65,23 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
+          path: dist
           merge-multiple: true
-      - name: A release for the tag
+      - name: A release for the tag, with its part of CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/')
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes claude-terminus-linux-*.tar.gz
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v v="## $version" '$0 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz
       - name: The latest build from main
         if: github.ref == 'refs/heads/main'
         run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest --prerelease --target "$GITHUB_SHA" --title "Latest build" \
-            --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it." \
-            claude-terminus-linux-*.tar.gz
+          gh release delete latest --yes || true
+          git tag -f latest
+          git push -f origin refs/tags/latest
+          gh release create latest --verify-tag --prerelease --title "Latest build" \
+            --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it. What it has: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
+            dist/*.tar.gz

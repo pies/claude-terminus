@@ -1,0 +1,36 @@
+# What's New
+
+## 1.0.0
+
+The first release, with builds to download.
+
+### Get it
+
+- Builds for x86-64 and ARM64 on [Releases](https://github.com/pies/claude-terminus/releases): unpack, then run `./install.sh`. They run on any Linux with GTK 4.21 and libadwaita 1.9 or later.
+- At the first start the app checks that it has what it needs: `claude`, and also `git` and `xdg-terminal-exec`. **Check Setup…** in the main menu checks again.
+- Claude Terminal's projects and accounts come over once, at the first start.
+
+### Sessions
+
+- New tabs start in Claude Code's default mode (`permissions.defaultMode` in its settings). Preferences can set another one.
+- `/color` has 24 colors, in a grid that also opens with a click on the ❯. **Custom…** gives any other color.
+- The prompt shows `*bold*`, `_underline_` and `` `code` `` as they will look.
+- Claude's text comes in paragraph by paragraph.
+- A button at the bottom scrolls down, and says when new messages are there.
+- Selecting text copies it.
+- A click on the text of an opened tool call closes it.
+- A click on "1 shell" in the session bar shows what runs.
+- Pictures you have not sent yet are kept after a restart.
+
+### Pictures and tables
+
+- Pictures in the conversation are half as big.
+- An enlarged picture is as big as the window, less a margin. A click next to it closes it, and Left and Right go to the session's other pictures.
+- An enlarged picture from a file is shown again when the file changes.
+- Wide tables have a scrollbar below them.
+
+### The app
+
+- **Restart to Update** can wait until what runs is done, and shows what runs.
+- Choose the browser for links in Preferences, and per project in Project Settings.
+- To-do checks run in the background. Their short result stays in the list until you dismiss it.

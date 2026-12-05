@@ -23,6 +23,8 @@ All shortcuts are in the main menu (Ctrl+?).
 
 ## Install
 
+What each version brings is in [What's New](CHANGELOG.md).
+
 You need Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, Fedora 44, Arch and newer), and [Claude Code](https://claude.com/claude-code) logged in.
 
 ### Download
