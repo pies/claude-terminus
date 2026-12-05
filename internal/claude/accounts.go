@@ -13,13 +13,13 @@ import (
 // The main account is ~/.claude (with ~/.claude.json). Another account is a folder that claude
 // uses as CLAUDE_CONFIG_DIR, with its own login and account file; everything else (settings,
 // CLAUDE.md, skills, plugins, memory, sessions) is a link to the same thing in ~/.claude. The
-// folders are Claude Terminal's, so an account made in either app is there in both.
+// folders were Claude Terminal's: see MoveAccounts.
 
 var (
 	mainDir     = filepath.Join(Home, ".claude")
 	mainFile    = filepath.Join(Home, ".claude.json")
 	ProjectsDir = filepath.Join(mainDir, "projects")
-	accountsDir = filepath.Join(DataHome(), "claude-terminal", "accounts")
+	accountsDir = filepath.Join(DataHome(), "claude-terminus", "accounts")
 )
 
 func xdg(name, fallback string) string {

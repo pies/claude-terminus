@@ -116,6 +116,7 @@ func (a *App) Show() *Window {
 	first := a.style == nil
 	if first {
 		a.watchBugs()
+		claude.MoveAccounts()
 		a.style = NewStyle()
 		addIcons()
 		a.actions()

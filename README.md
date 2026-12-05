@@ -81,7 +81,7 @@ The list is updated while its tab is open, by a Claude without any tools. What i
 | `~/.local/state/claude-terminus` | open tabs, settings, the to-do list's state, aws-vault's log |
 | `~/.config/claude-terminus` | `todo.json` |
 | `~/.claude` | Claude Code's own: sessions, settings, login |
-| `~/.local/share/claude-terminal/accounts` | more Claude accounts, shared with the app's predecessor |
+| `~/.local/share/claude-terminus/accounts` | more Claude accounts (moved from Claude Terminal's folder on the first start; a link stays there) |
 
 The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeTerminus/Status`), for example for a top bar extension.
 
