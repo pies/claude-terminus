@@ -134,7 +134,11 @@ func Inline(text, cwd string) string {
 	for i, part := range parts {
 		if i%2 == 1 && i < len(parts)-1 {
 			const pad = `<span size="45%"> </span>` // a narrow space each side, inside the shading
-			line.WriteString(keep(`<span background="#808080" bgalpha="22%">` + pad + WithPaths(part, cwd) + pad + `</span>`))
+			code := `<span background="#808080" bgalpha="22%">` + pad + WithPaths(part, cwd) + pad + `</span>`
+			if cmd, ok := shellCommand(part); ok {
+				code = promptLink(cmd, `<span background="#808080" bgalpha="22%">`+pad+Escape(part)+pad+`</span>`)
+			}
+			line.WriteString(keep(code))
 			continue
 		}
 		if i%2 == 1 {
@@ -260,7 +264,15 @@ func Render(text, cwd string) []Block {
 	}
 	flushCode := func() {
 		if s := strings.Join(code, "\n"); s != "" {
-			blocks = append(blocks, Block{Kind: Code, Markup: WithPaths(s, cwd), Plain: s})
+			lines := make([]string, len(code))
+			for i, l := range code {
+				if cmd, ok := shellCommand(l); ok {
+					lines[i] = promptLink(cmd, Escape(l))
+				} else {
+					lines[i] = WithPaths(l, cwd)
+				}
+			}
+			blocks = append(blocks, Block{Kind: Code, Markup: strings.Join(lines, "\n"), Plain: s})
 		}
 		code = nil
 	}
@@ -356,4 +368,32 @@ func PlainStart(text string, n int) string {
 		out = strings.TrimSpace(string(r[:n-1])) + "…"
 	}
 	return out
+}
+
+// PromptScheme starts the links that put a ! command into the prompt.
+const PromptScheme = "x-prompt:"
+
+// shellCommand is a ! command such as "! git status" that Claude gives for the user to run, with
+// its "!".
+func shellCommand(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	rest, ok := strings.CutPrefix(text, "!")
+	if !ok || strings.TrimSpace(rest) == "" || strings.HasPrefix(rest, "=") || strings.Contains(text, "\n") {
+		return "", false
+	}
+	return "! " + strings.TrimSpace(rest), true
+}
+
+func promptLink(cmd, markup string) string {
+	return `<a href="` + Escape(PromptScheme+url.PathEscape(cmd)) + `" title="Put into the prompt">` + markup + `</a>`
+}
+
+// PromptCommand is the ! command of a link made by promptLink.
+func PromptCommand(uri string) (string, bool) {
+	rest, ok := strings.CutPrefix(uri, PromptScheme)
+	if !ok {
+		return "", false
+	}
+	cmd, err := url.PathUnescape(rest)
+	return cmd, err == nil
 }

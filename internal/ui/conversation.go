@@ -53,7 +53,7 @@ type Conversation struct {
 	dirs       []string // that Claude can use too
 	fork, at   string   // the session this one goes on from, and its last message (or "")
 	answers    []*textRow
-	turnFrom   int // the answers since the last prompt start here
+	turnFrom   int     // the answers since the last prompt start here
 	home       *Window // of a session that started without a tab
 	watch      func()  // called when something changed, for who waits for its end; or nil
 	icon       string  // of its tab
@@ -87,6 +87,7 @@ type Conversation struct {
 	histI    int      // -1: the draft being typed
 	draft    string
 	stash    string
+	offered  string // the last ! command a link put into the prompt
 	escAt    time.Time
 	fold     func()        // folds the tool call whose text is being clicked
 	presses  int           // on such texts
@@ -983,6 +984,36 @@ func (c *Conversation) setPrompt(text string, atEnd bool) {
 	c.suggest.quiet = true
 	c.entry.set(text, atEnd)
 	c.suggest.quiet = false
+}
+
+// offerCommand puts a ! command from Claude's text into the prompt; what was typed there is put
+// aside, as with Ctrl+S.
+func (c *Conversation) offerCommand(cmd string) {
+	// One put there by a link before is not kept.
+	if now := c.prompt(); strings.TrimSpace(c.entry.text()) != "" && now != cmd && now != c.offered {
+		if c.stash != "" {
+			now += "\n" + c.stash
+		}
+		c.stash = now
+		c.hint("What you typed is put aside, back after the next prompt", 3000)
+	}
+	c.setPrompt(cmd, true)
+	c.offered = cmd
+	c.Focus()
+}
+
+// conversationOf is the conversation that a widget is in.
+func conversationOf(w gtk.Widgetter) *Conversation {
+	win := windowOf(w)
+	if win == nil {
+		return nil
+	}
+	for _, t := range win.tabs() {
+		if c, ok := t.(*Conversation); ok && gtk.BaseWidget(w).IsAncestor(c) {
+			return c
+		}
+	}
+	return nil
 }
 
 func (c *Conversation) unstash() {

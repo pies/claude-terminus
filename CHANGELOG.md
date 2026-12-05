@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- A `!` command in Claude's text, such as `! git status`, is a link: a click puts it into the prompt. What you had typed is put aside, as with Ctrl+S.
 - A desktop notification when Claude is done comes only with a full answer (the ones with an orange dot), and shows its start. Questions and stops still notify.
 
 ## 1.0.0

@@ -86,6 +86,12 @@ func setMarkup(l *gtk.Label, markup, plain string) {
 func linked(l *gtk.Label) *gtk.Label {
 	l.SetSelectable(true)
 	l.ConnectActivateLink(func(uri string) bool {
+		if cmd, ok := markdown.PromptCommand(uri); ok {
+			if c := conversationOf(l); c != nil {
+				c.offerCommand(cmd)
+			}
+			return true
+		}
 		path, line := markdown.ParseFileURI(uri)
 		if path == "" {
 			openLink(uri, l)
