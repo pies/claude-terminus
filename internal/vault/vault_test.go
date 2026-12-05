@@ -66,7 +66,7 @@ if [ -e pass ]; then
   if [ "$p" != "$(cat pass)" ]; then echo "aws-vault: error: aes.KeyUnwrap(): integrity check failed." >&2; exit 1; fi
 fi
 echo "base base sts.GetSessionToken:11h0m0s" > list
-echo "{\"Version\":1,\"AccessKeyId\":\"AK\",\"SecretAccessKey\":\"SK\",\"SessionToken\":\"T\",\"Expiration\":\"$(date -u -d '+1 hour' +%FT%TZ)\"}"
+echo "{\"Version\":1,\"AccessKeyId\":\"AK\",\"SecretAccessKey\":\"SK\",\"SessionToken\":\"T\",\"Expiration\":\"$(date -u -d '+1 hour' +%FT%TZ 2>/dev/null || date -u -v+1H +%FT%TZ)\"}"
 `
 
 type tester struct {
