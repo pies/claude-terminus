@@ -23,7 +23,21 @@ All shortcuts are in the main menu (Ctrl+?).
 
 ## Install
 
-You need Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, for example), Go 1.27 or later, a C compiler, and [Claude Code](https://claude.com/claude-code) logged in.
+You need Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, Fedora 44, Arch and newer), and [Claude Code](https://claude.com/claude-code) logged in.
+
+### Download
+
+Get `claude-terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/claude-terminus/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
+
+    tar xzf claude-terminus-linux-x86_64.tar.gz
+    cd claude-terminus-linux-x86_64
+    ./install.sh
+
+The same file works on every distribution that has those GTK and libadwaita versions. Put the folder where it can stay first: the app runs from it.
+
+### Build
+
+You also need Go 1.27 or later and a C compiler.
 
     sudo apt install gcc libgtk-4-dev libadwaita-1-dev libgirepository-1.0-dev       # Debian, Ubuntu
     sudo dnf install gcc gtk4-devel libadwaita-devel gobject-introspection-devel      # Fedora

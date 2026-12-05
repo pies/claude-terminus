@@ -1,9 +1,12 @@
 #!/bin/sh
-# Build Claude Terminus and add it to the current user's apps. It runs from this folder.
+# Build Claude Terminus (unless this is a downloaded build) and add it to the current user's apps.
+# It runs from this folder.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-"$here/build.sh" -o "$here/claude-terminus" .
+if [ -f "$here/main.go" ]; then
+  "$here/build.sh" -o "$here/claude-terminus" .
+fi
 mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps" "$HOME/.local/bin"
 cp "$here/data/local.pies.ClaudeTerminus.svg" "$data/icons/hicolor/scalable/apps/"
 cat > "$data/applications/local.pies.ClaudeTerminus.desktop" <<DESKTOP
