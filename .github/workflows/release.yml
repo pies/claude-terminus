@@ -11,9 +11,11 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# A build that runs finishes (so its Go build cache is saved and the next ones are quick); of the
+# pushes meanwhile only the last one is built after it.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
