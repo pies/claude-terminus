@@ -43,6 +43,7 @@ type fileView struct {
 	tags      map[string]*gtk.TextTag
 	matches   []match
 	match     int
+	endClicks func()
 }
 
 type match struct {
@@ -113,6 +114,19 @@ func newFileView(path, cwd string) *fileView {
 	f.scroll.SetHExpand(true)
 	f.scroll.AddCSSClass("conversation")
 	f.Append(f.scroll)
+	copied := ""
+	f.endClicks = onRelease(f.scroll, func() {
+		after(50, func() bool { // what was selected is copied, once
+			if root := f.scroll.Root(); root != nil {
+				if text := selectedIn(root.Focus()); text != copied {
+					if copied = text; text != "" {
+						f.Clipboard().SetText(text)
+					}
+				}
+			}
+			return false
+		})
+	})
 
 	tag := func(name, property string, value any) {
 		t := gtk.NewTextTag(name)

@@ -554,6 +554,9 @@ func (w *Window) drop(t tab) {
 		w.app.WithdrawNotification(c.S.ID)
 		w.app.waits = append(w.app.waits, c.Close())
 	}
+	if f, ok := t.(*fileView); ok {
+		f.endClicks()
+	}
 }
 
 func (w *Window) closeRequest() bool {

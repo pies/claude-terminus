@@ -705,36 +705,36 @@ func (c *Conversation) Changed() {
 	}
 }
 
-// afterClick gives the focus back to the prompt. What is selected in the conversation stays
-// so, and Ctrl+C copies it.
+// selectedIn is what is selected in a text, "" if it is none.
+func selectedIn(w gtk.Widgetter) string {
+	switch w := w.(type) {
+	case *gtk.Label:
+		a, b, ok := w.SelectionBounds()
+		if text := []rune(w.Text()); ok && b <= len(text) {
+			return string(text[a:b])
+		}
+	case *gtk.TextView:
+		if a, b, ok := w.Buffer().SelectionBounds(); ok {
+			return w.Buffer().Text(a, b, false)
+		}
+	}
+	return ""
+}
+
+// afterClick copies what was selected, and gives the focus back to the prompt. The text stays
+// selected, and Ctrl+C copies it once more.
 func (c *Conversation) afterClick() {
 	root := c.scroll.Root()
 	if c.closed || root == nil {
 		return
 	}
-	switch w := root.Focus().(type) {
-	case *gtk.Text: // a field to type in, as in a question
+	focus := root.Focus()
+	if _, ok := focus.(*gtk.Text); ok { // a field to type in, as in a question
 		return
-	case *gtk.Label:
-		if _, _, ok := w.SelectionBounds(); ok {
-			c.copyFrom = func() string {
-				a, b, ok := w.SelectionBounds()
-				if text := []rune(w.Text()); ok && b <= len(text) {
-					return string(text[a:b])
-				}
-				return ""
-			}
-		}
-	case *gtk.TextView:
-		if w.Buffer().HasSelection() {
-			c.copyFrom = func() string {
-				a, b, ok := w.Buffer().SelectionBounds()
-				if !ok {
-					return ""
-				}
-				return w.Buffer().Text(a, b, false)
-			}
-		}
+	}
+	if text := selectedIn(focus); text != "" {
+		c.entry.Clipboard().SetText(text)
+		c.copyFrom = func() string { return selectedIn(focus) }
 	}
 	if c.running != nil && c.running.input.StateFlags()&gtk.StateFlagFocusWithin != 0 {
 		return
