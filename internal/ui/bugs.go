@@ -209,7 +209,7 @@ func (w *Window) reportBug(r *bugs.Report) {
 }
 
 func (w *Window) open(link string) {
-	gtk.NewURILauncher(link).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
+	openLink(link, w)
 }
 
 func warn(what string, err error) { slog.Warn(what, "err", err) }

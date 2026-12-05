@@ -21,7 +21,7 @@ label.side-input { color: alpha(@window_fg_color, 0.8); }
 .conv-table { padding: 6px 10px; border-radius: 8px; background-color: alpha(@window_fg_color, 0.04); }
 .conv-request .card { border: 1px solid alpha(@accent_bg_color, 0.6); }
 .conv-prompt { border-top: 1px solid alpha(@window_fg_color, 0.35); border-bottom: 1px solid alpha(@window_fg_color, 0.35); padding: 8px 12px; }
-.conv-prompt-mark { margin-right: 4px; }
+.conv-prompt-mark { margin-right: 4px; margin-top: -1px; }
 .conv-prompt.color-red { border-color: rgb(220,38,38); }
 .conv-prompt.color-red .conv-prompt-mark { color: rgb(220,38,38); }
 .conv-prompt.color-blue { border-color: rgb(106,155,204); }

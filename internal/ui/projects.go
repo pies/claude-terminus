@@ -358,6 +358,10 @@ func (w *Window) projectSettings(then func()) {
 	page.Add(names)
 	page.Add(sessions)
 	page.Add(list)
+	links := adw.NewPreferencesGroup()
+	links.SetTitle("Links")
+	links.Add(browserRow("The one in Preferences", p.Browser, func(id string) { p.Browser = id; changed() }))
+	page.Add(links)
 	page.Add(aws)
 	d.Add(page)
 	d.ConnectClosed(func() {

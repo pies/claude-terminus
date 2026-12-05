@@ -418,7 +418,7 @@ func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text())
 func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
 func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
 func (v *todoView) redraw()          { v.later(v.render) }
-func (v *todoView) openURL(u string) { gtk.NewURILauncher(u).Launch(context.Background(), nil, nil) }
+func (v *todoView) openURL(u string) { openLink(u, v) }
 
 func (v *todoView) Label() string {
 	n := 0
@@ -889,6 +889,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	row.Append(tickBox(it.Done, tip, func() { v.later(func() { v.list.Toggle(it, theme) }) }))
 	l := wrapped("")
 	l.SetMarkup(urlMarkup(bare(it.Text)))
+	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 	l.SetHExpand(true)
 	l.SetVAlign(gtk.AlignStart)
 	row.Append(l)
@@ -1090,6 +1091,7 @@ func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 			theme = `<span alpha="65%">` + markdown.Escape(e.Theme) + " · </span>"
 		}
 		l.SetMarkup(theme + urlMarkup(bare(e.Text)))
+		l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 		l.SetHExpand(true)
 		l.SetVAlign(gtk.AlignStart)
 		row.Append(l)

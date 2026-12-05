@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"slices"
 	"strings"
 
@@ -26,7 +25,7 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 	page.SetHAlign(gtk.AlignCenter)
 	page.SetSensitive(false)
 	open := gtk.NewButtonWithLabel("Open the Page")
-	open.ConnectClicked(func() { gtk.NewURILauncher(link).Launch(context.Background(), nil, nil) })
+	open.ConnectClicked(func() { openLink(link, open) })
 	copyLink := gtk.NewButtonWithLabel("Copy the Link")
 	copyLink.ConnectClicked(func() { copyLink.Clipboard().SetText(link) })
 	page.Append(open)

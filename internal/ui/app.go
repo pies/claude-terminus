@@ -30,6 +30,7 @@ type App struct {
 	todoConfig  *todo.Config              // the app's list; nil: to be read
 	todos       map[string]*todo.Compiler // by Claude's file
 	vault       *vaultSettings
+	browser     string // for links: an app's id; "": GNOME's default
 	vaults      *vault.Server
 	vaultAsked  bool
 	vaultWarned map[*vault.Vault]bool
@@ -94,6 +95,7 @@ type state struct {
 	Account  string         `json:"account,omitempty"`
 	Zoom     float64        `json:"zoom,omitempty"`
 	Vault    *vaultSettings `json:"aws_vault,omitempty"`
+	Browser  string         `json:"browser,omitempty"`
 	Windows  []windowState  `json:"windows"`
 	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
@@ -118,7 +120,7 @@ func (a *App) Show() *Window {
 		a.exportStatus()
 		var st state
 		claude.ReadJSON(stateFile(), &st)
-		a.account = st.Account
+		a.account, a.browser = st.Account, st.Browser
 		a.setUpVaults(st.Vault)
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
 		a.style.Family = st.Font
@@ -311,7 +313,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

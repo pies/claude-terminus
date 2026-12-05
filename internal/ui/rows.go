@@ -88,7 +88,8 @@ func linked(l *gtk.Label) *gtk.Label {
 	l.ConnectActivateLink(func(uri string) bool {
 		path, line := markdown.ParseFileURI(uri)
 		if path == "" {
-			return false // GTK opens it
+			openLink(uri, l)
+			return true
 		}
 		openPath(path, line, l)
 		return true
