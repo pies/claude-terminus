@@ -3,6 +3,7 @@ package ui
 import (
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -181,6 +182,10 @@ func (a *App) showPreferences() {
 		}
 		a.todoChanged()
 	}))
+	sessions := adw.NewPreferencesGroup()
+	sessions.SetTitle("Sessions")
+	sessions.Add(modeRow())
+	page.Add(sessions)
 	page.Add(list)
 	links := adw.NewPreferencesGroup()
 	links.SetTitle("Links")
@@ -195,6 +200,29 @@ func (a *App) showPreferences() {
 	d.Add(page)
 	d.ConnectClosed(w.refocus)
 	d.Present(w)
+}
+
+// newModes are the permission modes a new tab can start in.
+var newModes = []string{"default", "acceptEdits", "plan", "auto", "dontAsk"}
+
+// modeRow chooses the permission mode of new tabs.
+func modeRow() *adw.ComboRow {
+	names := make([]string, len(newModes))
+	for i, m := range newModes {
+		names[i] = modeNames[m]
+	}
+	row := adw.NewComboRow()
+	row.SetTitle("Mode of new tabs")
+	row.SetSubtitle("Shift+Tab changes it in a tab. Tabs that are opened again keep theirs.")
+	row.SetModel(gtk.NewStringList(names))
+	row.SetSelected(uint(max(0, slices.Index(newModes, newMode))))
+	row.NotifyProperty("selected", func() {
+		if i := int(row.Selected()); i < len(newModes) {
+			newMode = newModes[i]
+			theApp.Save()
+		}
+	})
+	return row
 }
 
 func (a *App) vaultCommandRow(now, title string, set func(string)) *adw.EntryRow {

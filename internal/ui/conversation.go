@@ -97,7 +97,8 @@ type Conversation struct {
 	queued bool
 }
 
-const newMode = "auto" // the permission mode of new tabs; restored ones keep theirs
+// newMode is the permission mode of new tabs, from Preferences; restored ones keep theirs.
+var newMode = "auto"
 
 // NewConversation opens a session: an earlier one if resume, else a new one with this id.
 func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
