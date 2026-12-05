@@ -251,6 +251,7 @@ type toolRow struct {
 	status   *gtk.Image
 	expander *gtk.Expander
 	built    bool
+	pressed  func(selected func() bool) // called for a press on its text
 }
 
 func newToolRow(a *claude.Activity, cwd string) *toolRow {
@@ -307,10 +308,10 @@ func (t *toolRow) build() {
 	box.SetMarginTop(4)
 	box.SetMarginBottom(6)
 	if d := a.Detail(); d != "" {
-		box.Append(textView(d, "side-mono", "side-input"))
+		box.Append(t.text(textView(d, "side-mono", "side-input")))
 	}
 	if len(a.Changes) > 0 {
-		box.Append(diffView(a.Changes, t.cwd))
+		box.Append(t.text(diffView(a.Changes, t.cwd)))
 	}
 	for _, data := range a.Images {
 		if p := picture(data, 240); p != nil {
@@ -318,11 +319,34 @@ func (t *toolRow) build() {
 		}
 	}
 	if a.Text != "" && (len(a.Changes) == 0 || a.Error) {
-		box.Append(textView(a.Text, "side-mono"))
+		box.Append(t.text(textView(a.Text, "side-mono")))
 	} else if !a.Done {
 		box.Append(label("Running…", "dim-label"))
 	}
 	t.expander.SetChild(box)
+}
+
+// text makes a press on one of its texts known. (Only the press: the text takes the click.)
+func (t *toolRow) text(w gtk.Widgetter) gtk.Widgetter {
+	selected := func() bool {
+		switch w := w.(type) {
+		case *gtk.Label:
+			_, _, ok := w.SelectionBounds()
+			return ok
+		case *gtk.TextView:
+			return w.Buffer().HasSelection()
+		}
+		return false
+	}
+	click := gtk.NewGestureClick()
+	click.SetPropagationPhase(gtk.PhaseCapture)
+	click.ConnectPressed(func(int, float64, float64) {
+		if t.pressed != nil {
+			t.pressed(selected)
+		}
+	})
+	gtk.BaseWidget(w).AddController(click)
+	return w
 }
 
 // textView shows a command, a result or the like. (A label: a text view does not know its

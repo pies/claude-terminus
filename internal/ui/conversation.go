@@ -16,6 +16,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/bugs"
@@ -82,6 +83,8 @@ type Conversation struct {
 	draft    string
 	stash    string
 	escAt    time.Time
+	fold     func()        // folds the tool call whose text is being clicked
+	presses  int           // on such texts
 	copyFrom func() string // the text selected in the conversation
 	hintID   int
 
@@ -104,6 +107,9 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.list.AddCSSClass("conv-list")
 	c.scroll = gtk.NewScrolledWindow()
 	c.scroll.SetChild(c.list)
+	if v, ok := c.scroll.Child().(*gtk.Viewport); ok {
+		v.SetScrollToFocus(false) // else a press on a tall text moves it under the pointer
+	}
 	c.scroll.SetVExpand(true)
 	c.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	adj := c.scroll.VAdjustment()
@@ -118,6 +124,10 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	// A click in the conversation gives the focus back to the prompt.
 	c.endClicks = onRelease(c.scroll, func() {
 		after(50, func() bool { c.afterClick(); return false })
+		if f := c.fold; f != nil {
+			c.fold = nil
+			f()
+		}
 	})
 	c.find = newFinder(c)
 	c.Append(c.find)
@@ -579,8 +589,35 @@ func (c *Conversation) ToolCall(a *claude.Activity) {
 		c.stick = false
 		after(100, func() bool { c.stickAtEnd(); return false }) // it has its new height
 	})
+	r.pressed = func(selected func() bool) { c.pressedIn(r, selected) }
 	c.tools[a.ID] = r
 	c.add(r)
+}
+
+// pressedIn lets a click on a tool call's text fold it, but not one that selects text or
+// takes a selection away.
+func (c *Conversation) pressedIn(r *toolRow, selected func() bool) {
+	c.presses++
+	n := c.presses
+	c.fold = nil
+	if selected() {
+		return
+	}
+	c.fold = func() {
+		after(250, func() bool { // a double click selects a word
+			if c.closed || c.presses != n || selected() || !r.expander.Expanded() {
+				return false
+			}
+			c.stick = false
+			adj := c.scroll.VAdjustment()
+			if p, ok := r.ComputePoint(c.list, graphene.NewPointAlloc().Init(0, 0)); ok && float64(p.Y()) < adj.Value() {
+				adj.SetValue(float64(p.Y())) // else its head is out of view
+			}
+			r.expander.SetExpanded(false)
+			after(100, func() bool { c.stickAtEnd(); return false })
+			return false
+		})
+	}
 }
 
 func (c *Conversation) ToolDone(a *claude.Activity) {
