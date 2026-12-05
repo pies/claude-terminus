@@ -31,6 +31,7 @@ type App struct {
 	todos       map[string]*todo.Compiler // by Claude's file
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
+	imported    bool
 	vaults      *vault.Server
 	vaultAsked  bool
 	vaultWarned map[*vault.Vault]bool
@@ -96,6 +97,7 @@ type state struct {
 	Zoom     float64        `json:"zoom,omitempty"`
 	Vault    *vaultSettings `json:"aws_vault,omitempty"`
 	Browser  string         `json:"browser,omitempty"`
+	Imported bool           `json:"imported,omitempty"` // Claude Terminal's projects were copied
 	Windows  []windowState  `json:"windows"`
 	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
@@ -138,6 +140,16 @@ func (a *App) Show() *Window {
 			if ws.Layout.tabs() > 0 || ws.Project != nil {
 				a.newWindow().restore(ws)
 			}
+		}
+		// Once: Claude Terminal's projects, which it no longer has open then.
+		if a.imported = st.Imported; !a.imported {
+			open, closed := a.terminalProjects(func(name string) bool { return a.nameTaken(name, nil) })
+			for _, ws := range open {
+				a.newWindow().restore(ws)
+			}
+			a.closed = append(a.closed, closed...)
+			a.imported = true
+			a.Save()
 		}
 	}
 	w := a.active()
@@ -313,7 +325,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Imported: a.imported}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
