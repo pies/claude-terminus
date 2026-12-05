@@ -14,7 +14,8 @@ import (
 const maxScale = 8
 
 // viewer is a picture over the window, or in one of its own, to look at while Claude goes on.
-// Scroll, pinch, + - 0 or a double click zoom, dragging moves it, Esc or Ctrl+W closes.
+// Scroll, pinch, + - 0 or a double click zoom, dragging moves it, Esc, Ctrl+W or a click next
+// to it closes.
 type viewer struct {
 	*adw.ToolbarView
 	header  *adw.HeaderBar
@@ -75,6 +76,19 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	d.SetChild(v)
 	v.close = func() { d.Close() }
 	d.AddController(v.keys())
+	outside := false
+	click := gtk.NewGestureClick() // the dialog is as large as the window, with the rest dimmed
+	click.SetPropagationPhase(gtk.PhaseCapture)
+	click.ConnectPressed(func(_ int, x, y float64) {
+		b, ok := v.ComputeBounds(d)
+		outside = ok && !b.ContainsPoint(graphene.NewPointAlloc().Init(float32(x), float32(y)))
+	})
+	click.ConnectReleased(func(int, float64, float64) {
+		if outside {
+			idle(v.close)
+		}
+	})
+	d.AddController(click)
 	v.header.PackStart(iconButton("window-new-symbolic", "Open in a window of its own", func() {
 		w, win := newViewer(texture), adw.NewWindow()
 		w.scale = v.scale
