@@ -119,9 +119,20 @@ func blockWidget(b markdown.Block) gtk.Widgetter {
 		}
 		s := gtk.NewScrolledWindow()
 		s.SetChild(grid)
-		s.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyNever)
+		s.SetPolicy(gtk.PolicyExternal, gtk.PolicyNever)
 		s.SetPropagateNaturalHeight(true)
-		return s
+		// Its scrollbar is below it: in it, without overlay scrollbars, it would take the
+		// height of the last row.
+		adj := s.HAdjustment()
+		bar := gtk.NewScrollbar(gtk.OrientationHorizontal, adj)
+		fits := func() { bar.SetVisible(adj.Upper() > adj.PageSize()+1) }
+		adj.NotifyProperty("upper", fits)
+		adj.NotifyProperty("page-size", fits)
+		fits()
+		box := vbox(0)
+		box.Append(s)
+		box.Append(bar)
+		return box
 	}
 	l := linked(wrapped("", "conv-text"))
 	l.SetHExpand(true)
