@@ -20,6 +20,10 @@ type Options struct {
 	Model     string
 	Mode      string   // permission mode to start in; "" the default
 	Env       []string // added to ours
+	Effort    string
+	Dirs      []string // Claude can use these too
+	// A new session that goes on from another one, after the message At or else its end.
+	Fork, At string
 }
 
 // keptModes can be asked for at the start. Bypass permissions needs a flag of its own.
@@ -35,8 +39,20 @@ func (o Options) args() []string {
 	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", id, o.SessionID}
+	if !o.Resume && o.Fork != "" {
+		args = append(args, "--resume", o.Fork, "--fork-session")
+		if o.At != "" {
+			args = append(args, "--resume-session-at", o.At)
+		}
+	}
 	if o.Model != "" {
 		args = append(args, "--model", o.Model)
+	}
+	if o.Effort != "" {
+		args = append(args, "--effort", o.Effort)
+	}
+	for _, d := range o.Dirs {
+		args = append(args, "--add-dir="+d)
 	}
 	if KeptMode(o.Mode) {
 		args = append(args, "--permission-mode", o.Mode)
@@ -77,8 +93,8 @@ func Start(o Options, onMessage func(*Message), onExit func(code int, stderr str
 	}
 	cmd := exec.Command(Shell(), "-lc", strings.Join(words, " "))
 	cmd.Dir = o.Cwd
-	cmd.Env = append(os.Environ(), o.Env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // a group of its own, to stop all of it
+	cmd.Env = append(append(os.Environ(), "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1"), o.Env...) // for /rewind
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}                                            // a group of its own, to stop all of it
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

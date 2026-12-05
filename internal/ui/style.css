@@ -22,6 +22,22 @@ label.side-input { color: alpha(@window_fg_color, 0.8); }
 .conv-request .card { border: 1px solid alpha(@accent_bg_color, 0.6); }
 .conv-prompt { border-top: 1px solid alpha(@window_fg_color, 0.35); border-bottom: 1px solid alpha(@window_fg_color, 0.35); padding: 3px 12px; }
 .conv-prompt-mark { margin-right: 4px; }
+.conv-prompt.color-red { border-color: rgb(220,38,38); }
+.conv-prompt.color-red .conv-prompt-mark { color: rgb(220,38,38); }
+.conv-prompt.color-blue { border-color: rgb(106,155,204); }
+.conv-prompt.color-blue .conv-prompt-mark { color: rgb(106,155,204); }
+.conv-prompt.color-green { border-color: rgb(22,163,74); }
+.conv-prompt.color-green .conv-prompt-mark { color: rgb(22,163,74); }
+.conv-prompt.color-yellow { border-color: rgb(202,138,4); }
+.conv-prompt.color-yellow .conv-prompt-mark { color: rgb(202,138,4); }
+.conv-prompt.color-purple { border-color: rgb(130,125,189); }
+.conv-prompt.color-purple .conv-prompt-mark { color: rgb(130,125,189); }
+.conv-prompt.color-orange { border-color: rgb(217,119,87); }
+.conv-prompt.color-orange .conv-prompt-mark { color: rgb(217,119,87); }
+.conv-prompt.color-pink { border-color: rgb(196,102,134); }
+.conv-prompt.color-pink .conv-prompt-mark { color: rgb(196,102,134); }
+.conv-prompt.color-cyan { border-color: rgb(8,145,178); }
+.conv-prompt.color-cyan .conv-prompt-mark { color: rgb(8,145,178); }
 .conv-prompt.shell { border-color: #ff0087; }
 .conv-prompt.shell .conv-prompt-mark, .conv-shell-mark { color: #ff0087; }
 .conv-shell { margin-top: 10px; margin-bottom: 10px; }

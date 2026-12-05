@@ -53,16 +53,21 @@ type App struct {
 
 // tabState is a conversation, or a file if that is set.
 type tabState struct {
-	Todo    bool   `json:"todo,omitempty"`
-	Icon    string `json:"icon,omitempty"`
-	Draft   string `json:"draft,omitempty"` // in the prompt
-	ID      string `json:"id,omitempty"`
-	File    string `json:"file,omitempty"`
-	Cwd     string `json:"cwd"`
-	Account string `json:"account,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Title   string `json:"title,omitempty"`
+	Todo    bool     `json:"todo,omitempty"`
+	Icon    string   `json:"icon,omitempty"`
+	Draft   string   `json:"draft,omitempty"` // in the prompt
+	ID      string   `json:"id,omitempty"`
+	File    string   `json:"file,omitempty"`
+	Cwd     string   `json:"cwd"`
+	Account string   `json:"account,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Mode    string   `json:"mode,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Color   string   `json:"color,omitempty"`
+	Effort  string   `json:"effort,omitempty"`
+	Dirs    []string `json:"dirs,omitempty"`
+	Fork    string   `json:"fork,omitempty"` // until the session has a transcript of its own
+	At      string   `json:"at,omitempty"`
 }
 
 type windowState struct {

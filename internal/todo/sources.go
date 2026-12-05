@@ -363,10 +363,110 @@ func (c *Config) isWorkSession(path string, scope Scope) (*claude.SessionInfo, b
 	return info, err == nil && (scope.Yes[sessionID(path)] || c.IsWork(info.Cwd))
 }
 
+const perList, allLists = 8_000, 40_000
+
+// folderLists are the TODO.md files in the folder, and up to two levels below it.
+func (c *Config) folderLists() (out []string) {
+	if c.Folder == "" {
+		return nil
+	}
+	for _, sub := range []string{"", "*", "*/*"} {
+		found, _ := filepath.Glob(filepath.Join(c.Folder, sub, "[Tt][Oo][Dd][Oo].md"))
+		for _, p := range found {
+			if rel, _ := filepath.Rel(c.Folder, p); !strings.HasPrefix(rel, ".") && !strings.Contains(rel, "/.") &&
+				!strings.Contains(rel, "node_modules/") && !strings.Contains(rel, "vendor/") && c.isOther(p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// isOther says that a TODO.md is none of the files that are read anyway.
+func (c *Config) isOther(path string) bool {
+	return path != c.Source && path != c.Target && (c.Vault == "" || path != c.vaultTodo())
+}
+
+// listsOf are the TODO.md files of the project that a folder is in: up to its repository.
+func (c *Config) listsOf(dir string) (out []string) {
+	for ; dir != claude.Home && dir != "/" && dir != "." && dir != ""; dir = filepath.Dir(dir) {
+		found, _ := filepath.Glob(filepath.Join(dir, "[Tt][Oo][Dd][Oo].md"))
+		out = append(out, slices.DeleteFunc(found, func(p string) bool { return !c.isOther(p) })...)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return out
+		}
+	}
+	return out
+}
+
+// projectLists is what is open in the TODO.md files of the projects that are worked on.
+func (c *Config) projectLists(scope Scope) string {
+	paths := c.folderLists()
+	recent, _ := c.workFiles(time.Now().AddDate(0, 0, -firstDays), scope)
+	seen := map[string]bool{}
+	for _, f := range recent {
+		if info, ok := c.isWorkSession(f.path, scope); ok && !seen[info.Cwd] {
+			seen[info.Cwd] = true
+			paths = append(paths, c.listsOf(info.Cwd)...)
+		}
+	}
+	slices.Sort(paths)
+	var parts []string
+	total := 0
+	for _, f := range changedSince(slices.Compact(paths), time.Time{}) { // the latest first
+		text := openItems(read(f.path))
+		if text == "" {
+			continue
+		}
+		if text = clip(text, perList); total+len(text) > allLists {
+			break
+		}
+		total += len(text)
+		parts = append(parts, fmt.Sprintf("### %s, changed %s\n%s", claude.ShortPath(f.path), f.at.Format("2006-01-02"), text))
+	}
+	if parts == nil {
+		return ""
+	}
+	return "## Open in the projects' TODO.md files\n\n" + strings.Join(parts, "\n\n") + "\n\n"
+}
+
+var (
+	heading = regexp.MustCompile(`^(#+)\s+(.*)$`)
+	doneRE  = regexp.MustCompile(`(?i)^\W*(done|finished|completed|zrobione|gotowe)\b`)
+	tickRE  = regexp.MustCompile(`^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[xX]\]|~~)`)
+)
+
+// openItems leaves out what is done: ticked items with what is below them, and sections
+// called "Done".
+func openItems(text string) string {
+	var out []string
+	section, item := 0, -1 // the level of a done heading, and the indent of a done item
+	for _, l := range lines(text) {
+		l = tidy(l)
+		if m := heading.FindStringSubmatch(l); m != nil {
+			if item = -1; section == 0 || len(m[1]) <= section {
+				if section = 0; doneRE.MatchString(m[2]) {
+					section = len(m[1])
+				}
+			}
+		}
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		if l == "" || section > 0 || item >= 0 && indent > item {
+			continue
+		}
+		if item = -1; tickRE.MatchString(l) {
+			item = indent
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
 // newWork says whether something happened since then.
 func (c *Config) newWork(since time.Time, scope Scope) bool {
 	files, notes := c.workFiles(since, scope)
-	return len(notes) > 0 || c.Vault != "" && len(changedSince([]string{c.vaultTodo()}, since)) > 0 ||
+	return len(notes) > 0 || len(changedSince(c.folderLists(), since)) > 0 || c.Vault != "" && len(changedSince([]string{c.vaultTodo()}, since)) > 0 ||
 		slices.ContainsFunc(files, func(f changedFile) bool { _, ok := c.isWorkSession(f.path, scope); return ok })
 }
 

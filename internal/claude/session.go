@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -89,6 +90,7 @@ type Session struct {
 	ID    string
 	Cwd   string
 	Title string
+	Color string // of the prompt; "" or "default": none
 	View  View
 	Out   Sender // nil while claude is not running
 
@@ -119,7 +121,8 @@ type Session struct {
 	waits     map[string]string // task Claude waits for -> the tool call that started it
 	monitors  map[string]bool   // tasks started by the Monitor tool
 	nextID    int
-	asked     bool // for a title
+	answers   map[string]func(json.RawMessage, error) // to Query
+	asked     bool                                    // for a title
 	lastText  string
 }
 
@@ -161,6 +164,26 @@ func (s *Session) Stopped() {
 	}
 	s.Background, s.Agents = nil, nil
 	s.waits, s.unread = map[string]string{}, false
+	waiting := s.answers
+	s.answers = nil
+	for _, f := range waiting {
+		f(nil, errStopped)
+	}
+}
+
+var errStopped = errors.New("Claude is not running")
+
+// Query asks Claude Code for something; f gets the answer.
+func (s *Session) Query(subtype string, fields map[string]any, f func(json.RawMessage, error)) {
+	if s.Out == nil {
+		f(nil, errStopped)
+		return
+	}
+	if s.answers == nil {
+		s.answers = map[string]func(json.RawMessage, error){}
+	}
+	s.answers[fmt.Sprintf("%s-%d", subtype, s.nextID+1)] = f
+	s.control(subtype, fields)
 }
 
 func (s *Session) control(subtype string, fields map[string]any) {
@@ -260,7 +283,11 @@ var modeCycle = []string{"default", "acceptEdits", "plan", "auto"} // like Shift
 
 func (s *Session) CycleMode() {
 	i := max(0, slices.Index(modeCycle, s.Mode))
-	s.Mode = modeCycle[(i+1)%len(modeCycle)]
+	s.SetMode(modeCycle[(i+1)%len(modeCycle)])
+}
+
+func (s *Session) SetMode(mode string) {
+	s.Mode = mode
 	s.control("set_permission_mode", map[string]any{"mode": s.Mode})
 	s.View.Changed()
 }
@@ -761,6 +788,15 @@ func (s *Session) request(m *Message) {
 }
 
 func (s *Session) response(r *ControlResponse) {
+	if f := s.answers[r.RequestID]; f != nil {
+		delete(s.answers, r.RequestID)
+		if r.Subtype == "error" {
+			f(nil, errors.New(r.Error))
+		} else {
+			f(r.Response, nil)
+		}
+		return
+	}
 	kind, _, _ := strings.Cut(r.RequestID, "-")
 	if r.Subtype == "error" {
 		// A title, or the list of commands, is not worth a line in the conversation.

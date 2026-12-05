@@ -197,7 +197,7 @@ func TestHistoryAndChanges(t *testing.T) {
 		`{"type":"ai-title","aiTitle":"Greeting"}`,
 	}
 	os.WriteFile(path, []byte(strings.Join(rows, "\n")+"\n"), 0o600)
-	h := ReadHistory("sid")
+	h := ReadHistory("sid", "")
 	if len(h.Items) != 5 || h.Items[0].User.Text != "hello" || h.Items[1].Text != "one\n\ntwo" || !h.Items[2].Tool.Done ||
 		h.Items[3].User.Text != "/compact now" || *h.Items[4].Shell != (ShellItem{"ls", "a", ""}) {
 		t.Errorf("items %+v", h.Items)
@@ -211,5 +211,61 @@ func TestHistoryAndChanges(t *testing.T) {
 	}
 	if f := c.Files["/w/a"]; f == nil || f.Added != 2 || f.Removed != 1 || f.Edits[0].Tool != "Edit" {
 		t.Errorf("%+v", f)
+	}
+}
+
+func TestForkArgs(t *testing.T) {
+	o := Options{SessionID: "new", Fork: "old", At: "msg", Effort: "high", Dirs: []string{"/a b"}}
+	if got := strings.Join(o.args(), " "); !strings.Contains(got, "--session-id new --resume old --fork-session --resume-session-at msg --effort high --add-dir=/a b") {
+		t.Error(got)
+	}
+	o.Resume = true // it has a transcript of its own now
+	if got := strings.Join(o.args(), " "); !strings.Contains(got, "--resume new") || strings.Contains(got, "fork") {
+		t.Error(got)
+	}
+}
+
+func TestPoints(t *testing.T) {
+	ProjectsDir = t.TempDir()
+	path := filepath.Join(ProjectsDir, "-w", "sid.jsonl")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(strings.Join([]string{
+		`{"type":"user","uuid":"u0","message":{"role":"user","content":"too old"}}`,
+		`{"type":"user","uuid":"c","isCompactSummary":true,"message":{"role":"user","content":"summary"}}`,
+		`{"type":"user","uuid":"u1","message":{"role":"user","content":"hello"}}`,
+		`{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"hi"}]}}`,
+		`{"type":"user","uuid":"r","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"out"}]}}`,
+		`{"type":"assistant","uuid":"a2","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"done"}]}}`,
+		`{"type":"user","uuid":"u2","message":{"role":"user","content":"more"}}`,
+		`{"type":"assistant","uuid":"a3","message":{"id":"m3","role":"assistant","content":[{"type":"text","text":"later"}]}}`,
+		`{"type":"agent-color","agentColor":"red","sessionId":"sid"}`,
+	}, "\n")+"\n"), 0o644)
+	p := Points("sid")
+	if len(p) != 2 || p[0].ID != "u1" || p[0].Before != "" || p[1].ID != "u2" || p[1].Before != "a2" || p[1].Text != "more" {
+		t.Errorf("%+v", p)
+	}
+	h := ReadHistory("sid", "a2")
+	if n := len(h.Items); n == 0 || h.Items[n-1].Text != "done" || h.Color != "red" {
+		t.Errorf("%+v", h)
+	}
+	if h := ReadHistory("sid", "nowhere"); len(h.Items) != 0 || !h.Cut {
+		t.Errorf("%+v", h)
+	}
+}
+
+func TestQuery(t *testing.T) {
+	s, v, o, feed := start(t)
+	got := ""
+	s.Query("get_status", nil, func(d json.RawMessage, err error) { got += string(d) + fmt.Sprint(err) })
+	if !strings.Contains(o.sent[len(o.sent)-1], `"request_id":"get_status-1"`) {
+		t.Fatal(o.sent)
+	}
+	feed(`{"type":"control_response","response":{"subtype":"success","request_id":"get_status-1","response":{"a":1}}}`)
+	s.Query("get_plan", nil, func(_ json.RawMessage, err error) { got += " " + err.Error() })
+	feed(`{"type":"control_response","response":{"subtype":"error","request_id":"get_plan-2","error":"no"}}`)
+	s.Query("get_plan", nil, func(_ json.RawMessage, err error) { got += " " + err.Error() })
+	s.Stopped()
+	if got != `{"a":1}<nil> no Claude is not running` || len(v.log) != 0 {
+		t.Error(got, v.log)
 	}
 }

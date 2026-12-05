@@ -2,11 +2,13 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -35,20 +37,66 @@ type History struct {
 	Items  []Item
 	Cut    bool // there is more before it
 	Title  string
+	Color  string
 	Model  string
 	Used   int // context in use
 	Tokens int // used by the model calls read
 }
 
-// ReadHistory reads the conversation so far; an empty one if there is none.
-func ReadHistory(id string) *History {
+// Point is a prompt to go back to. Before is the message of Claude's that came before it.
+type Point struct {
+	ID, Before, Text string
+	Time             time.Time
+}
+
+// Points are the prompts since the conversation was last compacted.
+func Points(id string) (out []Point) {
+	f, err := os.Open(FindTranscript(id))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	before := ""
+	lines(f, func(line []byte) {
+		var r record
+		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) ||
+			decode(line, &r) != nil || r.Message == nil || r.IsSidechain {
+			return
+		}
+		switch {
+		case r.IsCompact:
+			out, before = nil, ""
+		case r.Type == "assistant":
+			before = r.UUID
+		case r.Type == "user" && !r.IsMeta:
+			c := r.Message.Content
+			if _, shell := parseShell(c.Text("\n")); shell {
+				return
+			}
+			var texts []string
+			for _, b := range c.Blocks {
+				if t := promptText(b.Text); b.Type == "text" && t != "" {
+					texts = append(texts, t)
+				}
+			}
+			if len(texts) > 0 {
+				out = append(out, Point{r.UUID, before, strings.Join(texts, "\n"), r.Timestamp})
+			}
+		}
+	})
+	return out
+}
+
+// ReadHistory reads the conversation so far, or until the message at; an empty one if there
+// is none.
+func ReadHistory(id, at string) *History {
 	h := &History{}
 	path := FindTranscript(id)
 	if path == "" {
 		return h
 	}
 	if info, err := ReadInfo(path); err == nil {
-		h.Title = info.Title
+		h.Title, h.Color = info.Title, info.Color
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -62,6 +110,7 @@ func ReadHistory(id string) *History {
 	data, cut := readTail(f, st.Size(), historyBytes)
 	var rows []record
 	tokens := map[string]int{}
+	past := false
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) {
 			continue
@@ -71,11 +120,19 @@ func ReadHistory(id string) *History {
 			r.Type != "user" && r.Type != "assistant" {
 			continue
 		}
+		if at != "" && past {
+			break
+		}
+		past = at != "" && r.UUID == at
 		rows = append(rows, r)
 		if u := r.Message.Usage; u != nil && r.Message.Model != "<synthetic>" && u.Context() > 0 {
 			tokens[r.Message.ID] = max(tokens[r.Message.ID], u.Total())
 			h.Model, h.Used = r.Message.Model, u.Context()
 		}
+	}
+	if at != "" && !past { // it is further back than what was read
+		h.Cut = true
+		return h
 	}
 	for _, n := range tokens {
 		h.Tokens += n
@@ -146,6 +203,7 @@ func (s *Session) Resume(h *History) {
 	if h.Title != "" {
 		s.Title = h.Title
 	}
+	s.Color = cmp.Or(h.Color, s.Color)
 	s.Model, s.ContextUsed, s.oldTokens = h.Model, h.Used, h.Tokens
 }
 

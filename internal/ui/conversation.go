@@ -47,6 +47,10 @@ type Conversation struct {
 	closed    bool
 	endClicks func()
 	model     string
+	effort    string
+	dirs      []string // that Claude can use too
+	fork, at  string   // the session this one goes on from, and its last message (or "")
+	answers   []*textRow
 	icon      string // of its tab
 	list      *gtk.ListBox
 	scroll    *gtk.ScrolledWindow
@@ -222,8 +226,13 @@ func (c *Conversation) Open() {
 	}
 	c.opened = true
 	if c.resume {
-		c.load()
+		c.load(c.S.ID, "")
+	} else if c.fork != "" {
+		title, color := c.S.Title, c.S.Color
+		c.load(c.fork, c.at)
+		c.S.Title, c.S.Color = cmp.Or(title, c.S.Title), cmp.Or(color, c.S.Color)
 	}
+	c.showColor()
 	c.start()
 }
 
@@ -351,7 +360,7 @@ func (c *Conversation) start() {
 	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
-		Mode: c.S.Mode, Env: c.env()},
+		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at},
 		func(m *claude.Message) {
 			c.later(func() {
 				if c.proc == proc {
@@ -372,6 +381,9 @@ func (c *Conversation) start() {
 	}
 	c.proc = proc
 	c.S.Started(proc)
+	if !c.resume && c.fork != "" && c.S.Title != "" {
+		c.S.Rename(c.S.Title) // else it has the other one's name
+	}
 	if c.vault != nil {
 		c.vault.Want()
 	}
@@ -498,10 +510,11 @@ func (c *Conversation) toBottom() {
 
 func (c *Conversation) forget() {
 	c.texts, c.tools, c.cards = map[string]*textRow{}, map[string]*toolRow{}, nil
+	c.answers = nil
 }
 
-func (c *Conversation) load() {
-	h := claude.ReadHistory(c.S.ID)
+func (c *Conversation) load(id, at string) {
+	h := claude.ReadHistory(id, at)
 	c.S.Resume(h)
 	if h.Cut {
 		c.add(noteRow("Earlier messages are not shown", false))
@@ -517,7 +530,9 @@ func (c *Conversation) load() {
 			r.finish(it.Shell.Out, it.Shell.Err)
 			c.add(r)
 		default:
-			c.add(newTextRow(it.Text, c.S.Cwd))
+			r := newTextRow(it.Text, c.S.Cwd)
+			c.answers = append(c.answers, r)
+			c.add(r)
 		}
 	}
 	c.bar.update()
@@ -533,7 +548,9 @@ func (c *Conversation) AssistantText(id, text string) {
 	}
 	r := newTextRow(text, c.S.Cwd)
 	c.texts[id] = r
+	c.answers = append(c.answers, r)
 	c.add(r)
+	c.offerTerminal(text)
 }
 
 // stickAtEnd follows new messages if the end is in view.
@@ -730,6 +747,9 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		case c.S.Busy:
 			c.S.Interrupt()
 		case time.Since(c.escAt) < 800*time.Millisecond:
+			if c.entry.empty() && len(c.images) == 0 {
+				c.rewind()
+			}
 			c.clearInput()
 			c.escAt = time.Time{}
 		default:
@@ -884,41 +904,12 @@ func (c *Conversation) hint(text string, ms uint) {
 }
 
 // Commands that Claude Code has in the terminal only.
-var ownCommands = []claude.Command{
-	{Name: "login", Description: "Log in to Claude, or with another login"},
-	{Name: "rename", Description: "Give this session a name", ArgumentHint: "[name]"},
-	{Name: "resume", Description: "Open an earlier session"},
-}
-
-func (c *Conversation) ownCommand(text string) bool {
-	name, arg, _ := strings.Cut(text, " ")
-	arg = strings.TrimSpace(arg)
-	if c.pane == nil {
-		return false
-	}
-	w := c.pane.win
-	switch {
-	case text == "/login":
-		c.logIn()
-	case name == "/rename" && arg != "":
-		c.S.Rename(arg)
-	case name == "/rename":
-		w.rename(c)
-	case text == "/resume":
-		w.launchTab()
-	default:
-		return false
-	}
-	return true
-}
-
 func (c *Conversation) submit() {
 	if !c.shell && strings.HasPrefix(c.entry.text(), "!") {
 		c.setPrompt(c.entry.text(), true) // pasted with its "!"
 	}
 	shell, text := c.shell, strings.TrimSpace(c.entry.ed.Full(c.entry.text()))
 	if !shell && c.ownCommand(text) {
-		c.setPrompt("", true)
 		return
 	}
 	switch {

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -142,7 +141,7 @@ func (s *suggestions) fill() {
 	s.clear()
 	s.inserts = nil
 	if s.word[0] == '/' {
-		for _, cmd := range claude.RankedNames(append(slices.Clone(s.c.S.Commands), ownCommands...), s.word[1:], func(c claude.Command) string { return c.Name }) {
+		for _, cmd := range claude.RankedNames(s.c.allCommands(), s.word[1:], func(c claude.Command) string { return c.Name }) {
 			if cmd.Name == "" || s.n == suggested {
 				continue
 			}

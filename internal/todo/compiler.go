@@ -490,6 +490,7 @@ func (t *Compiler) compile() {
 	t.Changed()
 	go func() {
 		work, ends := t.gather(since, offsets, scope)
+		work = t.projectLists(scope) + work
 		finished := t.finishedText()
 		mine, now := t.myMergeRequests()
 		maps.Copy(states, now)

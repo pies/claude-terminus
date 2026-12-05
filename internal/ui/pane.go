@@ -28,7 +28,8 @@ func (c *Conversation) folder() string { return c.S.Cwd }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent()}
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent(),
+		Color: c.S.Color, Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
 // pane is a part of the window with tabs of its own.
@@ -343,7 +344,9 @@ func (p *pane) restore(t tabState) {
 	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
 	c.icon = t.Icon
-	c.S.Title = t.Title
+	c.S.Title, c.S.Color = t.Title, t.Color
+	c.effort, c.dirs, c.fork, c.at = t.Effort, t.Dirs, t.Fork, t.At
+	c.showColor()
 	if t.Mode != "" {
 		c.S.Mode = t.Mode
 	}

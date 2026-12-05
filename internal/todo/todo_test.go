@@ -111,6 +111,9 @@ func TestCompile(t *testing.T) {
 	write("projects/-play/s2.jsonl", `{"type":"user","cwd":"`+home+`/play","timestamp":"`+now+`","message":{"role":"user","content":"secret game"}}
 `)
 	write("vault/note.md", "a note in the vault")
+	write("work/shop/TODO.md", "# Shop\n\n- [ ] sell more\n- [x] open the door\n  with a key\n\n## Done\n\n- painted it\n\n### 2025\n- built it\n\n## Ideas\n\n1. a cafe\n")
+	write("work/shop/node_modules/TODO.md", "- [ ] not ours")
+	write("play/TODO.md", "- [ ] win the game")
 	posts := make(chan func(), 20)
 	c := NewCompiler(&Config{Folder: filepath.Join(home, "work"), Source: write("notes.md", "- shop\n- cable\n"),
 		Target: write("claude.md", sample), Vault: filepath.Join(home, "vault")})
@@ -135,13 +138,18 @@ func TestCompile(t *testing.T) {
 	if c.Error != "" || c.busy || c.Text() != "- Releases\n  - shop 1.3\n\n- Ideas\n  - dark mode\n" {
 		t.Fatalf("%s %s", c.Error, c.Text())
 	}
-	for _, s := range []string{"Engineer: deploy the shop\nClaude: Deployed.", "a note in the vault", "- cable", "- buy a cable"} {
+	for _, s := range []string{"Engineer: deploy the shop\nClaude: Deployed.", "a note in the vault", "- cable", "- buy a cable", "# Shop\n- [ ] sell more\n## Ideas\n1. a cafe\n"} {
 		if !strings.Contains(message, s) {
 			t.Errorf("no %q in %s", s, message)
 		}
 	}
-	if strings.Contains(message, "secret game") {
-		t.Error("a private session")
+	for _, s := range []string{"secret game", "win the game", "not ours", "with a key", "painted", "built it"} {
+		if strings.Contains(message, s) {
+			t.Errorf("%q in %s", s, message)
+		}
+	}
+	if got := c.listsOf(filepath.Join(home, "play", "deep")); len(got) != 1 {
+		t.Error(got)
 	}
 	if len(c.Closed()) != 1 || len(c.State.Questions) != 1 || c.State.Changes[0] != "Shop is out" || c.State.Offsets["s1"] == 0 {
 		t.Errorf("%+v", c.State)

@@ -18,6 +18,7 @@ import (
 // SessionInfo is what a transcript (~/.claude/projects/<dir>/<session-id>.jsonl) says of its
 // session.
 type SessionInfo struct {
+	Color  string    // of the prompt (/color)
 	ID     string    `json:"id"`
 	Path   string    `json:"path"`
 	Time   time.Time `json:"time"`
@@ -62,6 +63,8 @@ type record struct {
 	IsCompact     bool            `json:"isCompactSummary"`
 	CustomTitle   string          `json:"customTitle"`
 	AITitle       string          `json:"aiTitle"`
+	Color         string          `json:"agentColor"`
+	UUID          string          `json:"uuid"`
 	Message       *APIMessage     `json:"message"`
 	ToolUseResult json.RawMessage `json:"toolUseResult"`
 }
@@ -115,6 +118,13 @@ func ReadInfo(path string) (*SessionInfo, error) {
 	}
 	if info.Title == "" {
 		info.Title = aiTitle
+	}
+	for _, line := range slices.Backward(rows) {
+		var r record
+		if bytes.Contains(line, []byte(`"agent-color"`)) && decode(line, &r) == nil && r.Type == "agent-color" {
+			info.Color = r.Color
+			break
+		}
 	}
 	return info, nil
 }

@@ -15,6 +15,7 @@ A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal
 - **Usage limits** in the header, for the account of the current tab.
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
 - **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). Nothing waits for it to start. The app asks for your YubiKey or passphrase in a strip under the header, when Claude needs it and you are there.
+- **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
 - **To Do** (optional): a list that Claude keeps up to date from your own notes, your sessions, Jira and GitLab.
 
 All shortcuts are in the main menu (Ctrl+?).
@@ -68,6 +69,8 @@ The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. O
 | `gitlab` | read your merge requests, with `glab` |
 | `open_tasks`, `finished_tasks` | Jira queries, read with `twg` |
 | `not_mine` | Jira statuses that leave you nothing to do |
+
+The open items of your projects' `TODO.md` files are in the list too: those in `folder`, up to two levels below it, and where you had sessions in the last week. They are only read.
 
 The list is updated while its tab is open, by a Claude without any tools. What is in these sources is sent to it.
 

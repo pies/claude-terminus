@@ -33,6 +33,7 @@ var shortcuts = []struct {
 	{"Conversation", []shortcut{
 		{"New line in the prompt", "", []string{"<Shift>Return"}},
 		{"Stop Claude", "", []string{"Escape"}},
+		{"Go back to an earlier prompt", "", []string{"Escape Escape"}},
 		{"Run Claude's command in the background", "", []string{"<Ctrl>b"}},
 		{"Permission mode", "", []string{"<Shift>Tab"}},
 		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
