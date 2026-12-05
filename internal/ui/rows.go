@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -199,7 +200,7 @@ func userRow(text string, images []string, cwd string) *gtk.ListBoxRow {
 	box := vbox(6, "conv-user")
 	box.SetHAlign(gtk.AlignStart)
 	for _, data := range images {
-		if p := picture(data, 240); p != nil {
+		if p := picture(data, 120); p != nil {
 			box.Append(p)
 		}
 	}
@@ -314,7 +315,7 @@ func (t *toolRow) build() {
 		box.Append(t.text(diffView(a.Changes, t.cwd)))
 	}
 	for _, data := range a.Images {
-		if p := picture(data, 240); p != nil {
+		if p := picture(data, 120); p != nil {
 			box.Append(p)
 		}
 	}
@@ -456,5 +457,12 @@ func picture(data string, height int) gtk.Widgetter {
 	click := gtk.NewGestureClick()
 	click.ConnectReleased(func(int, float64, float64) { showPicture(texture, "", p) })
 	p.AddController(click)
-	return p
+	// It asks for the height that it would have at the full width of its row.
+	clamp := adw.NewClamp()
+	clamp.SetUnit(adw.LengthUnitPx)
+	clamp.SetMaximumSize(int(max(1, w*scale)))
+	clamp.SetTighteningThreshold(int(max(1, w*scale)))
+	clamp.SetHAlign(gtk.AlignStart)
+	clamp.SetChild(p)
+	return clamp
 }
