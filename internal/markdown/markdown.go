@@ -335,3 +335,25 @@ func Finished(text string) string {
 	}
 	return strings.TrimRight(text[:end], " \r\n")
 }
+
+// PlainStart is the start of a Markdown text, without the marks, at most n characters long.
+func PlainStart(text string, n int) string {
+	var words []string
+	code := false
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") {
+			code = !code
+			continue
+		}
+		line = strings.TrimLeft(line, "#>-*+ ")
+		if line != "" && !code && !strings.HasPrefix(line, "|") {
+			words = append(words, strings.Fields(strings.NewReplacer("**", "", "`", "", "__", "").Replace(line))...)
+		}
+	}
+	out := strings.Join(words, " ")
+	if r := []rune(out); len(r) > n {
+		out = strings.TrimSpace(string(r[:n-1])) + "…"
+	}
+	return out
+}

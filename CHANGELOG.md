@@ -1,5 +1,9 @@
 # What's New
 
+## 1.1.0
+
+- A desktop notification when Claude is done comes only with a full answer (the ones with an orange dot), and shows its start. Questions and stops still notify.
+
 ## 1.0.0
 
 The first release, with builds to download.

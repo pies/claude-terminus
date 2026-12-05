@@ -53,6 +53,7 @@ type Conversation struct {
 	dirs       []string // that Claude can use too
 	fork, at   string   // the session this one goes on from, and its last message (or "")
 	answers    []*textRow
+	turnFrom   int // the answers since the last prompt start here
 	home       *Window // of a session that started without a tab
 	watch      func()  // called when something changed, for who waits for its end; or nil
 	icon       string  // of its tab
@@ -738,6 +739,17 @@ func (c *Conversation) Reset() {
 	c.login = nil
 }
 
+// fullAnswer is the last full answer (the ones with an accent dot) since the last prompt; "" if
+// there is none.
+func (c *Conversation) fullAnswer() string {
+	for i := len(c.answers) - 1; i >= min(c.turnFrom, len(c.answers)); i-- {
+		if t := c.answers[i].text; markdown.IsFullAnswer(t) {
+			return t
+		}
+	}
+	return ""
+}
+
 func (c *Conversation) Finished() {
 	if !c.S.Interrupted {
 		c.OnAttention("finished")
@@ -1076,6 +1088,7 @@ func (c *Conversation) send(text string) {
 		data = append(data, i.Data)
 	}
 	c.stick = true
+	c.turnFrom = len(c.answers)
 	c.add(userRow(text, data, c.S.Cwd))
 	c.S.Prompt(text, images)
 }

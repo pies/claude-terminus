@@ -20,6 +20,7 @@ import (
 
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
@@ -282,7 +283,8 @@ func (a *App) openIDs() []string {
 	return ids
 }
 
-// attention marks a tab nobody looks at, and notifies if its window is not in use.
+// attention marks a tab nobody looks at, and notifies if its window is not in use: of a question,
+// a stop, and of an end only with a full answer, which it shows the start of.
 func (a *App) attention(c *Conversation, what string) {
 	p := c.pane
 	if p == nil || p.win.IsActive() && p.current() == c {
@@ -309,7 +311,11 @@ func (a *App) attention(c *Conversation, what string) {
 		n.SetBody("Stopped: " + c.S.Error)
 		n.SetPriority(gio.NotificationPriorityHigh)
 	default:
-		n.SetBody("Claude is done")
+		answer := c.fullAnswer()
+		if answer == "" {
+			return
+		}
+		n.SetBody(markdown.PlainStart(answer, 200))
 	}
 	n.SetDefaultActionAndTarget("app.focus-session", glibv2.NewVariantString(c.S.ID))
 	n.AddButtonWithTarget("Open", "app.focus-session", glibv2.NewVariantString(c.S.ID))
