@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -435,6 +436,39 @@ func diffView(changes []claude.Change, cwd string) *gtk.TextView {
 }
 
 // picture is a thumbnail, at most this high.
+// shownPictures are the pictures in conversations, by their widget.
+var shownPictures = map[uintptr]gdk.Texturer{}
+
+// picturesAround are the pictures of the conversation that a picture is in, and its place
+// among them; nil if it is in none.
+func picturesAround(from gtk.Widgetter) ([]gdk.Texturer, int) {
+	list := gtk.BaseWidget(from).Parent()
+	for list != nil && !gtk.BaseWidget(list).HasCSSClass("conv-list") {
+		list = gtk.BaseWidget(list).Parent()
+	}
+	if list == nil {
+		return nil, 0
+	}
+	var all []gdk.Texturer
+	at, want := 0, glib.InternObject(from).Native()
+	var walk func(w gtk.Widgetter)
+	walk = func(w gtk.Widgetter) {
+		for c := gtk.BaseWidget(w).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+			key := glib.InternObject(c).Native()
+			if t := shownPictures[key]; t != nil {
+				if key == want {
+					at = len(all)
+				}
+				all = append(all, t)
+			} else {
+				walk(c)
+			}
+		}
+	}
+	walk(list)
+	return all, at
+}
+
 func picture(data string, height int) gtk.Widgetter {
 	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
@@ -456,6 +490,9 @@ func picture(data string, height int) gtk.Widgetter {
 	p.SetCursorFromName("pointer")
 	click := gtk.NewGestureClick()
 	click.ConnectReleased(func(int, float64, float64) { showPicture(texture, "", p) })
+	key := glib.InternObject(p).Native()
+	shownPictures[key] = texture
+	p.ConnectDestroy(func() { delete(shownPictures, key) })
 	p.AddController(click)
 	// It asks for the height that it would have at the full width of its row.
 	clamp := adw.NewClamp()

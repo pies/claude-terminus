@@ -14,7 +14,8 @@ import (
 const maxScale = 8
 
 // viewer is a picture over the window, or in one of its own, to look at while Claude goes on.
-// Scroll, pinch, + - 0 or a double click zoom, dragging moves it, Esc, Ctrl+W or a click next
+// Scroll, pinch, + - 0 or a double click zoom, Left and Right go
+// to the conversation's other pictures, dragging moves it, Esc, Ctrl+W or a click next
 // to it closes.
 type viewer struct {
 	*adw.ToolbarView
@@ -27,11 +28,11 @@ type viewer struct {
 	pic     *gtk.Picture
 	scroll  *gtk.ScrolledWindow
 	label   *gtk.Label
+	step    func(by int) // to another picture, or nil
 }
 
 func newViewer(texture gdk.Texturer) *viewer {
-	t := gdk.BaseTexture(texture)
-	v := &viewer{ToolbarView: adw.NewToolbarView(), header: adw.NewHeaderBar(), texture: texture, w: float64(t.Width()), h: float64(t.Height()),
+	v := &viewer{ToolbarView: adw.NewToolbarView(), header: adw.NewHeaderBar(),
 		pic: gtk.NewPicture(), scroll: gtk.NewScrolledWindow(), label: label("", "osd", "viewer-zoom")}
 	v.pic.SetCanShrink(false)
 	v.pic.SetHAlign(gtk.AlignCenter)
@@ -48,10 +49,18 @@ func newViewer(texture gdk.Texturer) *viewer {
 	v.AddTopBar(v.header)
 	v.SetContent(over)
 	v.controllers()
+	v.set(texture)
 	for _, adj := range []*gtk.Adjustment{v.scroll.HAdjustment(), v.scroll.VAdjustment()} {
 		adj.NotifyProperty("page-size", func() { idle(v.draw) })
 	}
 	return v
+}
+
+// set shows another picture, all of it.
+func (v *viewer) set(texture gdk.Texturer) {
+	t := gdk.BaseTexture(texture)
+	v.texture, v.w, v.h, v.scale, v.shown = texture, float64(t.Width()), float64(t.Height()), 0, 0
+	v.draw()
 }
 
 // showPicture opens a picture over the window, as large as it is if it fits.
@@ -75,6 +84,16 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	d.AddCSSClass("viewer")
 	d.SetChild(v)
 	v.close = func() { d.Close() }
+	if all, at := picturesAround(from); len(all) > 1 && path == "" {
+		v.step = func(by int) {
+			if n := at + by; n >= 0 && n < len(all) {
+				at = n
+				v.set(all[at])
+				d.SetTitle(fmt.Sprintf("Picture %d of %d", at+1, len(all)))
+			}
+		}
+		v.step(0)
+	}
 	d.AddController(v.keys())
 	outside := false
 	click := gtk.NewGestureClick() // the dialog is as large as the window, with the rest dimmed
@@ -90,7 +109,7 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	})
 	d.AddController(click)
 	v.header.PackStart(iconButton("window-new-symbolic", "Open in a window of its own", func() {
-		w, win := newViewer(texture), adw.NewWindow()
+		w, win := newViewer(v.texture), adw.NewWindow()
 		w.scale = v.scale
 		win.SetTitle(title)
 		win.SetApplication(root.Application())
@@ -145,6 +164,7 @@ func (v *viewer) controllers() {
 
 func (v *viewer) keys() *gtk.EventControllerKey {
 	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture) // before the arrows move the focus
 	keys.ConnectKeyPressed(func(key, _ uint, mods gdk.ModifierType) bool {
 		switch key {
 		case gdk.KEY_plus, gdk.KEY_equal, gdk.KEY_KP_Add:
@@ -153,6 +173,11 @@ func (v *viewer) keys() *gtk.EventControllerKey {
 			v.zoom(v.now()/1.25, -1, -1)
 		case gdk.KEY_0, gdk.KEY_KP_0:
 			v.zoom(0, -1, -1)
+		case gdk.KEY_Left, gdk.KEY_Right:
+			if v.step == nil || mods&(gdk.ControlMask|gdk.ShiftMask|gdk.AltMask) != 0 {
+				return false
+			}
+			v.step(map[uint]int{gdk.KEY_Left: -1, gdk.KEY_Right: 1}[key])
 		case gdk.KEY_Escape:
 			v.close()
 		case gdk.KEY_w:
