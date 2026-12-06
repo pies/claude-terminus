@@ -72,6 +72,8 @@ jobs:
           key 'keystroke "u" using control down'; sleep 0.5
           key 'keystroke "," using command down'; sleep 2; screencapture -x shots/2-preferences.png
           key 'key code 53'; sleep 1
+          # Typed fast, as a person would: keys at the same millisecond get the first one's text
+          # (GTK's macOS input method finds a key's event by its time).
           key 'keystroke "/color"'; sleep 1; screencapture -x shots/3a-color-typed.png; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
           key 'key code 53'; sleep 1
           key 'keystroke "s" using {command down, shift down}'; sleep 2; screencapture -x shots/4-sessions.png

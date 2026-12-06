@@ -2,11 +2,11 @@
 package ui
 
 import (
-	"log/slog"
 	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
