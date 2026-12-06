@@ -341,13 +341,17 @@ func (w *Window) newTodoView() *todoView {
 	use := func(what string) {
 		using = what
 		v.entry.SetHExpand(what == "add")
-		v.entry.SetWidthChars(map[bool]int{true: 6, false: 14}[what == "search"])
+		rest := 14 // at rest; less where there is no room for the switch's label either
+		if !labelRoom {
+			rest = 8
+		}
+		v.entry.SetWidthChars(map[bool]int{true: 6, false: rest}[what == "search"])
 		v.search.SetHExpand(what == "search")
-		v.search.SetObjectProperty("max-width-chars", map[string]int{"": 14, "add": 6, "search": -1}[what])
+		v.search.SetObjectProperty("max-width-chars", map[string]int{"": rest, "add": 6, "search": -1}[what])
 		space.SetVisible(what == "")
 		doneLabel.SetVisible(labelRoom && what == "")
 	}
-	showLabel = func(on bool) { labelRoom = on; doneLabel.SetVisible(on && using == "") }
+	showLabel = func(on bool) { labelRoom = on; use(using) }
 	// The field has the focus when the tab opens, so it grows when it is clicked or typed in.
 	click := gtk.NewGestureClick()
 	click.SetPropagationPhase(gtk.PhaseCapture)

@@ -2,7 +2,7 @@
 
 A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code) without a terminal: tabs, splits and projects full of conversations. Written in Go with GTK 4 and libadwaita. It runs the `claude` you have installed, with your settings, skills, MCP servers and login.
 
-![A conversation](docs/conversation.png)
+![A conversation, with the To Do list beside it](docs/conversation.png)
 
 ## What it does
 
