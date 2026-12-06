@@ -42,6 +42,10 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          # A new GTK needs a new Go build cache: cgo's link flags stay in the old one.
+          cache-dependency-path: |
+            go.sum
+            packaging/macos/build-gtk.sh
       - name: Test
         run: go test ./internal/...
       - name: Build
