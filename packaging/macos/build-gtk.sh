@@ -11,10 +11,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig:$here/pkgconfig"
 export PKG_CONFIG_PATH=
 export PATH="$prefix/bin:$PATH"
-export CMAKE_PREFIX_PATH="$prefix"
-# Meson also asks CMake, which finds Homebrew's (its libtiff, for librsvg).
-export CMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local"
 work=$(mktemp -d)
+# Meson also asks CMake, which finds Homebrew's libraries (its libtiff, there for librsvg) past
+# any setting: a cmake that is not there makes Meson look only with pkg-config.
+mkdir -p "$work/bin"
+printf '#!/bin/sh\nexit 1\n' > "$work/bin/cmake"
+chmod +x "$work/bin/cmake"
+export PATH="$work/bin:$PATH"
 
 # name, release, then its meson options
 build() {
