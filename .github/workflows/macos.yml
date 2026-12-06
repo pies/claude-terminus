@@ -17,7 +17,7 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Install GTK, libadwaita and the bundling tools
-        run: brew install gtk4 libadwaita gobject-introspection pkgconf adwaita-icon-theme dylibbundler librsvg
+        run: brew install gtk4 libadwaita gobject-introspection pkgconf adwaita-icon-theme dylibbundler librsvg cliclick
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
@@ -28,25 +28,41 @@ jobs:
         run: ./build.sh -trimpath -ldflags=-s -o claude-terminus .
       - name: Make the app
         run: packaging/macos/bundle.sh claude-terminus 1.1.0 claude-terminus-macos-arm64.zip
-      - name: Open it, without Homebrew, and take a screenshot
+      - name: Open it, without Homebrew, with a made-up conversation, and record it
         run: |
+          # A stand-in claude that only waits, and a conversation to show.
+          printf '#!/bin/sh\n[ "$1" = --version ] && { echo "2.1 (stand-in)"; exit; }\nexec cat > /dev/null\n' > claude
+          sudo install -m 755 claude /usr/local/bin/claude
+          python3 .github/demo/session.py
+          sudo install -m 755 "$(brew --prefix)/bin/cliclick" /usr/local/bin/cliclick
           # The app must not need Homebrew's libraries or files: they are away meanwhile.
           brew=$(brew --prefix)
           sudo mv "$brew" "$brew-away"
-          mkdir -p logs
+          mkdir -p logs shots
+          key() { osascript -e "tell application \"System Events\" to $1" || echo "no keys: $1"; }
+          screencapture -x -V 45 shots/demo.mov &
           open --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
-          sleep 25
-          screencapture -x screenshot.png || true
+          sleep 12; screencapture -x shots/1-conversation.png
+          key 'keystroke "," using command down'; sleep 2; screencapture -x shots/2-preferences.png
+          key 'key code 53'; sleep 1
+          key 'keystroke "/color"'; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
+          key 'key code 53'; sleep 1
+          key 'keystroke "s" using {command down, shift down}'; sleep 2; screencapture -x shots/4-sessions.png
+          key 'key code 53'; sleep 1
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || echo "no dark mode"
+          sleep 5; screencapture -x shots/5-dark.png
+          wait
           pkill -x claude-terminus || true
           sleep 2
           sudo mv "$brew-away" "$brew"
-          cp -R ~/.local/state/claude-terminus/reports logs/ 2>/dev/null || true
+          for f in ~/.local/state/claude-terminus/reports/*; do [ -e "$f" ] && cp "$f" "logs/$(basename "$f" | tr ': ' '--')"; done
           cat logs/app.log || true
+          cat logs/*hang* 2>/dev/null | head -150 || true
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: macos-arm64
           path: |
             claude-terminus-macos-arm64.zip
-            screenshot.png
+            shots/
             logs/
