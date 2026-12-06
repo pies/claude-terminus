@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"log/slog"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -210,6 +211,9 @@ func (c *Conversation) composer() gtk.Widgetter {
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(keyval, _ uint, state gdk.ModifierType) bool {
+		if debugKeys {
+			slog.Info("key", "name", gdk.KeyvalName(keyval), "state", fmt.Sprintf("%#x", uint(state)), "mods", fmt.Sprintf("%#x", uint(state&gtk.AcceleratorGetDefaultModMask())))
+		}
 		return c.key(keyval, state&gtk.AcceleratorGetDefaultModMask())
 	})
 	c.entry.AddController(keys)
@@ -840,6 +844,9 @@ func (c *Conversation) copySelected() bool {
 	}
 	return text != ""
 }
+
+// debugKeys logs the prompt's key presses (TERMINUS_DEBUG_KEYS=1), to see what a system sends.
+var debugKeys = os.Getenv("TERMINUS_DEBUG_KEYS") != ""
 
 // --- the prompt ------------------------------------------------------------------------
 

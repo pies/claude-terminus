@@ -43,14 +43,21 @@ jobs:
           screencapture -x -V 45 shots/demo.mov &
           # The runner has no graphics card: OpenGL is emulated there, and its shaders take GTK
           # many seconds to compile. Cairo draws without them.
-          open --env GSK_RENDERER=cairo --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
+          open --env GSK_RENDERER=cairo --env TERMINUS_DEBUG_KEYS=1 --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
           sleep 1
           # Where the app spends its first seconds (it did not respond for 11 of them).
           sample claude-terminus 10 -file logs/sample-start.txt > /dev/null 2>&1 || echo "no sample"
           sleep 1; screencapture -x shots/1-conversation.png
+          for ch in h e l l o space slash c o l o r; do
+            case $ch in space) key 'keystroke " "';; slash) key 'keystroke "/"';; *) key "keystroke \"$ch\"";; esac
+            sleep 0.3
+          done
+          sleep 1; screencapture -x shots/1b-typed.png
+          key 'key code 53'; key 'key code 53'; sleep 0.5
+          key 'keystroke "u" using control down'; sleep 0.5
           key 'keystroke "," using command down'; sleep 2; screencapture -x shots/2-preferences.png
           key 'key code 53'; sleep 1
-          key 'keystroke "/color"'; sleep 1; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
+          key 'keystroke "/color"'; sleep 1; screencapture -x shots/3a-color-typed.png; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
           key 'key code 53'; sleep 1
           key 'keystroke "s" using {command down, shift down}'; sleep 2; screencapture -x shots/4-sessions.png
           key 'key code 53'; sleep 1
