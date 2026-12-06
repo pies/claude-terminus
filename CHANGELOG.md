@@ -6,6 +6,7 @@
 - To Do: the switch that hides done items is labelled **Show done**. "Add a task" and Search are small, and the one you use takes the room.
 - To Do: tasks without a theme no longer have an empty line above them; a thin line sets them apart.
 - To Do: themes start with a capital letter, also names written in lowercase ("Vipserv"), but not ones such as "iPhone".
+- Claude's messages show the time they came. Work items such as Bash and Read show theirs when you point at them.
 
 ## 1.1.1
 

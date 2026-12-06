@@ -196,7 +196,7 @@ func (c *Conversation) allCommands() []claude.Command {
 func (c *Conversation) reply(command, text string) *textRow {
 	c.stick = true
 	c.add(userRow(command, nil, c.S.Cwd))
-	r := newTextRow(text, c.S.Cwd)
+	r := newTextRow(text, c.S.Cwd, "")
 	c.add(r)
 	return r
 }

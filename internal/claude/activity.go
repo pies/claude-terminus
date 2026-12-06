@@ -51,11 +51,15 @@ func Count(hunks []Hunk) (added, removed int) {
 }
 
 func newActivity(b Block, at time.Time) *Activity {
-	a := &Activity{ID: b.ID, Name: b.Name, Input: ParseArgs(b.Input)}
-	if !at.IsZero() {
-		a.Time = at.Local().Format("15:04")
+	return &Activity{ID: b.ID, Name: b.Name, Input: ParseArgs(b.Input), Time: clock(at)}
+}
+
+// clock is the time of day of a message, or nothing if it is not known.
+func clock(at time.Time) string {
+	if at.IsZero() {
+		return ""
 	}
-	return a
+	return at.Local().Format("15:04")
 }
 
 // finish adds the result of the call: its content block, and what Claude Code says of it.

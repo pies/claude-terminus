@@ -629,7 +629,7 @@ func (c *Conversation) load(id, at string) {
 			r.finish(it.Shell.Out, it.Shell.Err)
 			c.add(r)
 		default:
-			r := newTextRow(it.Text, c.S.Cwd)
+			r := newTextRow(it.Text, c.S.Cwd, it.Time)
 			c.answers = append(c.answers, r)
 			c.add(r)
 		}
@@ -652,7 +652,11 @@ func (c *Conversation) AssistantText(id, text string, whole bool) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	r := newTextRow(text, c.S.Cwd)
+	at := ""
+	if !strings.HasPrefix(id, "local-") { // not Claude's but a command's output
+		at = time.Now().Format("15:04")
+	}
+	r := newTextRow(text, c.S.Cwd, at)
 	c.texts[id] = r
 	c.answers = append(c.answers, r)
 	c.add(r)

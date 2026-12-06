@@ -20,6 +20,7 @@ const (
 type Item struct {
 	User  *UserItem
 	Text  string
+	Time  string // of a text, as 15:04
 	Tool  *Activity
 	Shell *ShellItem
 }
@@ -156,7 +157,7 @@ func ReadHistory(id, at string) *History {
 					if n := len(h.Items); text == r.Message.ID && n > 0 && h.Items[n-1].Text != "" {
 						h.Items[n-1].Text += "\n\n" + b.Text
 					} else {
-						h.Items = append(h.Items, Item{Text: b.Text})
+						h.Items = append(h.Items, Item{Text: b.Text, Time: clock(r.Timestamp)})
 					}
 					text = r.Message.ID
 				case "tool_use":

@@ -13,6 +13,9 @@ label.side-input { color: alpha(@window_fg_color, 0.8); }
 .conv-list > row.conv-tool { padding-top: 1px; padding-bottom: 1px; font-size: 0.88em; opacity: 0.65; }
 .conv-list > row.conv-tool:hover { opacity: 0.9; }
 .conv-tool .heading { font-weight: 600; }
+.conv-time { opacity: 0.45; }
+.conv-tool .conv-time { opacity: 0; }  /* a work item's time only on hover */
+.conv-list > row.conv-tool:hover .conv-time { opacity: 0.7; }
 .conv-tool image { -gtk-icon-size: 13px; }
 .conv-user { margin-top: 14px; margin-bottom: 14px; background-color: alpha(@window_fg_color, 0.08); border-radius: 14px; padding: 8px 14px; margin-right: 80px; }
 .conv-text { font-size: 1.02em; }

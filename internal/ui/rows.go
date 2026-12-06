@@ -166,7 +166,8 @@ type textRow struct {
 	waiting bool
 }
 
-func newTextRow(text, cwd string) *textRow {
+// newTextRow shows a message; one of Claude's has the time it came (the app's own have none).
+func newTextRow(text, cwd, at string) *textRow {
 	t := &textRow{box: vbox(8), cwd: cwd, text: text}
 	t.box.SetHExpand(true)
 	// The terminal's dot in front of each message.
@@ -176,6 +177,14 @@ func newTextRow(text, cwd string) *textRow {
 	outer := hbox(0)
 	outer.Append(dot)
 	outer.Append(t.box)
+	if at != "" {
+		when := label(at, "caption", "numeric", "conv-time")
+		when.SetVAlign(gtk.AlignStart)
+		when.SetMarginStart(12)
+		when.SetMarginEnd(2)
+		when.SetMarginTop(3)
+		outer.Append(when)
+	}
 	t.ListBoxRow = row(outer, "conv-ai")
 	t.render()
 	return t
@@ -290,7 +299,7 @@ func newToolRow(a *claude.Activity, cwd string) *toolRow {
 	sum.SetTooltipText(text)
 	head.Append(sum)
 	head.Append(t.status)
-	head.Append(label(a.Time, "caption", "dim-label", "numeric"))
+	head.Append(label(a.Time, "caption", "numeric", "conv-time")) // shown on hover
 	t.expander.SetLabelWidget(head)
 	t.expander.NotifyProperty("expanded", func() {
 		if t.expander.Expanded() && !t.built {
