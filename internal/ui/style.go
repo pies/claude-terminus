@@ -46,6 +46,9 @@ func NewStyle() *Style {
 // iface is GNOME's interface settings; nil where they are not installed (macOS), as GSettings
 // would stop the app for a schema it does not know.
 var iface = func() *gio.Settings {
+	if mac { // (GLib may have no schemas at all there, which its lookup does not take)
+		return nil
+	}
 	if src := gio.SettingsSchemaSourceGetDefault(); src != nil && src.Lookup("org.gnome.desktop.interface", true) != nil {
 		return gio.NewSettings("org.gnome.desktop.interface")
 	}

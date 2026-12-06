@@ -42,10 +42,13 @@ jobs:
           key() { osascript -e "tell application \"System Events\" to $1" || echo "no keys: $1"; }
           screencapture -x -V 45 shots/demo.mov &
           open --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
-          sleep 12; screencapture -x shots/1-conversation.png
+          sleep 1
+          # Where the app spends its first seconds (it did not respond for 11 of them).
+          sample claude-terminus 10 -file logs/sample-start.txt > /dev/null 2>&1 || echo "no sample"
+          sleep 1; screencapture -x shots/1-conversation.png
           key 'keystroke "," using command down'; sleep 2; screencapture -x shots/2-preferences.png
           key 'key code 53'; sleep 1
-          key 'keystroke "/color"'; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
+          key 'keystroke "/color"'; sleep 1; key 'key code 36'; sleep 2; screencapture -x shots/3-colors.png
           key 'key code 53'; sleep 1
           key 'keystroke "s" using {command down, shift down}'; sleep 2; screencapture -x shots/4-sessions.png
           key 'key code 53'; sleep 1
