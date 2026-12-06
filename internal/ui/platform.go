@@ -123,7 +123,7 @@ func (a *App) macMenus() {
 			{{"Larger Text", "app.zoom-in"}, {"Smaller Text", "app.zoom-out"}, {"Normal Text", "app.zoom-reset"}},
 		}},
 		{"Help", [][][2]string{
-			{{"Keyboard Shortcuts", "app.shortcuts"}, {"Check Setup…", "app.check-setup"}, {"Report a Problem…", "app.report-bug"}},
+			{{"Keyboard Shortcuts", "app.shortcuts"}, {"What's New", "app.whats-new"}, {"Check Setup…", "app.check-setup"}, {"Report a Problem…", "app.report-bug"}},
 		}},
 	} {
 		menu := gio.NewMenu()

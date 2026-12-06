@@ -33,7 +33,8 @@ type App struct {
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
 	imported    bool
-	checked     bool // the programs the app runs, at the first start
+	checked     bool   // the programs the app runs, at the first start
+	seen        string // the version whose news were offered last
 	vaults      *vault.Server
 	vaultAsked  bool
 	vaultWarned map[*vault.Vault]bool
@@ -102,6 +103,7 @@ type state struct {
 	Mode     string         `json:"mode,omitempty"`     // of new tabs
 	Imported bool           `json:"imported,omitempty"` // Claude Terminal's projects were copied
 	Checked  bool           `json:"checked,omitempty"`  // see checkSetup
+	Seen     string         `json:"seen,omitempty"`     // see offerWhatsNew
 	Windows  []windowState  `json:"windows"`
 	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
@@ -130,7 +132,7 @@ func (a *App) Show() *Window {
 		a.exportStatus()
 		var st state
 		claude.ReadJSON(stateFile(), &st)
-		a.account, a.browser, a.checked = st.Account, st.Browser, st.Checked
+		a.account, a.browser, a.checked, a.seen = st.Account, st.Browser, st.Checked, st.Seen
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
@@ -172,6 +174,7 @@ func (a *App) Show() *Window {
 		a.readUsage()
 		a.watchProgram()
 		a.showProblems()
+		a.offerWhatsNew(w)
 		a.checkSetup(false)
 	}
 	return w
@@ -253,6 +256,7 @@ func (a *App) actions() {
 	})
 	add("preferences", a.showPreferences)
 	add("check-setup", func() { a.checkSetup(true) })
+	add("whats-new", func() { a.showWhatsNew("") })
 	if mac {
 		a.macMenus()
 	}
@@ -346,7 +350,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked, Seen: a.seen}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

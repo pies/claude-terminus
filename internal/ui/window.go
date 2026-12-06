@@ -107,7 +107,7 @@ func (w *Window) mainMenu() *gtk.MenuButton {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"New Window", "app.new-window"}, {"All Sessions…", "win.all-sessions"}, {"Projects…", "win.projects"}},
-		{{"Preferences", "app.preferences"}, {"Keyboard Shortcuts", "app.shortcuts"}, {"Check Setup…", "app.check-setup"}, {"Report a Problem…", "app.report-bug"}, {"Quit", "app.quit"}},
+		{{"Preferences", "app.preferences"}, {"Keyboard Shortcuts", "app.shortcuts"}, {"What's New", "app.whats-new"}, {"Check Setup…", "app.check-setup"}, {"Report a Problem…", "app.report-bug"}, {"Quit", "app.quit"}},
 	} {
 		part := gio.NewMenu()
 		for _, item := range section {

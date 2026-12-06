@@ -1,5 +1,9 @@
 # What's New
 
+## 1.2.0
+
+- The first start of a new version offers its notes. **What's New** in the main menu shows them all.
+
 ## 1.1.1
 
 - Mac: an open menu in the menu bar no longer makes the app report that it stopped responding.

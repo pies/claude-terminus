@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"os"
@@ -20,6 +21,9 @@ import (
 
 const appID = "local.pies.ClaudeTerminus"
 
+//go:embed CHANGELOG.md
+var changelog string
+
 func main() {
 	// Started from a Claude Code session, its variables would change how ours behave.
 	for _, kv := range os.Environ() {
@@ -27,6 +31,7 @@ func main() {
 			os.Unsetenv(k)
 		}
 	}
+	ui.Changelog = changelog
 	setUpPlatform()
 	os.Args = platformArgs(os.Args)
 	// A second start opens its tab in the app that runs already.
