@@ -5,6 +5,7 @@
 - Mac: an open menu in the menu bar no longer makes the app report that it stopped responding.
 - Mac: problem reports name the macOS version, not Linux.
 - Mac: tooltips and Preferences show the Mac's keys, such as ⇧⌘K, not Ctrl.
+- Open a Session says when the only sessions there are already open in tabs, not "No sessions found".
 - The To Do key (Ctrl+Shift+K) without a to-do file says so, with a button to Preferences, instead of doing nothing.
 
 ## 1.1.0

@@ -115,6 +115,7 @@ func (w *Window) launch(title string, place placer) {
 	}
 
 	var sessions []*claude.SessionInfo
+	inTabs := 0 // sessions left out because they are open
 	loading := true
 	fill := func() {
 		d.clear()
@@ -168,6 +169,8 @@ func (w *Window) launch(title string, place placer) {
 		case len(hits) == 0:
 			if query == "" && len(sessions) > 0 {
 				d.heading("No earlier sessions in this project. Search to find the others.")
+			} else if query == "" && inTabs > 0 {
+				d.heading("No other sessions: all of them are open in tabs")
 			} else {
 				d.heading("No sessions found")
 			}
@@ -187,8 +190,9 @@ func (w *Window) launch(title string, place placer) {
 	open := w.app.openIDs()
 	go func() {
 		all := claude.SessionIndex(indexed)
+		n := len(all)
 		all = slices.DeleteFunc(all, func(i *claude.SessionInfo) bool { return slices.Contains(open, i.ID) })
-		idle(func() { sessions, loading = all, false; fill() })
+		idle(func() { sessions, inTabs, loading = all, n-len(all), false; fill() })
 	}()
 }
 
