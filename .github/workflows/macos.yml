@@ -1,16 +1,16 @@
-# The Mac app, being worked on: builds "Claude Terminus.app" on Apple Silicon with its own GTK and
-# libadwaita, opens it as the Finder would and takes a screenshot. It publishes nothing yet; the
-# zip, the screenshot and the app's log are the run's artifacts.
+# The Mac app: builds "Claude Terminus.app" on Apple Silicon for macOS 14 and later, with its own
+# GTK and libadwaita, and zips it. Release builds it with the Linux ones; run by hand, it also opens
+# the app as the Finder would, with a made-up conversation, and records it (artifacts: shots/, logs/).
 name: macOS
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: false
+    inputs:
+      demo:
+        description: Open the app and record it
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -21,12 +21,12 @@ jobs:
       # has them only for 15 and later), kept in the cache until build-gtk.sh changes.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       GTK_PREFIX: /Users/runner/gtk-macos14
-      PKG_CONFIG_LIBDIR: /Users/runner/gtk-macos14/lib/pkgconfig:/Users/runner/gtk-macos14/share/pkgconfig
+      PKG_CONFIG_LIBDIR: /Users/runner/gtk-macos14/lib/pkgconfig:/Users/runner/gtk-macos14/share/pkgconfig:${{ github.workspace }}/packaging/macos/pkgconfig
     steps:
       - name: Install the build tools and the icons
         run: brew install meson ninja pkgconf dylibbundler librsvg cliclick adwaita-icon-theme
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: gtk
         with:
           path: /Users/runner/gtk-macos14
@@ -34,6 +34,11 @@ jobs:
       - name: Build GTK and libadwaita for macOS 14
         if: steps.gtk.outputs.cache-hit != 'true'
         run: packaging/macos/build-gtk.sh "$GTK_PREFIX"
+      - uses: actions/cache/save@v4 # now, so a later step that fails does not lose it
+        if: steps.gtk.outputs.cache-hit != 'true'
+        with:
+          path: /Users/runner/gtk-macos14
+          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh') }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -42,8 +47,9 @@ jobs:
       - name: Build
         run: ./build.sh -trimpath -ldflags=-s -o claude-terminus .
       - name: Make the app
-        run: packaging/macos/bundle.sh claude-terminus 1.1.0 claude-terminus-macos-arm64.zip
+        run: packaging/macos/bundle.sh claude-terminus "$(awk '/^## [0-9]/ {print $2; exit}' CHANGELOG.md)" claude-terminus-macos-arm64.zip
       - name: Open it, without Homebrew, with a made-up conversation, and record it
+        if: inputs.demo
         run: |
           # A stand-in claude that only waits, and a conversation to show.
           printf '#!/bin/sh\n[ "$1" = --version ] && { echo "2.1 (stand-in)"; exit; }\nexec cat > /dev/null\n' > claude

@@ -1,6 +1,6 @@
 # Claude Terminus
 
-A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal: tabs, splits and projects full of conversations. Written in Go with GTK 4 and libadwaita. It runs the `claude` you have installed, with your settings, skills, MCP servers and login.
+A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code) without a terminal: tabs, splits and projects full of conversations. Written in Go with GTK 4 and libadwaita. It runs the `claude` you have installed, with your settings, skills, MCP servers and login.
 
 ![A conversation](docs/conversation.png)
 
@@ -8,7 +8,7 @@ A GNOME app for [Claude Code](https://claude.com/claude-code) without a terminal
 
 - **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3.
 - **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode. A click on the ❯ (or `/color`) gives the prompt one of 24 colors, or any other.
-- **New tabs start in Claude Code's auto mode**, where it runs most tools without asking you first (see Claude Code's permission modes). Shift+Tab changes the mode; tabs that come back after a restart keep their own.
+- **New tabs start in Claude Code's default mode** (`permissions.defaultMode` in its settings), or in the one set in Preferences. Shift+Tab changes the mode; tabs that come back after a restart keep their own.
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
 - **Tabs and splits** that come back after a restart. The marks on them say whether Claude works, waits for you or has finished. You get a notification when you are elsewhere.
 - **Projects**: windows with a name, an icon, a folder and a Claude account of their own.
@@ -25,9 +25,19 @@ All shortcuts are in the main menu (Ctrl+?).
 
 What each version brings is in [What's New](CHANGELOG.md).
 
-You need Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, Fedora 44, Arch and newer), and [Claude Code](https://claude.com/claude-code) logged in.
+You need [Claude Code](https://claude.com/claude-code) logged in, and Linux with GTK 4.21 or later and libadwaita 1.9 or later (Ubuntu 26.04, Fedora 44, Arch and newer), or a Mac with Apple Silicon and macOS 14 or later.
 
-### Download
+### Mac
+
+Get `claude-terminus-macos-arm64.zip` from [Releases](https://github.com/pies/claude-terminus/releases), open it, and move **Claude Terminus** to Applications. GTK and libadwaita are inside the app.
+
+The app is not signed by Apple, so macOS stops it the first time. Open it once, then go to System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal:
+
+    xattr -dr com.apple.quarantine "/Applications/Claude Terminus.app"
+
+The shortcuts use ⌘ where Linux uses Ctrl, and the app follows the system's dark mode. It gets your `PATH` from your login shell, so it finds `claude` where Terminal does.
+
+### Linux download
 
 Get `claude-terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/claude-terminus/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
 
@@ -37,7 +47,7 @@ Get `claude-terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases]
 
 The same file works on every distribution that has those GTK and libadwaita versions. Put the folder where it can stay first: the app runs from it. At the first start, it checks for `claude` and the other programs it runs; **Check Setup…** in the main menu does that again.
 
-### Build
+### Build on Linux
 
 You also need Go 1.27 or later and a C compiler.
 

@@ -1,0 +1,6 @@
+# gotk4's gerror package asks for this, but uses only GLib's headers: build-gtk.sh builds no
+# GObject Introspection, so this stands in for it.
+Name: gobject-introspection-1.0
+Description: Stand-in: GLib and GObject only
+Version: 1.86.0
+Requires: glib-2.0 gobject-2.0

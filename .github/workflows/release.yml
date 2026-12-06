@@ -1,4 +1,5 @@
-# Builds Claude Terminus for x86-64 and ARM64 and publishes it:
+# Builds Claude Terminus for Linux on x86-64 and ARM64 and for macOS 14+ on Apple Silicon (see
+# macos.yml), and publishes it:
 # - every push to main replaces the "latest" pre-release;
 # - a tag such as v1.2.0 makes a release of its own.
 # It builds on Ubuntu 26.04, the first Ubuntu with GTK 4.21 and libadwaita 1.9, so the binary
@@ -58,8 +59,11 @@ jobs:
           name: linux-${{ matrix.arch }}
           path: claude-terminus-linux-${{ matrix.arch }}.tar.gz
 
+  mac:
+    uses: ./.github/workflows/macos.yml
+
   publish:
-    needs: build
+    needs: [build, mac]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -75,7 +79,7 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           awk -v v="## $version" '$0 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz dist/*.zip
       - name: The latest build from main
         if: github.ref == 'refs/heads/main'
         run: |
@@ -84,4 +88,4 @@ jobs:
           git push -f origin refs/tags/latest
           gh release create latest --verify-tag --prerelease --title "Latest build" \
             --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it. What it has: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
-            dist/*.tar.gz
+            dist/*.tar.gz dist/*.zip

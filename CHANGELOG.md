@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- **The Mac app**: `claude-terminus-macos-arm64.zip` on Releases, for Apple Silicon and macOS 14 or later, with GTK and libadwaita inside. Shortcuts use ⌘, the menus are in the menu bar, and it follows the system's dark mode. It is not signed by Apple yet: see the README for the first start.
 - A `!` command in Claude's text, such as `! git status`, is a link: a click puts it into the prompt. What you had typed is put aside, as with Ctrl+S.
 - A desktop notification when Claude is done comes only with a full answer (the ones with an orange dot), and shows its start. Questions and stops still notify.
 
