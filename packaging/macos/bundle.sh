@@ -18,13 +18,13 @@ dylibbundler -od -b -ns -x "$app/Contents/MacOS/claude-terminus" \
   -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ > /dev/null
 
 # GTK's settings (it stops without them) and the icons it draws.
-cp "$brew"/share/glib-2.0/schemas/org.gtk.*.xml "$app/Contents/Resources/share/glib-2.0/schemas/"
+cp -L "$brew"/share/glib-2.0/schemas/org.gtk.*.xml "$app/Contents/Resources/share/glib-2.0/schemas/"
 glib-compile-schemas "$app/Contents/Resources/share/glib-2.0/schemas"
 mkdir -p "$app/Contents/Resources/share/icons"
-cp -R "$brew/share/icons/hicolor" "$app/Contents/Resources/share/icons/"
+cp -RL "$brew/share/icons/hicolor" "$app/Contents/Resources/share/icons/" # files, not links into Homebrew
 mkdir -p "$app/Contents/Resources/share/icons/Adwaita"
-cp "$brew/share/icons/Adwaita/index.theme" "$app/Contents/Resources/share/icons/Adwaita/"
-cp -R "$brew/share/icons/Adwaita/symbolic" "$app/Contents/Resources/share/icons/Adwaita/"
+cp -L "$brew/share/icons/Adwaita/index.theme" "$app/Contents/Resources/share/icons/Adwaita/"
+cp -RL "$brew/share/icons/Adwaita/symbolic" "$app/Contents/Resources/share/icons/Adwaita/"
 
 # The icon, from the app's SVG.
 set_dir=$(mktemp -d)/AppIcon.iconset
@@ -57,6 +57,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
+# No link may lead out of the app.
+if find "$app" -type l | while read -r l; do [ -e "$l" ] && [[ "$(readlink -f "$l")" == "$PWD/$app"* ]] || echo "$l"; done | grep -q .; then
+  echo "links out of the app:" >&2; find "$app" -type l >&2; exit 1
+fi
 codesign --force --deep --sign - "$app"
 codesign --verify --deep "$app"
 ditto -c -k --keepParent "$app" "$zip"

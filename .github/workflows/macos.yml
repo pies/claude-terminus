@@ -41,7 +41,9 @@ jobs:
           mkdir -p logs shots
           key() { osascript -e "tell application \"System Events\" to $1" || echo "no keys: $1"; }
           screencapture -x -V 45 shots/demo.mov &
-          open --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
+          # The runner has no graphics card: OpenGL is emulated there, and its shaders take GTK
+          # many seconds to compile. Cairo draws without them.
+          open --env GSK_RENDERER=cairo --stdout "$PWD/logs/app.log" --stderr "$PWD/logs/app.log" "Claude Terminus.app"
           sleep 1
           # Where the app spends its first seconds (it did not respond for 11 of them).
           sample claude-terminus 10 -file logs/sample-start.txt > /dev/null 2>&1 || echo "no sample"
