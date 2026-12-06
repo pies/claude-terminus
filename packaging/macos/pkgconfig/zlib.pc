@@ -1,0 +1,6 @@
+# macOS's own zlib, which has no zlib.pc: libpng's asks for it.
+Name: zlib
+Description: zlib compression library (macOS's)
+Version: 1.2.12
+Libs: -lz
+Cflags:

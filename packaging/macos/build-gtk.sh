@@ -6,8 +6,9 @@
 set -euo pipefail
 prefix=$1
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.0}
-# Only our own libraries: Homebrew's are for a newer macOS.
-export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+# Only our own libraries (Homebrew's are for a newer macOS), and stand-ins for macOS's own.
+here=$(cd "$(dirname "$0")" && pwd)
+export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig:$here/pkgconfig"
 export PKG_CONFIG_PATH=
 export PATH="$prefix/bin:$PATH"
 export CMAKE_PREFIX_PATH="$prefix"
