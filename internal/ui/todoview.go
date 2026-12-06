@@ -279,7 +279,6 @@ func (w *Window) newTodoView() *todoView {
 	v.errorText.SetVisible(false)
 
 	v.entry.SetPlaceholderText("Add a task")
-	v.entry.SetWidthChars(14) // small, to leave room; it grows while it is used
 	v.entry.AddCSSClass("todo-add")
 	v.entry.SetIconFromIconName(gtk.EntryIconPrimary, "ct-add-symbolic")
 	v.entry.SetIconActivatable(gtk.EntryIconPrimary, false)
@@ -291,7 +290,6 @@ func (w *Window) newTodoView() *todoView {
 	})
 	v.search.SetPlaceholderText("Search")
 	v.search.SetObjectProperty("width-chars", 5)
-	v.search.SetObjectProperty("max-width-chars", 22)
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
 
@@ -307,7 +305,7 @@ func (w *Window) newTodoView() *todoView {
 	doneLabel := label("Show done", "todo-quiet")
 	doneLabel.SetMarginStart(8)
 	doneLabel.SetTooltipText(v.showDone.TooltipText())
-	doneLabel.SetVisible(false) // when there is room: see roomy
+	var showLabel func(on bool) // when there is room: see the breakpoints
 
 	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
 	v.spinner.SetVisible(false)
@@ -332,26 +330,47 @@ func (w *Window) newTodoView() *todoView {
 	more.SetVAlign(gtk.AlignCenter)
 	more.SetPopover(pop)
 
-	// The field to add a task takes the free room while it is used, and gives it back after.
+	// The field to add a task and the search are small. The one in use takes the room, and the
+	// other one and the switch's label make way.
 	space := hbox(0)
 	space.SetHExpand(true)
-	grow := func(on bool) {
-		v.entry.SetHExpand(on)
-		space.SetVisible(!on)
+	labelRoom := false // room for the label (see the breakpoints)
+	using := ""        // "add", "search" or ""
+	use := func(what string) {
+		using = what
+		v.entry.SetHExpand(what == "add")
+		v.entry.SetWidthChars(map[bool]int{true: 6, false: 14}[what == "search"])
+		v.search.SetHExpand(what == "search")
+		v.search.SetObjectProperty("max-width-chars", map[string]int{"": 14, "add": 6, "search": -1}[what])
+		space.SetVisible(what == "")
+		doneLabel.SetVisible(labelRoom && what == "")
 	}
-	// It has the focus when the tab opens, so it grows when it is clicked or typed in.
+	showLabel = func(on bool) { labelRoom = on; doneLabel.SetVisible(on && using == "") }
+	// The field has the focus when the tab opens, so it grows when it is clicked or typed in.
 	click := gtk.NewGestureClick()
 	click.SetPropagationPhase(gtk.PhaseCapture)
-	click.ConnectPressed(func(int, float64, float64) { grow(true) })
+	click.ConnectPressed(func(int, float64, float64) { use("add") })
 	v.entry.AddController(click)
 	v.entry.ConnectChanged(func() {
 		if v.entry.Text() != "" {
-			grow(true)
+			use("add")
 		}
 	})
+	left := func(field interface{ Text() string }, what string) func() {
+		return func() {
+			if using == what && field.Text() == "" {
+				use("")
+			}
+		}
+	}
 	focus := gtk.NewEventControllerFocus()
-	focus.ConnectLeave(func() { grow(v.entry.Text() != "") })
+	focus.ConnectLeave(left(v.entry, "add"))
 	v.entry.AddController(focus)
+	searchFocus := gtk.NewEventControllerFocus()
+	searchFocus.ConnectEnter(func() { use("search") })
+	searchFocus.ConnectLeave(left(v.search, "search"))
+	v.search.AddController(searchFocus)
+	use("")
 
 	bar := hbox(8, "todo-bar")
 	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
@@ -399,14 +418,14 @@ func (w *Window) newTodoView() *todoView {
 	// One breakpoint applies at a time, the last that fits: roomy has room for the label of
 	// the switch, wide also for the navigation.
 	roomy := adw.NewBreakpoint(adw.BreakpointConditionParse("min-width: 520px"))
-	roomy.ConnectApply(func() { doneLabel.SetVisible(true) })
-	roomy.ConnectUnapply(func() { doneLabel.SetVisible(false) })
+	roomy.ConnectApply(func() { showLabel(true) })
+	roomy.ConnectUnapply(func() { showLabel(false) })
 	bin.AddBreakpoint(roomy)
 	wide := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("min-width: %dpx", navFrom)))
 	set := func(on bool) func() {
 		return func() {
 			nav.SetVisible(on)
-			doneLabel.SetVisible(on)
+			showLabel(on)
 			clamp.SetMarginStart(0)
 			if on {
 				clamp.SetMarginStart(navWidth)

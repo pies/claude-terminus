@@ -3,7 +3,7 @@
 ## 1.2.0
 
 - The first start of a new version offers its notes. **What's New** in the main menu shows them all.
-- To Do: the switch that hides done items is labelled **Show done**. "Add a task" is smaller, and grows while you add one.
+- To Do: the switch that hides done items is labelled **Show done**. "Add a task" and Search are small, and the one you use takes the room.
 
 ## 1.1.1
 
