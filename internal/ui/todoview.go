@@ -279,8 +279,7 @@ func (w *Window) newTodoView() *todoView {
 	v.errorText.SetVisible(false)
 
 	v.entry.SetPlaceholderText("Add a task")
-	v.entry.SetHExpand(true)
-	v.entry.SetWidthChars(5)
+	v.entry.SetWidthChars(14) // small, to leave room; it grows while it is used
 	v.entry.AddCSSClass("todo-add")
 	v.entry.SetIconFromIconName(gtk.EntryIconPrimary, "ct-add-symbolic")
 	v.entry.SetIconActivatable(gtk.EntryIconPrimary, false)
@@ -307,7 +306,8 @@ func (w *Window) newTodoView() *todoView {
 	})
 	doneLabel := label("Show done", "todo-quiet")
 	doneLabel.SetMarginStart(8)
-	doneLabel.SetVisible(false)
+	doneLabel.SetTooltipText(v.showDone.TooltipText())
+	doneLabel.SetVisible(false) // when there is room: see roomy
 
 	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
 	v.spinner.SetVisible(false)
@@ -332,8 +332,29 @@ func (w *Window) newTodoView() *todoView {
 	more.SetVAlign(gtk.AlignCenter)
 	more.SetPopover(pop)
 
+	// The field to add a task takes the free room while it is used, and gives it back after.
+	space := hbox(0)
+	space.SetHExpand(true)
+	grow := func(on bool) {
+		v.entry.SetHExpand(on)
+		space.SetVisible(!on)
+	}
+	// It has the focus when the tab opens, so it grows when it is clicked or typed in.
+	click := gtk.NewGestureClick()
+	click.SetPropagationPhase(gtk.PhaseCapture)
+	click.ConnectPressed(func(int, float64, float64) { grow(true) })
+	v.entry.AddController(click)
+	v.entry.ConnectChanged(func() {
+		if v.entry.Text() != "" {
+			grow(true)
+		}
+	})
+	focus := gtk.NewEventControllerFocus()
+	focus.ConnectLeave(func() { grow(v.entry.Text() != "") })
+	v.entry.AddController(focus)
+
 	bar := hbox(8, "todo-bar")
-	for _, w := range []gtk.Widgetter{v.entry, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
+	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -375,6 +396,12 @@ func (w *Window) newTodoView() *todoView {
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
 	bin.SetChild(column)
+	// One breakpoint applies at a time, the last that fits: roomy has room for the label of
+	// the switch, wide also for the navigation.
+	roomy := adw.NewBreakpoint(adw.BreakpointConditionParse("min-width: 520px"))
+	roomy.ConnectApply(func() { doneLabel.SetVisible(true) })
+	roomy.ConnectUnapply(func() { doneLabel.SetVisible(false) })
+	bin.AddBreakpoint(roomy)
 	wide := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("min-width: %dpx", navFrom)))
 	set := func(on bool) func() {
 		return func() {
@@ -388,6 +415,7 @@ func (w *Window) newTodoView() *todoView {
 	}
 	wide.ConnectApply(set(true))
 	wide.ConnectUnapply(set(false))
+
 	bin.AddBreakpoint(wide)
 	v.Append(bin)
 	adj := v.scroll.VAdjustment()
