@@ -14,14 +14,26 @@ concurrency:
 
 jobs:
   build:
-    # Homebrew builds its libraries for macOS 15 and later only, so that is what the app needs.
     runs-on: macos-15
+    timeout-minutes: 240
     env:
-      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      # The app runs on macOS 14 and later: GTK and its libraries are built for it here (Homebrew
+      # has them only for 15 and later), kept in the cache until build-gtk.sh changes.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      GTK_PREFIX: /Users/runner/gtk-macos14
+      PKG_CONFIG_LIBDIR: /Users/runner/gtk-macos14/lib/pkgconfig:/Users/runner/gtk-macos14/share/pkgconfig
     steps:
-      - name: Install GTK, libadwaita and the bundling tools
-        run: brew install gtk4 libadwaita gobject-introspection pkgconf adwaita-icon-theme dylibbundler librsvg cliclick
+      - name: Install the build tools and the icons
+        run: brew install meson ninja pkgconf dylibbundler librsvg cliclick adwaita-icon-theme
       - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: gtk
+        with:
+          path: /Users/runner/gtk-macos14
+          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh') }}
+      - name: Build GTK and libadwaita for macOS 14
+        if: steps.gtk.outputs.cache-hit != 'true'
+        run: packaging/macos/build-gtk.sh "$GTK_PREFIX"
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod

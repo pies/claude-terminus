@@ -1,13 +1,14 @@
 #!/bin/bash
-# Makes "Claude Terminus.app" from a claude-terminus built on this Mac, with Homebrew's GTK and
-# libadwaita inside it, so it runs without Homebrew. Then signs it ad hoc and zips it.
+# Makes "Claude Terminus.app" from a claude-terminus built on this Mac, with the GTK and libadwaita
+# it links inside it (build-gtk.sh's in $GTK_PREFIX, for macOS 14), so it runs without Homebrew. Then signs it ad hoc and zips it.
 # Usage: packaging/macos/bundle.sh <binary> <version> <zip>
-# Needs: brew install dylibbundler librsvg
+# Needs: brew install dylibbundler librsvg adwaita-icon-theme
 set -euo pipefail
 binary=$1 version=$2 zip=$3
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 brew=$(brew --prefix)
+gtk=${GTK_PREFIX:-$brew} # where GTK was built (build-gtk.sh), else Homebrew's
 app="Claude Terminus.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/share/glib-2.0/schemas" "$app/Contents/Frameworks"
@@ -18,7 +19,7 @@ dylibbundler -od -b -ns -x "$app/Contents/MacOS/claude-terminus" \
   -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ > /dev/null
 
 # GTK's settings (it stops without them) and the icons it draws.
-cp -L "$brew"/share/glib-2.0/schemas/org.gtk.*.xml "$app/Contents/Resources/share/glib-2.0/schemas/"
+cp -L "$gtk"/share/glib-2.0/schemas/org.gtk.*.xml "$app/Contents/Resources/share/glib-2.0/schemas/"
 glib-compile-schemas "$app/Contents/Resources/share/glib-2.0/schemas"
 mkdir -p "$app/Contents/Resources/share/icons"
 cp -RL "$brew/share/icons/hicolor" "$app/Contents/Resources/share/icons/" # files, not links into Homebrew
@@ -35,7 +36,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
 
-oldest=15.0
+oldest=14.0
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -59,7 +60,6 @@ PLIST
 
 # Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
 # Each program and library must run on the oldest macOS the app is for.
-oldest=15.0
 for f in "$app/Contents/MacOS/claude-terminus" "$app"/Contents/Frameworks/*; do
   minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
   if [ -n "$minos" ] && [ "$(printf '%s\n%s\n' "$minos" "$oldest" | sort -V | tail -1)" != "$oldest" ]; then
