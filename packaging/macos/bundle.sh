@@ -2,7 +2,7 @@
 # Makes "Claude Terminus.app" from a claude-terminus built on this Mac, with the GTK and libadwaita
 # it links inside it (build-gtk.sh's in $GTK_PREFIX, for macOS 14), so it runs without Homebrew. Then signs it ad hoc and zips it.
 # Usage: packaging/macos/bundle.sh <binary> <version> <zip>
-# Needs: brew install dylibbundler librsvg adwaita-icon-theme
+# Needs: brew install dylibbundler librsvg adwaita-icon-theme hicolor-icon-theme
 set -euo pipefail
 binary=$1 version=$2 zip=$3
 here=$(cd "$(dirname "$0")" && pwd)

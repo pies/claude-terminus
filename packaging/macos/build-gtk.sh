@@ -12,6 +12,8 @@ export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig:$here/pk
 export PKG_CONFIG_PATH=
 export PATH="$prefix/bin:$PATH"
 export CMAKE_PREFIX_PATH="$prefix"
+# Meson also asks CMake, which finds Homebrew's (its libtiff, for librsvg).
+export CMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local"
 work=$(mktemp -d)
 
 # name, release, then its meson options
@@ -86,4 +88,10 @@ build libadwaita $gnome/libadwaita/1.10/libadwaita-1.10.0.tar.xz \
   -Dintrospection=disabled -Dvapi=false -Ddocumentation=false -Dtests=false -Dexamples=false
 
 rm -rf "$work"
+
+# Each library may only link ours and the system's.
+bad=$(for f in "$prefix"/lib/*.dylib; do otool -L "$f" | tail -n +2 | awk -v f="$f" '$1 !~ "^(/usr/lib/|/System/|@rpath/|'"$prefix"'/)" {print f ": " $1}'; done)
+if [ -n "$bad" ]; then
+  echo "linked outside $prefix:" >&2; echo "$bad" >&2; exit 1
+fi
 echo "GTK for macOS $MACOSX_DEPLOYMENT_TARGET is in $prefix"

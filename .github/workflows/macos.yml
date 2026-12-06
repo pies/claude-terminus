@@ -24,7 +24,7 @@ jobs:
       PKG_CONFIG_LIBDIR: /Users/runner/gtk-macos14/lib/pkgconfig:/Users/runner/gtk-macos14/share/pkgconfig:${{ github.workspace }}/packaging/macos/pkgconfig
     steps:
       - name: Install the build tools and the icons
-        run: brew install meson ninja pkgconf dylibbundler librsvg cliclick adwaita-icon-theme
+        run: brew install meson ninja pkgconf dylibbundler librsvg cliclick adwaita-icon-theme hicolor-icon-theme
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
         id: gtk
