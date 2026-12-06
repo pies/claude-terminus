@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -96,15 +98,25 @@ func (b *bugBar) show(r *bugs.Report) {
 
 func versions() string {
 	system := "Linux"
-	if data, err := os.ReadFile("/etc/os-release"); err == nil {
+	if mac {
+		system = "macOS"
+		if out, err := exec.Command("sw_vers", "-productVersion").Output(); err == nil {
+			system += " " + strings.TrimSpace(string(out))
+		}
+		system += " " + runtime.GOARCH
+	} else if data, err := os.ReadFile("/etc/os-release"); err == nil {
 		for _, l := range strings.Split(string(data), "\n") {
 			if v, ok := strings.CutPrefix(l, "PRETTY_NAME="); ok {
 				system = strings.Trim(v, `"`)
 			}
 		}
 	}
-	return fmt.Sprintf("GTK %d.%d.%d, libadwaita %d.%d.%d, %s, %s %s", gtk.GetMajorVersion(), gtk.GetMinorVersion(), gtk.GetMicroVersion(),
-		adw.GetMajorVersion(), adw.GetMinorVersion(), adw.GetMicroVersion(), system, os.Getenv("XDG_CURRENT_DESKTOP"), os.Getenv("XDG_SESSION_TYPE"))
+	s := fmt.Sprintf("GTK %d.%d.%d, libadwaita %d.%d.%d, %s", gtk.GetMajorVersion(), gtk.GetMinorVersion(), gtk.GetMicroVersion(),
+		adw.GetMajorVersion(), adw.GetMinorVersion(), adw.GetMicroVersion(), system)
+	if desktop := strings.TrimSpace(os.Getenv("XDG_CURRENT_DESKTOP") + " " + os.Getenv("XDG_SESSION_TYPE")); desktop != "" {
+		s += ", " + desktop
+	}
+	return s
 }
 
 // sourceFolder is the app's, if it runs from there.
