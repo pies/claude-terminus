@@ -259,6 +259,10 @@ var (
 	ending atomic.Bool
 )
 
+// Paused says whether the main loop waits for a good reason, such as an open macOS menu
+// (macOS runs its own loop meanwhile). That time does not count.
+var Paused = func() bool { return false }
+
 // Alive is called by the main loop every few seconds.
 func Alive() { beat.Store(int64(time.Since(started))) }
 
@@ -271,6 +275,10 @@ func WatchLoop() {
 		var since time.Duration
 		for !ending.Load() {
 			time.Sleep(time.Second)
+			if r == nil && Paused() {
+				Alive()
+				continue
+			}
 			last := time.Duration(beat.Load())
 			switch still := time.Since(started) - last; {
 			case r == nil && still > hangs:

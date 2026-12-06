@@ -41,6 +41,8 @@ func (a *App) watchBugs() {
 	a.problems = bugs.Start(filepath.Join(claude.StateHome(), "claude-terminus", "reports"), versions(), program,
 		func(r *bugs.Report) { glib.IdleAdd(func() { a.showProblem(r) }) })
 	after(3000, func() bool { bugs.Alive(); return true })
+	bugs.Paused = menuOpen
+	watchMenus()
 	bugs.WatchLoop()
 }
 

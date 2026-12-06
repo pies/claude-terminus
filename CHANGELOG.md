@@ -1,5 +1,10 @@
 # What's New
 
+## 1.1.1
+
+- Mac: an open menu in the menu bar no longer makes the app report that it stopped responding.
+- Mac: problem reports name the macOS version, not Linux.
+
 ## 1.1.0
 
 - **The Mac app**: `claude-terminus-macos-arm64.zip` on Releases, for Apple Silicon and macOS 14 or later, with GTK and libadwaita inside. Shortcuts use ⌘, the menus are in the menu bar, and it follows the system's dark mode. It is not signed by Apple yet: see the README for the first start.
