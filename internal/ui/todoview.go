@@ -787,7 +787,9 @@ func (v *todoView) heading(name, note string, folded bool, count int, click func
 
 func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 	box, name := vbox(0, "todo-theme"), ""
-	if it != nil {
+	if it == nil {
+		box.AddCSSClass("todo-loose") // no heading: a line, not a heading's gap, sets it apart
+	} else {
 		var note string
 		name, note, _ = strings.Cut(it.Text, " - ")
 		links := v.links(note)

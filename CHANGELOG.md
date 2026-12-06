@@ -4,6 +4,7 @@
 
 - The first start of a new version offers its notes. **What's New** in the main menu shows them all.
 - To Do: the switch that hides done items is labelled **Show done**. "Add a task" and Search are small, and the one you use takes the room.
+- To Do: tasks without a theme no longer have an empty line above them; a thin line sets them apart.
 
 ## 1.1.1
 

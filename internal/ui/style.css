@@ -71,6 +71,7 @@ textview.file-text, textview.file-text > text { background: none; }
 .todo-body { background-color: @view_bg_color; color: @view_fg_color; }  /* as the Jira tab's list */
 entry.todo-add > image { opacity: 0.45; margin-right: 10px; margin-left: 1px; }
 .todo-theme { margin-top: 26px; }
+.todo-theme.todo-loose { margin-top: 6px; padding-top: 4px; border-top: 1px solid alpha(currentColor, 0.12); }
 .todo-top { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid alpha(currentColor, 0.12); }
 button.todo-head { padding: 0; font-weight: normal; border-radius: 0; background: none; }
 .todo-name { font-weight: 600; letter-spacing: 0.2px; }
