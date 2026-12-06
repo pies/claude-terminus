@@ -121,6 +121,9 @@ func (a *App) Show() *Window {
 	if first {
 		a.watchBugs()
 		claude.MoveAccounts()
+		if mac {
+			followMacAppearance()
+		}
 		a.style = NewStyle()
 		addIcons()
 		a.actions()
@@ -238,7 +241,7 @@ func (a *App) actions() {
 	for _, group := range shortcuts {
 		for _, k := range group.keys {
 			if k.action != "" {
-				a.SetAccelsForAction(k.action, k.accels)
+				a.SetAccelsForAction(k.action, keysOf(k))
 			}
 		}
 	}
@@ -250,8 +253,11 @@ func (a *App) actions() {
 	})
 	add("preferences", a.showPreferences)
 	add("check-setup", func() { a.checkSetup(true) })
+	if mac {
+		a.macMenus()
+	}
 	for n := 1; n <= 9; n++ {
-		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{fmt.Sprintf("<Alt>%d", n)})
+		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{tabKey(n)})
 	}
 }
 

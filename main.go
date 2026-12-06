@@ -27,6 +27,8 @@ func main() {
 			os.Unsetenv(k)
 		}
 	}
+	setUpPlatform()
+	os.Args = platformArgs(os.Args)
 	// A second start opens its tab in the app that runs already.
 	application := adw.NewApplication(appID, gio.ApplicationHandlesCommandLine)
 	app := ui.NewApp(application)

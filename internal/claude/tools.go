@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -26,6 +27,10 @@ func Tools() []Tool {
 			Install: "the git package"},
 		{Name: "xdg-terminal-exec", For: "Opens screens such as /permissions in a terminal.",
 			Install: "the xdg-terminal-exec package"},
+	}
+	if runtime.GOOS == "darwin" { // Terminal.app opens Claude Code's view there
+		tools = tools[:2]
+		tools[1].Install = "xcode-select --install"
 	}
 	script := ""
 	for _, t := range tools {

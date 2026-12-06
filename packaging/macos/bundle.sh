@@ -1,0 +1,63 @@
+#!/bin/bash
+# Makes "Claude Terminus.app" from a claude-terminus built on this Mac, with Homebrew's GTK and
+# libadwaita inside it, so it runs without Homebrew. Then signs it ad hoc and zips it.
+# Usage: packaging/macos/bundle.sh <binary> <version> <zip>
+# Needs: brew install dylibbundler librsvg
+set -euo pipefail
+binary=$1 version=$2 zip=$3
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+brew=$(brew --prefix)
+app="Claude Terminus.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/share/glib-2.0/schemas" "$app/Contents/Frameworks"
+
+cp "$binary" "$app/Contents/MacOS/claude-terminus"
+# The libraries it links, and theirs, in Frameworks, found there.
+dylibbundler -od -b -ns -x "$app/Contents/MacOS/claude-terminus" \
+  -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ > /dev/null
+
+# GTK's settings (it stops without them) and the icons it draws.
+cp "$brew"/share/glib-2.0/schemas/org.gtk.*.xml "$app/Contents/Resources/share/glib-2.0/schemas/"
+glib-compile-schemas "$app/Contents/Resources/share/glib-2.0/schemas"
+mkdir -p "$app/Contents/Resources/share/icons"
+cp -R "$brew/share/icons/hicolor" "$app/Contents/Resources/share/icons/"
+mkdir -p "$app/Contents/Resources/share/icons/Adwaita"
+cp "$brew/share/icons/Adwaita/index.theme" "$app/Contents/Resources/share/icons/Adwaita/"
+cp -R "$brew/share/icons/Adwaita/symbolic" "$app/Contents/Resources/share/icons/Adwaita/"
+
+# The icon, from the app's SVG.
+set_dir=$(mktemp -d)/AppIcon.iconset
+mkdir -p "$set_dir"
+for size in 16 32 128 256 512; do
+  rsvg-convert -w $size -h $size "$root/data/local.pies.ClaudeTerminus.svg" -o "$set_dir/icon_${size}x${size}.png"
+  rsvg-convert -w $((size * 2)) -h $((size * 2)) "$root/data/local.pies.ClaudeTerminus.svg" -o "$set_dir/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
+
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Claude Terminus</string>
+  <key>CFBundleDisplayName</key><string>Claude Terminus</string>
+  <key>CFBundleIdentifier</key><string>local.pies.ClaudeTerminus</string>
+  <key>CFBundleExecutable</key><string>claude-terminus</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+</dict>
+</plist>
+PLIST
+
+# Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
+codesign --force --deep --sign - "$app"
+codesign --verify --deep "$app"
+ditto -c -k --keepParent "$app" "$zip"
+echo "$zip: $(du -h "$zip" | cut -f1)"

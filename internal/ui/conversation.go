@@ -846,6 +846,7 @@ func (c *Conversation) copySelected() bool {
 // key handles the keys of Claude Code's prompt; those that edit the line are in promptEntry.
 func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 	ctrl := mods == gdk.ControlMask
+	cmd := mac && mods == gdk.MetaMask // ⌘ on a Mac
 	enter := key == gdk.KEY_Return || key == gdk.KEY_KP_Enter
 	if c.suggest.key(key, mods) {
 		return true
@@ -920,6 +921,8 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		c.search.start()
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()
+	case cmd && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():
+		return c.copySelected()
 	case ctrl && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():
 		switch {
 		case c.copySelected():
@@ -941,7 +944,7 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 			c.unstash()
 		}
 	case c.entry.key(key, mods):
-	case ctrl && key == gdk.KEY_v:
+	case (ctrl || cmd) && key == gdk.KEY_v:
 		clip := c.entry.Clipboard()
 		if f := clip.Formats(); f.ContainGType(gdk.GTypeTexture) && !f.ContainMIMEType("text/plain") {
 			clip.ReadTextureAsync(context.Background(), func(res gio.AsyncResulter) {

@@ -86,7 +86,7 @@ func (a *App) showShortcuts() {
 	for _, group := range shortcuts {
 		s := adw.NewShortcutsSection(group.title)
 		for _, k := range group.keys {
-			s.Add(adw.NewShortcutsItem(k.title, k.accels[0]))
+			s.Add(adw.NewShortcutsItem(k.title, keysOf(k)[0]))
 		}
 		d.Add(s)
 	}

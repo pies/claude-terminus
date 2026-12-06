@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -80,6 +81,9 @@ func ShellQuote(s string) string {
 func Shell() string {
 	if sh := os.Getenv("SHELL"); sh != "" {
 		return sh
+	}
+	if runtime.GOOS == "darwin" {
+		return "/bin/zsh"
 	}
 	return "/bin/bash"
 }

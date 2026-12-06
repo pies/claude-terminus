@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -783,13 +782,10 @@ func (c *Conversation) inTerminal(command, session string) bool {
 		words = append(words, "--resume", session)
 	}
 	words = append(words, claude.ShellQuote(command))
-	run := exec.Command("xdg-terminal-exec", claude.Shell(), "-lc", strings.Join(words, " "))
-	run.Dir = c.S.Cwd
-	if err := run.Start(); err != nil {
+	if err := terminal(c.S.Cwd, strings.Join(words, " ")); err != nil {
 		c.Note("No terminal could be opened: "+err.Error(), true)
 		return false
 	}
-	go run.Wait()
 	if session == "" {
 		c.Note(command+" is open in a terminal", false)
 	}
