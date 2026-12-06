@@ -35,7 +35,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
 
-oldest=14.0
+oldest=15.0
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -59,7 +59,7 @@ PLIST
 
 # Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
 # Each program and library must run on the oldest macOS the app is for.
-oldest=14.0
+oldest=15.0
 for f in "$app/Contents/MacOS/claude-terminus" "$app"/Contents/Frameworks/*; do
   minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
   if [ -n "$minos" ] && [ "$(printf '%s\n%s\n' "$minos" "$oldest" | sort -V | tail -1)" != "$oldest" ]; then

@@ -14,10 +14,10 @@ concurrency:
 
 jobs:
   build:
-    # The oldest macOS it runs on: Homebrew's libraries need the macOS they were built for, or later.
-    runs-on: macos-14
+    # Homebrew builds its libraries for macOS 15 and later only, so that is what the app needs.
+    runs-on: macos-15
     env:
-      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
     steps:
       - name: Install GTK, libadwaita and the bundling tools
         run: brew install gtk4 libadwaita gobject-introspection pkgconf adwaita-icon-theme dylibbundler librsvg cliclick
