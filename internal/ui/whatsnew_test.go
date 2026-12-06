@@ -17,3 +17,15 @@ func TestReleases(t *testing.T) {
 		}
 	}
 }
+
+func TestCapital(t *testing.T) {
+	for in, want := range map[string]string{
+		"drawer boxes": "Drawer boxes", "Search": "Search", "iPhone repair": "iPhone repair",
+		"go.mod updates": "go.mod updates", "ninozaur.com": "ninozaur.com", "follow-up calls": "Follow-up calls",
+		"ąka": "Ąka", "vipserv migration": "Vipserv migration", "home:": "Home:", "": "", "2027 plans": "2027 plans",
+	} {
+		if got := capital(in); got != want {
+			t.Errorf("capital(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

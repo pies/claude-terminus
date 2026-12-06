@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -620,7 +622,7 @@ func (v *todoView) render() {
 		box := v.theme(it, it.Children)
 		v.body.Append(box)
 		name, _, _ := strings.Cut(it.Text, " - ")
-		v.addNav(box, name, it.Open())
+		v.addNav(box, capital(name), it.Open())
 	}
 	flush()
 	if len(closed) > 0 {
@@ -759,7 +761,7 @@ func (v *todoView) showPlace() {
 func (v *todoView) heading(name, note string, folded bool, count int, click func()) (*gtk.Box, *gtk.Button) {
 	titles := vbox(0)
 	titles.SetHExpand(true)
-	titles.Append(wrapped(name, "todo-name"))
+	titles.Append(wrapped(capital(name), "todo-name"))
 	if note != "" {
 		titles.Append(wrapped(note, "todo-quiet"))
 	}
@@ -1144,7 +1146,7 @@ func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 		l := wrapped("")
 		theme := ""
 		if e.Theme != "" {
-			theme = `<span alpha="65%">` + markdown.Escape(e.Theme) + " · </span>"
+			theme = `<span alpha="65%">` + markdown.Escape(capital(e.Theme)) + " · </span>"
 		}
 		l.SetMarkup(theme + urlMarkup(bare(e.Text)))
 		l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
@@ -1238,4 +1240,16 @@ func (a *App) startWork(from *todoView, text string) {
 	c.entry.set(text, true)
 	w.inTab(c)
 	w.Present()
+}
+
+// capital starts a theme with a capital letter, unless its first word is not a plain lowercase
+// word: a name written otherwise ("iPhone"), or a file or a site ("go.mod", "ninozaur.com").
+func capital(name string) string {
+	word, _, _ := strings.Cut(name, " ")
+	word = strings.TrimRight(word, ":,")
+	if word == "" || strings.IndexFunc(word, func(r rune) bool { return !unicode.IsLower(r) && r != '-' }) >= 0 {
+		return name
+	}
+	r, n := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(r)) + name[n:]
 }
