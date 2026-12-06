@@ -252,6 +252,13 @@ func (w *Window) openTodo() {
 			return
 		}
 	}
+	if w.todoList() == nil {
+		t := adw.NewToast("To Do has no to-do file yet: choose one in Preferences")
+		t.SetButtonLabel("Preferences")
+		t.ConnectButtonClicked(w.app.showPreferences)
+		w.toasts.AddToast(t)
+		return
+	}
 	if v := w.newTodoView(); v != nil {
 		p := w.firstPane()
 		p.view.SetSelectedPage(p.add(v, true))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
 )
@@ -56,6 +57,25 @@ func keysOf(k shortcut) []string {
 		}
 	}
 	return out
+}
+
+// keyLabel is how the first key of an action reads on this system, such as Ctrl+Shift+K, or
+// ⇧⌘K on a Mac; "" if it has none.
+func (a *App) keyLabel(action string) string {
+	keys := a.AccelsForAction(action)
+	if len(keys) == 0 {
+		return ""
+	}
+	key, mods, _ := gtk.AcceleratorParse(keys[0])
+	return strings.Replace(gtk.AcceleratorGetLabel(key, mods), "Shift+Ctrl", "Ctrl+Shift", 1)
+}
+
+// withKey adds an action's key to a tooltip: "To Do (Ctrl+Shift+K)".
+func (a *App) withKey(text, action string) string {
+	if k := a.keyLabel(action); k != "" {
+		return text + " (" + k + ")"
+	}
+	return text
 }
 
 // tabKey is the key that goes to the n-th tab.

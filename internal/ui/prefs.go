@@ -158,7 +158,7 @@ func (a *App) showPreferences() {
 	})
 	text := adw.NewPreferencesGroup()
 	text.SetTitle("Text")
-	text.SetDescription("Ctrl+Plus and Ctrl+Minus zoom on top of this.")
+	text.SetDescription(a.keyLabel("app.zoom-in") + " and " + a.keyLabel("app.zoom-out") + " zoom on top of this.")
 	text.Add(fontRow)
 	text.Add(size)
 

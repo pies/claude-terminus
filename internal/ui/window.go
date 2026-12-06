@@ -65,7 +65,7 @@ func (a *App) newWindow() *Window {
 	if a.restartWaits {
 		idle(a.showUpdate)
 	}
-	w.todoBtn = iconButton("checkbox-checked-symbolic", "To Do (Ctrl+Shift+K)", w.openTodo)
+	w.todoBtn = iconButton("checkbox-checked-symbolic", w.app.withKey("To Do", "win.todo"), w.openTodo)
 	w.todoBtn.SetVisible(w.todoList() != nil)
 	header.PackEnd(w.todoBtn)
 	empty := adw.NewStatusPage()
