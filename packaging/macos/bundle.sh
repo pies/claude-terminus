@@ -35,6 +35,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
 
+oldest=14.0
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -48,7 +49,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>$oldest</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
@@ -57,6 +58,16 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
+# Each program and library must run on the oldest macOS the app is for.
+oldest=14.0
+for f in "$app/Contents/MacOS/claude-terminus" "$app"/Contents/Frameworks/*; do
+  minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
+  if [ -n "$minos" ] && [ "$(printf '%s\n%s\n' "$minos" "$oldest" | sort -V | tail -1)" != "$oldest" ]; then
+    echo "$f needs macOS $minos, newer than $oldest" >&2
+    exit 1
+  fi
+done
+
 # No link may lead out of the app.
 if find "$app" -type l | while read -r l; do [ -e "$l" ] && [[ "$(readlink -f "$l")" == "$PWD/$app"* ]] || echo "$l"; done | grep -q .; then
   echo "links out of the app:" >&2; find "$app" -type l >&2; exit 1
