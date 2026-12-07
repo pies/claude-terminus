@@ -95,16 +95,24 @@ func (s *promptSearch) fill() {
 	if !s.on {
 		return
 	}
+	// This session's on top, each part in its own order, each text once.
 	seen := map[string]bool{}
-	var items []claude.OldPrompt
-	for _, p := range s.all {
-		if seen[p.Text] || s.scope == 0 && p.Session != s.c.S.ID || s.scope == 1 && p.Project != s.c.S.Cwd {
-			continue
+	filter := strings.TrimSpace(s.entry.Text())
+	part := func(mine bool) []claude.OldPrompt {
+		var items []claude.OldPrompt
+		for _, p := range s.all {
+			if seen[p.Text] || (p.Session == s.c.S.ID) != mine || s.scope == 1 && p.Project != s.c.S.Cwd {
+				continue
+			}
+			seen[p.Text] = true
+			items = append(items, p)
 		}
-		seen[p.Text] = true
-		items = append(items, p)
+		return claude.Ranked(items, filter, func(p claude.OldPrompt) string { return p.Text })
 	}
-	items = claude.Ranked(items, strings.TrimSpace(s.entry.Text()), func(p claude.OldPrompt) string { return p.Text })
+	items := part(true)
+	if s.scope > 0 {
+		items = append(items, part(false)...)
+	}
 	s.matches = items[:min(found, len(items))]
 	more := ""
 	if s.cut {

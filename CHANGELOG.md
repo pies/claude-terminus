@@ -2,7 +2,7 @@
 
 ## 1.2.2
 
-- Up in the prompt goes through this session's prompts first, then the others typed in its folder. The note at the right says which: "2/5", or "folder 7/40".
+- Up and Down in the prompt go through this session's prompts only. **Ctrl+R** searches the whole project's, with this session's on top.
 
 ## 1.2.1
 

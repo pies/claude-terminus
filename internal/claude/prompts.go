@@ -70,22 +70,16 @@ func OldPrompts(account string) (out []OldPrompt, cut bool) {
 	return out, cut
 }
 
-// FolderPrompts are the ones Up goes through, newest first: this session's, then the others
-// typed in its folder, as in the terminal. mine is how many are this session's.
-func FolderPrompts(account, folder, session string) (out []string, mine int) {
+// SessionPrompts are the ones typed in a session, newest first, which Up goes through.
+func SessionPrompts(account, session string) []string {
 	all, _ := OldPrompts(account)
-	add := func(own bool) {
-		start := len(out)
-		for _, p := range all {
-			if p.Project == folder && (p.Session == session) == own && (len(out) == start || out[len(out)-1] != p.Text) {
-				out = append(out, p.Text)
-			}
+	var out []string
+	for _, p := range all {
+		if p.Session == session && (len(out) == 0 || out[len(out)-1] != p.Text) {
+			out = append(out, p.Text)
 		}
 	}
-	add(true)
-	mine = len(out)
-	add(false)
-	return out, mine
+	return out
 }
 
 // RememberPrompt adds a prompt to Claude Code's history, so that Up finds it in the terminal too.
