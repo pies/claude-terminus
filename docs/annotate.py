@@ -31,7 +31,7 @@ def arrow(p, q):
     arrows.append((p, q))
 
 def draw_arrows():
-    w, e, hs = 3 * S, 2 * S, 13 * S   # shaft, outline, head size
+    w, e, hs = 1 * S, 1 * S, 7 * S   # half the shaft, outline, half the head
     for edge in (True, False):
         for p, q in arrows:
             (x0, y0), (x1, y1) = [(a * S, b * S) for a, b in (p, q)]
