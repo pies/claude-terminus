@@ -18,7 +18,7 @@ img.paste(shot, (L, T), mask)
 S = 4  # arrows and text drawn 4x and scaled down: smooth edges
 big = Image.new("RGBA", (cw * S, ch * S), (0, 0, 0, 0))
 d = ImageDraw.Draw(big)
-font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 20 * S)
+font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 16 * S)
 try:
     font.set_variation_by_axes([100, 600])
 except Exception:
@@ -31,7 +31,7 @@ def arrow(p, q):
     arrows.append((p, q))
 
 def draw_arrows():
-    w, e, hs = 1 * S, 1 * S, 7 * S   # half the shaft, outline, half the head
+    w, e, hs = 0.5 * S, 0.75 * S, 5 * S   # half the shaft, outline, half the head
     for edge in (True, False):
         for p, q in arrows:
             (x0, y0), (x1, y1) = [(a * S, b * S) for a, b in (p, q)]
@@ -50,7 +50,7 @@ def draw_arrows():
             d.polygon(head, fill=EDGE if edge else FILL)
 
 bubbles = []
-PAD_X, PAD_Y, LINE = 10, 5, 26
+PAD_X, PAD_Y, LINE = 8, 4, 21
 
 def bubble(lines, x, y, anchor):
     """A label in a bubble. anchor: l/m/r for x, t/m/b for y, as the bubble's edge or middle.
@@ -65,7 +65,7 @@ def bubble(lines, x, y, anchor):
 
 def draw_bubbles():
     for lines, (x0, y0, x1, y1) in bubbles:
-        d.rounded_rectangle([v * S for v in (x0, y0, x1, y1)], radius=9 * S, fill=PAPER, outline=EDGE, width=S)
+        d.rounded_rectangle([v * S for v in (x0, y0, x1, y1)], radius=7 * S, fill=PAPER, outline=EDGE, width=S)
         for i, l in enumerate(lines):
             d.text(((x0 + x1) / 2 * S, (y0 + PAD_Y + LINE * (i + .5)) * S), l, font=font, fill=INK, anchor="mm")
 
