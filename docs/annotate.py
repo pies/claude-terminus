@@ -21,7 +21,7 @@ def width(lines):
 WORK = ["Claude's work,", "folded"]
 PICTURES = ["Pictures", "in prompts"]
 TABLES = ["Tables, and", "files that open", "in a tab"]
-DONE = ["Show or hide", "done tasks"]
+DONE = ["Show completed", "tasks"]
 QUESTION = ["Checks Claude", "offers to run"]
 TODO = ["A list Claude", "keeps up to date"]
 SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DONE, QUESTION, TODO))
