@@ -29,6 +29,7 @@ import "C"
 
 import (
 	"runtime/cgo"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -44,11 +45,10 @@ func terminusPointer(handle C.guintptr, kind C.int, x, y C.double) {
 	cgo.Handle(handle).Value().(func(int, float64, float64))(int(kind), float64(x), float64(y))
 }
 
-// A message is drawn as one label per paragraph, list, code block or table cell, and a label
-// selects only in itself. spanSelect lets a drag go on into the next ones: the first is selected
-// from where the drag began, the ones between in full, the last up to the pointer. Labels share
-// the primary selection, so only one can show a selection: this one is drawn with Pango
-// attributes instead.
+// The conversation is drawn as many labels: one per paragraph, list, code block or table cell,
+// in many rows. A label selects only in itself, and only one shows a selection at a time (they
+// share the primary selection). So in the conversation the labels don't select: spanSelect does,
+// from the press to the pointer over all of them, and draws it with Pango attributes.
 
 // spanPart is a label's part of the selection, in characters.
 type spanPart struct {
@@ -56,7 +56,7 @@ type spanPart struct {
 	from, to int
 }
 
-// span is what a drag selected over more than one label, in order; nil if none.
+// span is what a drag selected, in order; nil if none.
 var span []spanPart
 
 // spanText is what span selected, blocks apart as in the message.
@@ -76,11 +76,11 @@ func spanText() string {
 }
 
 // between is what goes between the text of two labels: a tab between cells of a table row, a
-// line between its rows, an empty line between blocks.
+// line between its rows, an empty line between blocks and messages.
 func between(a, b *gtk.Label) string {
 	ga, oka := a.Parent().(*gtk.Grid)
 	gb, okb := b.Parent().(*gtk.Grid)
-	if oka && okb && ga == gb {
+	if oka && okb && glib.InternObject(ga).Native() == glib.InternObject(gb).Native() {
 		_, ra, _, _ := ga.QueryChild(a)
 		_, rb, _, _ := gb.QueryChild(b)
 		if ra == rb {
@@ -128,20 +128,19 @@ func clearSpan() {
 	span = nil
 }
 
-// spanSelect lets a drag select across the labels in box. It watches the pointer's events,
-// which a label taking the drag doesn't stop, as it would a gesture's.
-func spanSelect(box gtk.Widgetter) {
-	var labels []*gtk.Label
+// spanSelect selects text in the rows of a conversation with the pointer. It watches the
+// pointer's events (in C: the bindings don't take them), which nothing in the rows can stop.
+func spanSelect(list *gtk.ListBox) {
 	pressed := false
-	from, fromAt := -1, 0
-	// where an event's point is in box
+	var from spot
+	// where an event's point is in the list
 	in := func(x, y float64) (float64, float64, bool) {
-		native := gtk.BaseWidget(box).Native()
+		native := list.Native()
 		if native == nil {
 			return 0, 0, false
 		}
 		nx, ny := native.SurfaceTransform()
-		p, ok := gtk.BaseWidget(native).ComputePoint(box, graphene.NewPointAlloc().Init(float32(x-nx), float32(y-ny)))
+		p, ok := gtk.BaseWidget(native).ComputePoint(list, graphene.NewPointAlloc().Init(float32(x-nx), float32(y-ny)))
 		if !ok {
 			return 0, 0, false
 		}
@@ -155,39 +154,96 @@ func spanSelect(box gtk.Widgetter) {
 		switch kind {
 		case 0:
 			clearSpan()
-			pressed = true
-			labels = labelsIn(box, nil)
-			from, fromAt = labelAt(box, labels, x, y)
+			from = spotAt(list, x, y)
+			pressed = from.l != nil
 		case 2:
-			pressed, labels = false, nil
+			pressed = false
 		case 1:
-			if pressed && from >= 0 {
-				spanTo(labels, from, fromAt, box, x, y)
+			if pressed {
+				spanTo(list, from, spotAt(list, x, y))
 			}
 		}
 	})
-	C.watch_pointer(C.guintptr(glib.InternObject(box).Native()), C.guintptr(h))
+	C.watch_pointer(C.guintptr(glib.InternObject(list).Native()), C.guintptr(h))
 }
 
-// spanTo selects from a point in labels[from] to the label at x, y.
-func spanTo(labels []*gtk.Label, from, fromAt int, box gtk.Widgetter, x, y float64) {
-	to, toAt := labelAt(box, labels, x, y)
+// spot is a place in the conversation's text: a label, which row it is in, and a character.
+type spot struct {
+	l       *gtk.Label
+	row, at int
+}
+
+// rowLabels are the labels of a row that hold its text, as they show. They no longer select by
+// themselves: spanSelect does.
+func rowLabels(r *gtk.ListBoxRow) (out []*gtk.Label) {
+	for _, l := range labelsIn(r, nil) {
+		if l.Selectable() {
+			l.SetSelectable(false)
+			l.AddCSSClass("conv-select")
+			l.SetCursorFromName("text")
+		}
+		if l.HasCSSClass("conv-select") && l.Mapped() {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// spotAt is the place at a point in the list: in the label there, or the nearest one above it in
+// that row; the start of the row's first one if it is above them all.
+func spotAt(list *gtk.ListBox, x, y float64) spot {
+	r := list.RowAtY(int(y))
+	if r == nil {
+		return spot{}
+	}
+	labels := rowLabels(r)
+	if len(labels) == 0 {
+		return spot{}
+	}
+	i, at := labelAt(list, labels, x, y)
+	if i < 0 {
+		return spot{labels[0], r.Index(), 0}
+	}
+	return spot{labels[i], r.Index(), at}
+}
+
+// spanTo selects from one place to another, in either order.
+func spanTo(list *gtk.ListBox, a, b spot) {
 	clearSpan()
-	if to < 0 || to == from { // in the first label: it selects itself
+	if b.l == nil {
 		return
 	}
-	a, aAt, b, bAt := from, fromAt, to, toAt
-	if to < from {
-		a, aAt, b, bAt = to, toAt, from, fromAt
+	// all the labels from a's row to b's, in order
+	first, last := min(a.row, b.row), max(a.row, b.row)
+	var labels []*gtk.Label
+	for i := first; i <= last; i++ {
+		if r := list.RowAtIndex(i); r != nil {
+			labels = append(labels, rowLabels(r)...)
+		}
 	}
-	for i := a; i <= b; i++ {
+	index := func(s spot) int {
+		return slices.IndexFunc(labels, func(l *gtk.Label) bool {
+			return glib.InternObject(l).Native() == glib.InternObject(s.l).Native()
+		})
+	}
+	ia, ib := index(a), index(b)
+	if ia < 0 || ib < 0 {
+		return
+	}
+	if ib < ia || ib == ia && b.at < a.at {
+		a, b, ia, ib = b, a, ib, ia
+	}
+	if ia == ib && a.at == b.at {
+		return
+	}
+	for i := ia; i <= ib; i++ {
 		l := labels[i]
 		p := spanPart{l, 0, utf8.RuneCountInString(l.Text())}
-		if i == a {
-			p.from = aAt
+		if i == ia {
+			p.from = a.at
 		}
-		if i == b {
-			p.to = bAt
+		if i == ib {
+			p.to = b.at
 		}
 		highlight(l, p.from, p.to)
 		span = append(span, p)

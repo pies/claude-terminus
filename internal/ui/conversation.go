@@ -121,6 +121,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.list = gtk.NewListBox()
 	c.list.SetSelectionMode(gtk.SelectionNone)
 	c.list.AddCSSClass("conv-list")
+	spanSelect(c.list)
 	c.scroll = gtk.NewScrolledWindow()
 	c.scroll.SetChild(c.list)
 	if v, ok := c.scroll.Child().(*gtk.Viewport); ok {
@@ -824,15 +825,7 @@ func (c *Conversation) afterClick() {
 	if _, ok := focus.(*gtk.Text); ok { // a field to type in, as in a question
 		return
 	}
-	if span != nil && !slices.ContainsFunc(span, func(p spanPart) bool {
-		return focus != nil && glib.InternObject(p.l).Native() == glib.InternObject(focus).Native()
-	}) {
-		clearSpan() // selected before: this click was elsewhere
-	}
-	if span != nil { // a drag over several paragraphs: its own highlight shows it
-		if l, ok := focus.(*gtk.Label); ok {
-			l.SelectRegion(0, 0)
-		}
+	if span != nil { // what was dragged over: a press anywhere has ended the one before
 		copyText(c.entry, spanText())
 		c.copyFrom = spanText
 	} else if text := selectedIn(focus); text != "" {
