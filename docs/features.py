@@ -15,15 +15,16 @@ FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 PAD_X, PAD_Y, LINE = 8, 4, 21
 GAP = 36  # between cutouts
 
-# Each row: (file, what it is, where on it the arrow points: x from its left). A cutout goes as high
-# as those above it allow, so that there is little room between them.
+# Two rows, each from the left, with the same gap everywhere. In a row the bubbles end at one
+# height and the cutouts under them start at one height too.
+# Each cutout: (file, what it is, where on it the arrow points: x from its left)
 ROWS = [
     [("perm", ["Claude asks before it changes", "something, and shows the change"], 290),
      ("usage", ["Session and weekly limits,", "and when they reset"], 134),
-     ("projmenu", ["Switch projects,", "or make a new one"], 64)],
-    [("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
-     ("prefs", ["Preferences: the font and the mode of new tabs,", "and further down the To Do file, the browser", "for links, and AWS Vault"], 320),
+     ("projmenu", ["Switch projects,", "or make a new one"], 64),
      ("mainmenu", ["All sessions, projects,", "shortcuts and more"], 109)],
+    [("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
+     ("prefs", ["Preferences: the font and the mode of new tabs,", "and further down the To Do file, the browser", "for links, and AWS Vault"], 320)],
 ]
 
 def width(lines):
@@ -34,39 +35,35 @@ def above(lines):
     return LINE * len(lines) + 2 * PAD_Y + 20
 
 shots = [[(Image.open(os.path.join(here, f + ".png")).convert("RGBA"), lines, ax) for f, lines, ax in row] for row in ROWS]
-places = []  # (image, x, y, lines, ax); y is the cutout's top, its bubble is above it
-# The first row is spread over the width of the two dialogs under it: the main menu is to their right.
-spread = [shots[1][0][0].width + GAP + shots[1][1][0].width, None]
-for row, wide in zip(shots, spread):
-    x, gap = 0, GAP
-    if wide:
-        gap = (wide - sum(im.width for im, _, _ in row)) / (len(row) - 1)
+places = []  # (image, x, y, lines, ax, bubble top); y is the cutout's top
+top = 0
+for row in shots:
+    room = max(above(lines) for _, lines, _ in row)
+    x = 0
     for im, lines, ax in row:
-        under = [py + p.height for p, px, py, _, _ in places if px < x + im.width + GAP and x < px + p.width + GAP]
-        y = (max(under) + GAP if under else 0) + above(lines)
-        places.append((im, round(x), y, lines, ax))
-        x += im.width + gap
-cw = max(x + im.width for im, x, _, _, _ in places)
-ch = max(y + im.height for im, _, y, _, _ in places) + 20
+        places.append((im, x, top + room, lines, ax, top + room - above(lines) + 2))  # bubbles end at one height
+        x += im.width + GAP
+    top += room + max(im.height for im, _, _ in row) + GAP
+cw = max(x + im.width for im, x, *_ in places)
+ch = max(y + im.height for im, _, y, *_ in places) + 20
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
 big = Image.new("RGBA", (cw * S, ch * S), (0, 0, 0, 0))
 d = ImageDraw.Draw(big)
 
 shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-for im, x, y, _, _ in places:
+for im, x, y, *_ in places:
     ImageDraw.Draw(shadow).rounded_rectangle((x, y + 4, x + im.width, y + im.height + 4), 10, fill=(0, 0, 0, 90))
 img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(10)))
-for im, x, y, _, _ in places:
+for im, x, y, *_ in places:
     mask = Image.new("L", im.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), 10, fill=255)
     img.paste(im, (x, y), mask)
 
 w, e, hs = 0.5 * S, 0.75 * S, 5 * S   # half the shaft, outline, half the head
-for im, x, y, lines, ax in places:
+for im, x, y, lines, ax, by0 in places:
     bw, bh = width(lines), LINE * len(lines) + 2 * PAD_Y
     tx = x + ax
     bx0 = min(max(tx - bw / 2, x), x + im.width - bw)  # over its cutout, the arrow under it
-    by0 = y - above(lines) + 2
     box = [v * S for v in (bx0, by0, bx0 + bw, by0 + bh)]
     d.rounded_rectangle(box, radius=7 * S, fill=PAPER, outline=EDGE, width=S)
     for i, l in enumerate(lines):
