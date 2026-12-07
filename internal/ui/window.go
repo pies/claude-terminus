@@ -98,6 +98,7 @@ func (a *App) newWindow() *Window {
 	w.NotifyProperty("is-active", func() {
 		if w.IsActive() {
 			w.seen()
+			a.Save() // which one it is comes back after a restart
 		}
 		a.present()
 	})

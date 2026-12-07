@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
@@ -105,6 +106,7 @@ type state struct {
 	Checked  bool           `json:"checked,omitempty"`  // see checkSetup
 	Seen     string         `json:"seen,omitempty"`     // see offerWhatsNew
 	Windows  []windowState  `json:"windows"`
+	Active   string         `json:"active,omitempty"` // the window in use last, by its ID
 	Closed   []windowState  `json:"closed,omitempty"` // projects
 }
 
@@ -120,6 +122,7 @@ func NewApp(application *adw.Application) *App {
 // Show brings up the windows of last time, or the ones that are open.
 func (a *App) Show() *Window {
 	first := a.style == nil
+	top := "" // the window to put on top
 	if first {
 		a.watchBugs()
 		claude.MoveAccounts()
@@ -146,6 +149,12 @@ func (a *App) Show() *Window {
 		if st.Zoom > 0 {
 			a.style.SetZoom(st.Zoom)
 		}
+		// The one in use last first: GNOME gives the first one the focus, and puts the ones
+		// after it behind it.
+		top = st.Active
+		slices.SortStableFunc(st.Windows, func(a, b windowState) int {
+			return cmp.Compare(boolInt(b.ID == top), boolInt(a.ID == top))
+		})
 		for _, ws := range st.Windows {
 			if ws.Layout == nil {
 				ws.Layout = &layoutState{Tabs: ws.Tabs, Selected: ws.Selected}
@@ -166,6 +175,11 @@ func (a *App) Show() *Window {
 		}
 	}
 	w := a.active()
+	for _, o := range a.windows { // at the start: the one in use last goes on top
+		if top != "" && o.id == top {
+			w = o
+		}
+	}
 	if w == nil {
 		w = a.newWindow()
 	}
@@ -354,6 +368,9 @@ func (a *App) saveNow() {
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
+	if w := a.active(); w != nil {
+		st.Active = w.id
+	}
 	data, err := json.MarshalIndent(st, "", " ")
 	if err != nil || string(data) == string(a.saved) {
 		return
@@ -440,4 +457,11 @@ func newID() string {
 	rand.Read(b[:])
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
