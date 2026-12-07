@@ -120,7 +120,7 @@ left(TABLES, 440, 26)
 up("When Claude answered", 970, 352, "rt", tx=943, y=560)
 # out of the window, and between the list's status and its first theme to the switch
 x0, y0, x1, y1 = bubble(DONE, L + W + 40, T + 192, "lm", SIDE)
-arrow((x0, T + 192), (L + 1293, T + 192), (L + 1293, T + 132))
+arrow((x0, T + 192), (L + 1281, T + 192), (L + 1281, T + 136))
 # right
 right(TODO, 302, 1388)
 # bottom
