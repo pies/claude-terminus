@@ -1,46 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <!-- The Ninozaur mascot (ninozaur.com logo) as 16 px pixel art -->
-  <g fill="#f29000">
-    <rect x="6" y="1" width="6" height="1"/>
-    <rect x="5" y="2" width="4" height="1"/>
-    <rect x="10" y="2" width="1" height="1"/>
-    <rect x="12" y="2" width="1" height="1"/>
-    <rect x="4" y="3" width="11" height="1"/>
-    <rect x="4" y="4" width="11" height="1"/>
-    <rect x="4" y="5" width="10" height="1"/>
-    <rect x="4" y="6" width="6" height="1"/>
-    <rect x="4" y="7" width="6" height="1"/>
-    <rect x="12" y="7" width="1" height="1"/>
-    <rect x="4" y="8" width="8" height="1"/>
-    <rect x="4" y="9" width="7" height="1"/>
-    <rect x="4" y="10" width="7" height="1"/>
-    <rect x="0" y="11" width="1" height="1"/>
-    <rect x="4" y="11" width="7" height="1"/>
-    <rect x="0" y="12" width="1" height="1"/>
-    <rect x="4" y="12" width="7" height="1"/>
-    <rect x="0" y="13" width="2" height="1"/>
-    <rect x="4" y="13" width="8" height="1"/>
-    <rect x="1" y="14" width="12" height="1"/>
-  </g>
-  <g fill="#8fa1aa">
-    <rect x="6" y="0" width="1" height="1"/>
-    <rect x="8" y="0" width="1" height="1"/>
-    <rect x="5" y="1" width="1" height="1"/>
-    <rect x="4" y="2" width="1" height="1"/>
-    <rect x="3" y="3" width="1" height="1"/>
-    <rect x="2" y="4" width="2" height="1"/>
-    <rect x="3" y="5" width="1" height="1"/>
-    <rect x="2" y="6" width="2" height="1"/>
-    <rect x="3" y="7" width="1" height="1"/>
-    <rect x="2" y="8" width="2" height="1"/>
-    <rect x="3" y="9" width="1" height="1"/>
-    <rect x="2" y="10" width="2" height="1"/>
-    <rect x="3" y="11" width="1" height="1"/>
-    <rect x="2" y="12" width="2" height="1"/>
-    <rect x="3" y="13" width="1" height="1"/>
-  </g>
-  <g fill="#1b1b1a">
-    <rect x="9" y="2" width="1" height="1"/>
-    <rect x="11" y="2" width="1" height="1"/>
-  </g>
+  <!-- The Ninozaur mascot (ninozaur.com logo) as 16 px pixel art. One path per colour: separate squares show seams between them at sizes other than 16 px. -->
+  <path fill="#f29000" d="M6 1h6v1h-6zM5 2h4v1h-4zM10 2h1v1h-1zM12 2h1v1h-1zM4 3h11v1h-11zM4 4h11v1h-11zM4 5h10v1h-10zM4 6h6v1h-6zM4 7h6v1h-6zM12 7h1v1h-1zM4 8h8v1h-8zM4 9h7v1h-7zM4 10h7v1h-7zM0 11h1v1h-1zM4 11h7v1h-7zM0 12h1v1h-1zM4 12h7v1h-7zM0 13h2v1h-2zM4 13h8v1h-8zM1 14h12v1h-12z"/>
+  <path fill="#8fa1aa" d="M6 0h1v1h-1zM8 0h1v1h-1zM5 1h1v1h-1zM4 2h1v1h-1zM3 3h1v1h-1zM2 4h2v1h-2zM3 5h1v1h-1zM2 6h2v1h-2zM3 7h1v1h-1zM2 8h2v1h-2zM3 9h1v1h-1zM2 10h2v1h-2zM3 11h1v1h-1zM2 12h2v1h-2zM3 13h1v1h-1z"/>
+  <path fill="#1b1b1a" d="M9 2h1v1h-1zM11 2h1v1h-1z"/>
 </svg>
