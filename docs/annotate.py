@@ -136,5 +136,9 @@ small = big.resize((cw, ch), Image.LANCZOS)
 img = Image.alpha_composite(img, small)
 # No room around it: GitHub has its own. Only the faint edge of the shadow goes.
 img = img.crop(img.getchannel("A").point(lambda a: 255 if a > 60 else 0).getbbox())
+M = 4  # a little room all round
+framed = Image.new("RGBA", (img.width + 2 * M, img.height + 2 * M), (0, 0, 0, 0))
+framed.paste(img, (M, M))
+img = framed
 img.save(out, optimize=True)
 print(img.size)
