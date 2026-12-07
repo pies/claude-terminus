@@ -1,5 +1,5 @@
 # Puts a screenshot of the window (1400x850) on a transparent background, with arrows to its features.
-# Usage: python3 docs/annotate.py window.png docs/conversation.png (positions are for that screenshot)
+# Usage: python3 docs/annotate.py docs/fragments/window.png docs/conversation.png (positions are for that screenshot)
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 src, out = sys.argv[1], sys.argv[2]
