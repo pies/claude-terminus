@@ -45,10 +45,11 @@ type fileView struct {
 	matches   []match
 	match     int
 	endClicks func()
-	editable  bool // Markdown: its source can be edited
-	setting   bool // the text is being put in, not typed
-	dirty     bool // typed, not saved yet
-	typed     int  // counts the edits, for saving once they pause
+	editable  bool                    // Markdown: its source can be edited
+	setting   bool                    // the text is being put in, not typed
+	dirty     bool                    // typed, not saved yet
+	typed     int                     // counts the edits, for saving once they pause
+	cellTags  map[string]*gtk.TextTag // what keeps characters to cells, by width
 }
 
 type match struct {
@@ -163,6 +164,7 @@ func newFileView(path, cwd string) *fileView {
 			f.tags[c].SetObjectProperty("foreground", pair[i])
 		}
 	}
+	keepToCells(f.view, f.cells)
 	f.page.SetMaximumSize(980)
 	f.page.SetTighteningThreshold(800)
 	f.page.SetChild(f.doc)
@@ -269,6 +271,7 @@ func (f *fileView) render() {
 		f.view.digits = max(3, len(strconv.Itoa(buf.LineCount())))
 		f.view.margin()
 		f.colour()
+		f.cells()
 	}
 	if before != nil && f.view.Mapped() == !f.document() { // it changed: stay where it was read
 		after(30, func() bool { adj.SetValue(at); return false })
@@ -550,6 +553,7 @@ func (f *fileView) save() {
 	f.text, f.seen = text, statText(f.path)
 	f.status.SetText("saved")
 	f.status.SetTooltipText("")
+	f.cells()
 	after(2000, func() bool {
 		if f.status.Text() == "saved" {
 			f.count() // what a search found, or nothing
@@ -557,4 +561,35 @@ func (f *fileView) save() {
 		return false
 	})
 	f.colour()
+}
+
+// cells keeps the text's characters to cells: one the font lacks comes from another font, at
+// another width, and moves what is lined up after it. A text view's letter spacing can't be
+// less than none, so a character that is too wide is made smaller.
+func (f *fileView) cells() {
+	if f.document() {
+		return
+	}
+	buf := f.view.Buffer()
+	for _, t := range f.cellTags {
+		buf.RemoveTag(t, buf.StartIter(), buf.EndIter())
+	}
+	for at, c := range cellSpacing(f.view, f.typedText(), false) {
+		key := fmt.Sprintf("cells %d %d", c.has, c.want)
+		t := f.cellTags[key]
+		if t == nil {
+			t = gtk.NewTextTag(key)
+			if c.has < c.want {
+				t.SetObjectProperty("letter-spacing", int32(c.want-c.has))
+			} else {
+				t.SetObjectProperty("scale", float64(c.want)/float64(c.has))
+			}
+			buf.TagTable().Add(t)
+			if f.cellTags == nil {
+				f.cellTags = map[string]*gtk.TextTag{}
+			}
+			f.cellTags[key] = t
+		}
+		buf.ApplyTag(t, buf.IterAtOffset(at), buf.IterAtOffset(at+1))
+	}
 }
