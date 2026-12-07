@@ -134,6 +134,7 @@ func (c *Conversation) showColor() {
 func (c *Conversation) chooseColor() {
 	pop := gtk.NewPopover()
 	pop.SetPosition(gtk.PosTop)
+	pop.SetHAlign(gtk.AlignStart) // over the ❯ at the window's edge, not out of the window
 	pop.SetParent(c.mark)
 	pop.ConnectClosed(func() {
 		glib.IdleAdd(pop.Unparent)

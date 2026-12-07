@@ -1,6 +1,6 @@
 # Puts cutouts of the window (docs/fragments/*.png, at the window's own scale) side by side, each
 # with a bubble that says what it is, in the style of docs/annotate.py.
-# Usage: python3 docs/features.py docs/features.png
+# Usage: python3 docs/features.py docs/features.png [layout.json]
 import os
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -23,6 +23,7 @@ CUTS = {
     "perm": (["Claude asks before it changes", "something, and shows the change"], 290),
     "usage": (["Session and weekly limits,", "and when they reset"], 134),
     "projmenu": (["Switch projects,", "or make a new one"], 64),
+    "colors": (["The prompt in one of 24 colors,", "or any other"], 170),
 }
 
 def width(lines):
@@ -42,12 +43,13 @@ def place(name, x, top):
     places.append((im, round(x), y, lines, ax, top + 2))
     return y + im.height
 
-bottom = place("project", 0, 0)
-place("prefs", 0, bottom + GAP)
-right = places[0][0].width + GAP
-bottom = place("perm", right, 0)
-place("usage", right, bottom + GAP)
-place("projmenu", right + places[-1][0].width + GAP, bottom + GAP)
+# Where each cutout's room (its bubble, then the cutout) starts: x and top.
+LAYOUT = {"project": (0, 0), "prefs": (0, 494), "perm": (676, 0), "usage": (676, 274), "projmenu": (980, 274)}
+if len(sys.argv) > 2:  # another layout, as JSON in that form
+    import json
+    LAYOUT = json.load(open(sys.argv[2]))
+for name, (x, top) in LAYOUT.items():
+    place(name, x, top)
 cw = max(x + im.width for im, x, *_ in places)
 ch = max(y + im.height for im, _, y, *_ in places) + 20
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
