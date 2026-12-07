@@ -24,7 +24,8 @@ import (
 const maxMatches = 2000
 
 // fileView is a tab that shows a file: Markdown as a document, other text with line numbers
-// and colours. It only reads, and follows the file as it changes.
+// and colours. It follows the file as it changes. Markdown can be edited as it is written:
+// what is typed is saved after a short pause.
 type fileView struct {
 	*gtk.Box
 	path, cwd string
@@ -44,6 +45,10 @@ type fileView struct {
 	matches   []match
 	match     int
 	endClicks func()
+	editable  bool // Markdown: its source can be edited
+	setting   bool // the text is being put in, not typed
+	dirty     bool // typed, not saved yet
+	typed     int  // counts the edits, for saving once they pause
 }
 
 type match struct {
@@ -90,10 +95,19 @@ func newFileView(path, cwd string) *fileView {
 		return back
 	})
 	f.search.AddController(keys)
+	f.editable = code.IsDocument(path)
+	f.source.SetLabel("Edit")
 	f.source.AddCSSClass("flat")
-	f.source.SetTooltipText("Show the Markdown as it is written")
-	f.source.SetVisible(code.IsDocument(path))
-	f.source.ConnectToggled(f.render)
+	f.source.SetTooltipText("Edit the Markdown as it is written. What you type is saved as you go")
+	f.source.SetVisible(f.editable)
+	f.source.ConnectToggled(func() {
+		f.save()
+		f.render()
+		if f.source.Active() {
+			f.view.GrabFocus()
+		}
+	})
+	f.view.Buffer().ConnectChanged(f.edited)
 	apart := iconButton("window-new-symbolic", "Move to a new window", func() {
 		if f.pane != nil {
 			f.pane.win.activate(f.pane)
@@ -167,7 +181,7 @@ func newFileView(path, cwd string) *fileView {
 			return shown
 		})
 	})
-	f.ConnectUnmap(func() { shown = false })
+	f.ConnectUnmap(func() { shown = false; f.save() })
 	f.load()
 	return f
 }
@@ -175,7 +189,7 @@ func newFileView(path, cwd string) *fileView {
 func (f *fileView) Label() string  { return filepath.Base(f.path) }
 func (f *fileView) folder() string { return f.cwd }
 func (f *fileView) in() *pane      { return f.pane }
-func (f *fileView) leave()         { f.pane = nil }
+func (f *fileView) leave()         { f.save(); f.pane = nil }
 func (f *fileView) state() tabState {
 	return tabState{File: f.path, Cwd: f.cwd}
 }
@@ -202,6 +216,9 @@ func (f *fileView) document() bool { return f.source.Visible() && !f.source.Acti
 // --- the file --------------------------------------------------------------------------
 
 func (f *fileView) load() {
+	if f.dirty { // what was typed is not lost to the file's own changes
+		return
+	}
 	seen := statText(f.path)
 	if seen == f.seen && seen != "" {
 		return
@@ -238,7 +255,17 @@ func (f *fileView) render() {
 		f.labels = labelsIn(f.doc, nil)
 	} else {
 		buf := f.view.Buffer()
+		cursor := buf.IterAtMark(buf.GetInsert()).Offset()
+		f.setting = true
+		buf.BeginIrreversibleAction() // undo stops at the file as it was read
 		buf.SetText(f.text)
+		buf.EndIrreversibleAction()
+		f.setting = false
+		f.view.SetEditable(f.editable)
+		f.view.SetCursorVisible(f.editable)
+		if f.editable { // the file changed: the cursor stays where it was
+			buf.PlaceCursor(buf.IterAtOffset(cursor))
+		}
 		f.view.digits = max(3, len(strconv.Itoa(buf.LineCount())))
 		f.view.margin()
 		f.colour()
@@ -262,6 +289,9 @@ func (f *fileView) colour() {
 				return
 			}
 			buf := f.view.Buffer()
+			for c := range code.Colours {
+				buf.RemoveTag(f.tags[c], buf.StartIter(), buf.EndIter())
+			}
 			for _, s := range spans {
 				buf.ApplyTag(f.tags[s.Colour], buf.IterAtOffset(s.From), buf.IterAtOffset(s.To))
 			}
@@ -324,7 +354,7 @@ func (f *fileView) find(jump bool) {
 			}
 		}
 	} else {
-		for _, m := range code.Find(f.text, what, maxMatches) {
+		for _, m := range code.Find(f.typedText(), what, maxMatches) {
 			f.matches = append(f.matches, match{nil, m[0], m[1]})
 			buf.ApplyTag(f.tags["found"], buf.IterAtOffset(m[0]), buf.IterAtOffset(m[1]))
 		}
@@ -475,4 +505,56 @@ func openPath(path string, line int, from gtk.Widgetter) {
 	if line > 0 {
 		f.goTo(line)
 	}
+}
+
+// --- editing ---------------------------------------------------------------------------
+
+func (f *fileView) typedText() string {
+	buf := f.view.Buffer()
+	return buf.Text(buf.StartIter(), buf.EndIter(), true)
+}
+
+// edited saves what was typed once typing pauses.
+func (f *fileView) edited() {
+	if f.setting || !f.editable || f.document() {
+		return
+	}
+	f.dirty = true
+	f.status.SetText("edited")
+	if digits := max(3, len(strconv.Itoa(f.view.Buffer().LineCount()))); digits != f.view.digits {
+		f.view.digits = digits
+		f.view.margin()
+	}
+	f.typed++
+	typed := f.typed
+	after(800, func() bool {
+		if typed == f.typed {
+			f.save()
+		}
+		return false
+	})
+}
+
+// save writes what was typed, if anything.
+func (f *fileView) save() {
+	if !f.dirty {
+		return
+	}
+	text := f.typedText()
+	if err := os.WriteFile(f.path, []byte(text), 0o644); err != nil {
+		f.status.SetText("can't be saved")
+		f.status.SetTooltipText(err.Error())
+		return
+	}
+	f.dirty = false
+	f.text, f.seen = text, statText(f.path)
+	f.status.SetText("saved")
+	f.status.SetTooltipText("")
+	after(2000, func() bool {
+		if f.status.Text() == "saved" {
+			f.count() // what a search found, or nothing
+		}
+		return false
+	})
+	f.colour()
 }

@@ -13,6 +13,7 @@
 - Closing a window warns as **Restart to Update** does: also about agents, shells and monitors in the background, with what runs kept up to date, and with **Close When Done**.
 - Preferences and Project Settings have half the room at their sides.
 - Permission requests have a smaller title and smaller text on their buttons.
+- Markdown files can be edited: **Edit** in their tab shows the text as it is written, and what you type is saved as you go.
 
 ## 1.1.1
 
