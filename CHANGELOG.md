@@ -2,6 +2,7 @@
 
 ## 1.2.2
 
+- **Ctrl+Shift+V** in the prompt pastes the text as it is: all of a long one, not a "[Pasted text]" in its place, and never a picture.
 - Up and Down in the prompt go through this session's prompts only. **Ctrl+R** searches the whole project's, with this session's on top.
 
 ## 1.2.1

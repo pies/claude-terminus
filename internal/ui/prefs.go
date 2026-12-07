@@ -40,6 +40,7 @@ var shortcuts = []struct {
 		{"Permission mode", "", []string{"<Shift>Tab"}},
 		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
 		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
+		{"Paste all of a long text, not a [Pasted text] in its place", "", []string{"<Ctrl><Shift>v"}},
 		{"Search in a conversation, a file or the to-do list", "win.search", []string{"<Ctrl><Shift>f"}},
 	}},
 	{"Tabs", []shortcut{

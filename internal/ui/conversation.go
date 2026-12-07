@@ -959,6 +959,14 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 			c.unstash()
 		}
 	case c.entry.key(key, mods):
+	case (mods == gdk.ControlMask|gdk.ShiftMask || mac && mods == gdk.MetaMask|gdk.ShiftMask) && (key == gdk.KEY_V || key == gdk.KEY_v):
+		// The text as it is: all of it, not a "[Pasted text]" in its place, and never a picture.
+		clip := c.entry.Clipboard()
+		clip.ReadTextAsync(context.Background(), func(res gio.AsyncResulter) {
+			if text, err := clip.ReadTextFinish(res); err == nil && text != "" {
+				c.entry.insert(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"))
+			}
+		})
 	case (ctrl || cmd) && key == gdk.KEY_v:
 		clip := c.entry.Clipboard()
 		if f := clip.Formats(); f.ContainGType(gdk.GTypeTexture) && !f.ContainMIMEType("text/plain") {
