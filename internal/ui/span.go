@@ -95,6 +95,14 @@ func between(a, b *gtk.Label) string {
 func highlight(l *gtk.Label, from, to int) {
 	if from >= to {
 		l.SetAttributes(baseAttrs(l))
+		// GTK 4.22 can merge the attributes into those of the label's markup, where they stay
+		// (when it has no links and no CSS font): parse the markup again. The same markup is
+		// not parsed again, so set none first.
+		if l.UseMarkup() {
+			markup := l.Label()
+			l.SetMarkup("")
+			l.SetMarkup(markup)
+		}
 		return
 	}
 	text := l.Text()

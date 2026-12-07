@@ -2,6 +2,7 @@
 
 ## 1.2.2
 
+- A selected prompt of yours no longer stays selected after a click (GTK 4.22 kept the highlight in the prompt's text).
 - The Ninozaur project icon is no longer striped in the header (GTK 4.22 draws its pixels with seams between them).
 - **Ctrl+Shift+V** in the prompt pastes the text as it is: all of a long one, not a "[Pasted text]" in its place, and never a picture.
 - Up and Down in the prompt go through this session's prompts only. **Ctrl+R** searches the whole project's, with this session's on top.
