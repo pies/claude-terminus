@@ -9,7 +9,7 @@
 - Claude's messages show the time they came. Work items such as Bash and Read show theirs when you point at them.
 - To Do: in a narrow pane, the bar no longer cuts off the right edge of the list.
 - The project menu opens under its button, in line with it, not partly out of the window.
-- Preferences: "Mode of new tabs" is now called **Default permission mode**.
+- Preferences: "Mode of new tabs" is now called **Default permission mode**, with a shorter note above it.
 
 ## 1.1.1
 

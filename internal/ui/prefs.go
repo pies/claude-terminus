@@ -185,7 +185,7 @@ func (a *App) showPreferences() {
 	}))
 	sessions := adw.NewPreferencesGroup()
 	sessions.SetTitle("Sessions")
-	sessions.SetDescription("Claude Code's mode is permissions.defaultMode in its settings. Shift+Tab changes the mode in a tab, and tabs that are opened again keep theirs.")
+	sessions.SetDescription("Shift+Tab changes the mode in a tab, and tabs that are opened again keep theirs.")
 	sessions.Add(modeRow())
 	page.Add(sessions)
 	page.Add(list)
