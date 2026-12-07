@@ -18,7 +18,7 @@ GAP = 36  # between cutouts
 # The two dialogs on the left, one above the other; the small ones to their right. The gap is the
 # same everywhere. Each cutout: (file, what it is, where on it the arrow points: x from its left)
 CUTS = {
-    "project": (["Each project has a name, an icon, a folder and", "a Claude account, and further down its own", "To Do list, browser for links and AWS Vault"], 320),
+    "project": (["Each project has a name, an icon, a folder, a Claude account,", "a To Do file, and AWS Vault. Defaults are in the settings."], 320),
     "prefs": (["Preferences: the font and the default permission", "mode, and further down the To Do file, the browser", "for links, and AWS Vault"], 320),
     "perm": (["Claude asks before it changes", "something, and shows the change"], 290),
     "usage": (["Session and weekly limits,", "and when they reset"], 134),
@@ -43,8 +43,28 @@ def place(name, x, top):
     places.append((im, round(x), y, lines, ax, top + 2))
     return y + im.height
 
-# Where each cutout's room (its bubble, then the cutout) starts: x and top.
-LAYOUT = {"project": (0, 0), "prefs": (0, 494), "perm": (676, 0), "usage": (676, 274), "projmenu": (980, 274)}
+# Left: the permission request and the project menu, Preferences under them. Right: Project
+# Settings, the color grid and the usage limits under it. The upper cutouts start at one height,
+# the lower ones end at one height; the color grid and the usage limits line up with the edges of
+# Project Settings. Each entry is where a cutout's room (its bubble, then the cutout) starts.
+def size(name):
+    return Image.open(os.path.join(here, name + ".png")).size
+
+def room(name):
+    return above(CUTS[name][0])
+
+first = max(room(n) for n in ("perm", "projmenu", "project"))  # where the upper cutouts start
+LAYOUT = {"perm": (0, first - room("perm"))}
+LAYOUT["projmenu"] = (size("perm")[0] + GAP, first - room("projmenu"))
+px = LAYOUT["projmenu"][0] + size("projmenu")[0] + GAP
+LAYOUT["project"] = (px, first - room("project"))
+prefs_y = first + max(size("perm")[1], size("projmenu")[1]) + GAP + room("prefs")
+LAYOUT["prefs"] = (0, prefs_y - room("prefs"))
+end = prefs_y + size("prefs")[1]  # where the lower cutouts end
+low = end - max(size("colors")[1], size("usage")[1])
+assert low - room("colors") >= first + size("project")[1] + GAP, "no room under Project Settings"
+LAYOUT["colors"] = (px, end - size("colors")[1] - room("colors"))
+LAYOUT["usage"] = (px + size("project")[0] - size("usage")[0], end - size("usage")[1] - room("usage"))
 if len(sys.argv) > 2:  # another layout, as JSON in that form
     import json
     LAYOUT = json.load(open(sys.argv[2]))
