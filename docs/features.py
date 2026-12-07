@@ -13,7 +13,7 @@ font.set_variation_by_axes([100, 600])
 INK, PAPER = (46, 52, 54, 255), (252, 252, 251, 255)
 FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 PAD_X, PAD_Y, LINE = 8, 4, 21
-GAP, ABOVE = 36, 70  # between cutouts; room for a bubble and its arrow above each
+GAP = 36  # between cutouts
 
 # Each row: (file, what it is, where on it the arrow points: x from its left). A cutout goes as high
 # as those above it allow, so that there is little room between them.
@@ -22,12 +22,16 @@ ROWS = [
      ("usage", ["Session and weekly limits,", "and when they reset"], 134),
      ("projmenu", ["Switch projects,", "or make a new one"], 64)],
     [("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
-     ("prefs", ["Preferences: the font, its size,", "and the mode of new tabs"], 320),
+     ("prefs", ["Preferences: the font and the mode of new tabs,", "and further down the To Do file, the browser", "for links, and AWS Vault"], 320),
      ("mainmenu", ["All sessions, projects,", "shortcuts and more"], 109)],
 ]
 
 def width(lines):
     return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
+
+def above(lines):
+    """The room above a cutout: its bubble and a short arrow."""
+    return LINE * len(lines) + 2 * PAD_Y + 20
 
 shots = [[(Image.open(os.path.join(here, f + ".png")).convert("RGBA"), lines, ax) for f, lines, ax in row] for row in ROWS]
 places = []  # (image, x, y, lines, ax); y is the cutout's top, its bubble is above it
@@ -39,7 +43,7 @@ for row, wide in zip(shots, spread):
         gap = (wide - sum(im.width for im, _, _ in row)) / (len(row) - 1)
     for im, lines, ax in row:
         under = [py + p.height for p, px, py, _, _ in places if px < x + im.width + GAP and x < px + p.width + GAP]
-        y = (max(under) + GAP if under else 0) + ABOVE
+        y = (max(under) + GAP if under else 0) + above(lines)
         places.append((im, round(x), y, lines, ax))
         x += im.width + gap
 cw = max(x + im.width for im, x, _, _, _ in places)
@@ -62,7 +66,7 @@ for im, x, y, lines, ax in places:
     bw, bh = width(lines), LINE * len(lines) + 2 * PAD_Y
     tx = x + ax
     bx0 = min(max(tx - bw / 2, x), x + im.width - bw)  # over its cutout, the arrow under it
-    by0 = y - ABOVE + 2
+    by0 = y - above(lines) + 2
     box = [v * S for v in (bx0, by0, bx0 + bw, by0 + bh)]
     d.rounded_rectangle(box, radius=7 * S, fill=PAPER, outline=EDGE, width=S)
     for i, l in enumerate(lines):
