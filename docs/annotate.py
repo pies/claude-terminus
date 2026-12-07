@@ -1,6 +1,6 @@
-import sys
 # Puts a screenshot of the window (1400x850) on a light background, with arrows to its features.
 # Usage: python3 docs/annotate.py window.png docs/conversation.png (positions are for that screenshot)
+import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 src, out = sys.argv[1], sys.argv[2]
 shot = Image.open(src).convert("RGBA")
