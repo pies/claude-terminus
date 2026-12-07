@@ -62,11 +62,15 @@ def draw_arrows():
 bubbles = []
 PAD_X, PAD_Y, LINE = 8, 4, 21
 
-def bubble(lines, x, y, anchor):
-    """A label in a bubble. anchor: l/m/r for x, t/m/b for y, as the bubble's edge or middle.
-    Returns the bubble's box."""
+def width(lines):
     lines = [lines] if isinstance(lines, str) else lines
-    w = max(font.getlength(l) for l in lines) / S + 2 * PAD_X
+    return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
+
+def bubble(lines, x, y, anchor, w=None):
+    """A label in a bubble, as wide as its text or w. anchor: l/m/r for x, t/m/b for y, as the
+    bubble's edge or middle. Returns the bubble's box."""
+    lines = [lines] if isinstance(lines, str) else lines
+    w = w or width(lines)
     h = LINE * len(lines) + 2 * PAD_Y
     x0 = {"l": x, "m": x - w / 2, "r": x - w}[anchor[0]]
     y0 = {"t": y, "m": y - h / 2, "b": y - h}[anchor[1]]
@@ -91,12 +95,17 @@ def up(s, x, target_y, anchor="mt", tx=None, y=None):
     x0, y0, x1, y1 = bubble(s, L + x, T + H + 50 if y is None else T + y, anchor)
     arrow((L + tx, y0), (L + tx, T + target_y))
 
+# The bubbles at the sides are all as wide.
+WORK, TABLES = "Claude's work, folded", ["Answers with tables,", "and links to files", "that open in a tab"]
+DONE, TODO = "Show or hide done tasks", ["To Do list that Claude", "keeps up to date", "from your notes"]
+SIDE = max(width(l) for l in (WORK, TABLES, DONE, TODO))
+
 def left(s, y, target_x):
-    x0, y0, x1, y1 = bubble(s, L - 40, T + y, "rm")
+    x0, y0, x1, y1 = bubble(s, L - 40, T + y, "rm", SIDE)
     arrow((x1, T + y), (L + target_x, T + y))
 
 def right(s, y, target_x):
-    x0, y0, x1, y1 = bubble(s, L + W + 40, T + y, "lm")
+    x0, y0, x1, y1 = bubble(s, L + W + 40, T + y, "lm", SIDE)
     arrow((x0, T + y), (L + target_x, T + y))
 
 # top
@@ -105,15 +114,15 @@ down("Tabs come back after a restart", 300, 56)
 down("Split the window", 957, 56)
 down("Usage limits of your plan", 1180, 8, "lb", tx=1197)
 # left
-left("Claude's work, folded", 197, 26)
-left(["Answers with tables,", "and links to files", "that open in a tab"], 440, 26)
+left(WORK, 197, 26)
+left(TABLES, 440, 26)
 # inside, where it is empty
 up("When Claude answered", 970, 352, "rt", tx=943, y=560)
 # out of the window, and between the list's status and its first theme to the switch
-x0, y0, x1, y1 = bubble("Show or hide done tasks", L + W + 40, T + 192, "lm")
+x0, y0, x1, y1 = bubble(DONE, L + W + 40, T + 192, "lm", SIDE)
 arrow((x0, T + 192), (L + 1293, T + 192), (L + 1293, T + 132))
 # right
-right(["To Do list that Claude", "keeps up to date", "from your notes"], 302, 1388)
+right(TODO, 302, 1388)
 # bottom
 up("Permission mode: click to switch", 80, 846, "rt", tx=60)
 up("Switch model", 145, 846, y=H + 88)
