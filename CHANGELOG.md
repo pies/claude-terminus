@@ -1,5 +1,9 @@
 # What's New
 
+## 1.2.3
+
+- Your messages in the conversation show `*bold*`, `_italic_` and `` `code` `` as a chat does, without the marks. The prompt you type in shows them as plain text again.
+
 ## 1.2.2
 
 - A selected prompt of yours no longer stays selected after a click (GTK 4.22 kept the highlight in the prompt's text).

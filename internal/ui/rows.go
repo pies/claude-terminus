@@ -236,7 +236,7 @@ func userRow(text string, images []string, cwd string) *gtk.ListBoxRow {
 	if text != "" {
 		l := linked(wrapped(""))
 		l.SetMaxWidthChars(90)
-		setMarkup(l, markdown.WithPaths(text, cwd), text)
+		setMarkup(l, markdown.UserMarkup(text, cwd), text)
 		box.Append(l)
 	}
 	return row(box, "conv-user-row")
