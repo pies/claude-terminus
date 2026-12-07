@@ -39,8 +39,8 @@ def draw_arrows():
             hx, hy = x1 - dx * hs * 1.2, y1 - dy * hs * 1.2   # base of the head
             px, py = -dy, dx
             o = e if edge else 0
-            # shaft as a rectangle
-            ax, ay = x0 - dx * o, y0 - dy * o
+            # shaft as a rectangle, open at its start: it begins in the bubble's border
+            ax, ay = x0 - dx * S, y0 - dy * S
             d.polygon([(ax + px * (w + o), ay + py * (w + o)), (hx + px * (w + o), hy + py * (w + o)),
                        (hx - px * (w + o), hy - py * (w + o)), (ax - px * (w + o), ay - py * (w + o))],
                       fill=EDGE if edge else FILL)
@@ -108,8 +108,8 @@ right(["To Do list,", "kept by Claude"], 302, 1388)
 up("Permission mode", 80, 846, "rt", tx=60)
 up("Model", 145, 846)
 up("Context", 194, 846, "lt", tx=206)
-draw_arrows()
 draw_bubbles()
+draw_arrows()  # over the bubbles' borders, so that nothing closes them off
 small = big.resize((cw, ch), Image.LANCZOS)
 img = Image.alpha_composite(img, small)
 img.convert("RGB").save(out, optimize=True)
