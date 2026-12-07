@@ -1,4 +1,4 @@
-# Puts a screenshot of the window (1400x850) on a black background, with arrows to its features.
+# Puts a screenshot of the window (1400x850) on a dark background, with arrows to its features.
 # Usage: python3 docs/annotate.py window.png docs/conversation.png (positions are for that screenshot)
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -7,7 +7,7 @@ shot = Image.open(src).convert("RGBA")
 W, H = shot.size
 L, R, T, Bm = 250, 290, 110, 130
 cw, ch = W + L + R, H + T + Bm
-img = Image.new("RGBA", (cw, ch), (0, 0, 0, 255))
+img = Image.new("RGBA", (cw, ch), (16, 16, 17, 255))
 sh = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
 ImageDraw.Draw(sh).rounded_rectangle((L, T + 6, L + W, T + H + 6), 14, fill=(0, 0, 0, 90))
 img = Image.alpha_composite(img, sh.filter(ImageFilter.GaussianBlur(14)))
