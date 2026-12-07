@@ -23,7 +23,6 @@ CUTS = {
     "perm": (["Claude asks before it changes", "something, and shows the change"], 290),
     "usage": (["Session and weekly limits,", "and when they reset"], 134),
     "projmenu": (["Switch projects,", "or make a new one"], 64),
-    "mainmenu": (["All sessions, projects,", "shortcuts and more"], 109),
 }
 
 def width(lines):
@@ -47,9 +46,8 @@ bottom = place("project", 0, 0)
 place("prefs", 0, bottom + GAP)
 right = places[0][0].width + GAP
 bottom = place("perm", right, 0)
-under = place("usage", right, bottom + GAP)
-place("projmenu", right, under + GAP)
-place("mainmenu", right + places[-2][0].width + GAP, bottom + GAP)
+place("usage", right, bottom + GAP)
+place("projmenu", right + places[-1][0].width + GAP, bottom + GAP)
 cw = max(x + im.width for im, x, *_ in places)
 ch = max(y + im.height for im, _, y, *_ in places) + 20
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))

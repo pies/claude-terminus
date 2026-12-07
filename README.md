@@ -19,7 +19,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 - **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
 - **To Do** (optional): a list that Claude keeps up to date from your own notes, your sessions, and optionally Jira and GitLab.
 
-![Project settings, Preferences, a permission request, usage limits and the main menu](docs/features.png)
+![Project settings, Preferences, a permission request, usage limits and the project menu](docs/features.png)
 
 All shortcuts are in the main menu (Ctrl+?).
 
