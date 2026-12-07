@@ -90,6 +90,7 @@ func (a *App) newWindow() *Window {
 	content.AddTopBar(w.bugBar)
 	w.toasts = adw.NewToastOverlay()
 	w.toasts.SetChild(newCopiedNote(w, w.stack))
+	clearSpanOnPress(w)
 	content.SetContent(w.toasts)
 	w.SetContent(content)
 	w.actions()

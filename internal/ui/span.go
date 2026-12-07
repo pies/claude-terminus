@@ -224,3 +224,14 @@ func labelAt(box gtk.Widgetter, labels []*gtk.Label, x, y float64) (int, int) {
 	index = min(max(index, 0), len(text))
 	return found, utf8.RuneCountInString(text[:index]) + trailing
 }
+
+// clearSpanOnPress ends a selection over several labels at any press in a window, as a label's
+// own selection ends: before what is pressed gets it, so a press in a message starts a new one.
+func clearSpanOnPress(w gtk.Widgetter) {
+	h := cgo.NewHandle(func(kind int, _, _ float64) {
+		if kind == 0 {
+			clearSpan()
+		}
+	})
+	C.watch_pointer(C.guintptr(glib.InternObject(w).Native()), C.guintptr(h))
+}
