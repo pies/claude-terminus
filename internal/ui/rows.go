@@ -110,6 +110,7 @@ func blockWidget(b markdown.Block) gtk.Widgetter {
 		l.SetWrap(true)
 		l.SetWrapMode(pango.WrapChar)
 		setMarkup(l, b.Markup, b.Plain)
+		monoCells(l)
 		return l
 	case markdown.Table:
 		grid := gtk.NewGrid()
@@ -385,6 +386,7 @@ func textView(text string, css ...string) *gtk.Label {
 	l.SetWrap(true)
 	l.SetWrapMode(pango.WrapWordChar)
 	l.SetSelectable(true)
+	monoCells(l)
 	return l
 }
 

@@ -105,4 +105,5 @@ func (s *Style) Apply() {
 .conversation .conv-list, .conversation .conv-prompt, .conversation .conv-entry { color: %s; }
 .conversation .conv-text { line-height: %dpx; }
 .conversation .session-bar { font-family: "%s"; font-size: %.1fpt; }`, family, size, bg, fg, row, plain.Replace(other.Family()), otherSize*0.92))
+	realignMono()
 }

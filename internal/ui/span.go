@@ -94,7 +94,7 @@ func between(a, b *gtk.Label) string {
 // highlight shows a part of a label as selected; from == to shows none.
 func highlight(l *gtk.Label, from, to int) {
 	if from >= to {
-		l.SetAttributes(nil)
+		l.SetAttributes(baseAttrs(l))
 		return
 	}
 	text := l.Text()
@@ -111,7 +111,10 @@ func highlight(l *gtk.Label, from, to int) {
 	c := adw.StyleManagerGetDefault().AccentColorRGBA()
 	bg := pango.NewAttrBackground(uint16(c.Red()*65535), uint16(c.Green()*65535), uint16(c.Blue()*65535))
 	alpha := pango.NewAttrBackgroundAlpha(uint16(0.4 * 65535))
-	attrs := pango.NewAttrList()
+	attrs := baseAttrs(l)
+	if attrs == nil {
+		attrs = pango.NewAttrList()
+	}
 	for _, a := range []*pango.Attribute{bg, alpha} {
 		a.SetStartIndex(at(from))
 		a.SetEndIndex(at(to))
