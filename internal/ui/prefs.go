@@ -214,7 +214,7 @@ func modeRow() *adw.ComboRow {
 		names[i] = cmp.Or(modeNames[m], "As in Claude Code")
 	}
 	row := adw.NewComboRow()
-	row.SetTitle("Mode of new tabs")
+	row.SetTitle("Default permission mode")
 	row.SetModel(gtk.NewStringList(names))
 	row.SetSelected(uint(max(0, slices.Index(newModes, newMode))))
 	row.NotifyProperty("selected", func() {
