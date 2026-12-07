@@ -18,12 +18,12 @@ img.paste(shot, (L, T), mask)
 S = 4  # arrows and text drawn 4x and scaled down: smooth edges
 big = Image.new("RGBA", (cw * S, ch * S), (0, 0, 0, 0))
 d = ImageDraw.Draw(big)
-font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 24 * S)
+font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 20 * S)
 try:
     font.set_variation_by_axes([100, 600])
 except Exception:
     pass
-INK, LIGHT = (46, 52, 54, 255), (235, 235, 235, 255)
+INK, PAPER = (46, 52, 54, 255), (252, 252, 251, 255)
 FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 arrows = []
 
@@ -49,52 +49,67 @@ def draw_arrows():
                     (hx - px * (hs + o * 1.4) - dx * o, hy - py * (hs + o * 1.4) - dy * o)]
             d.polygon(head, fill=EDGE if edge else FILL)
 
-def text(s, at, anchor, color=INK):
-    d.text((at[0] * S, at[1] * S), s, font=font, fill=color, anchor=anchor)
-    return [v / S for v in d.textbbox((at[0] * S, at[1] * S), s, font=font, anchor=anchor)]
+bubbles = []
+PAD_X, PAD_Y, LINE = 10, 5, 26
 
-def down(s, x, target_y, anchor="ms", tx=None, y=62):
-    """A label above the window and an arrow straight down to the target."""
-    tx = x if tx is None else tx
-    x0, y0, x1, y1 = text(s, (L + x, y), anchor)
-    arrow((L + tx, y1 + 10), (L + tx, T + target_y))
+def bubble(lines, x, y, anchor):
+    """A label in a bubble. anchor: l/m/r for x, t/m/b for y, as the bubble's edge or middle.
+    Returns the bubble's box."""
+    lines = [lines] if isinstance(lines, str) else lines
+    w = max(font.getlength(l) for l in lines) / S + 2 * PAD_X
+    h = LINE * len(lines) + 2 * PAD_Y
+    x0 = {"l": x, "m": x - w / 2, "r": x - w}[anchor[0]]
+    y0 = {"t": y, "m": y - h / 2, "b": y - h}[anchor[1]]
+    bubbles.append((lines, (x0, y0, x0 + w, y0 + h)))
+    return x0, y0, x0 + w, y0 + h
 
-def up(s, x, target_y, anchor="mt", tx=None, y=None, color=INK):
-    """A label below and an arrow straight up to the target."""
+def draw_bubbles():
+    for lines, (x0, y0, x1, y1) in bubbles:
+        d.rounded_rectangle([v * S for v in (x0, y0, x1, y1)], radius=9 * S, fill=PAPER, outline=EDGE, width=S)
+        for i, l in enumerate(lines):
+            d.text(((x0 + x1) / 2 * S, (y0 + PAD_Y + LINE * (i + .5)) * S), l, font=font, fill=INK, anchor="mm")
+
+def down(s, x, target_y, anchor="mb", tx=None, y=72):
+    """A bubble above the window and an arrow straight down from it to the target."""
     tx = x if tx is None else tx
-    x0, y0, x1, y1 = text(s, (L + x, T + H + 60 if y is None else T + y), anchor, color)
-    arrow((L + tx, y0 - 10), (L + tx, T + target_y))
+    x0, y0, x1, y1 = bubble(s, L + x, y, anchor)
+    arrow((L + tx, y1), (L + tx, T + target_y))
+
+def up(s, x, target_y, anchor="mt", tx=None, y=None):
+    """A bubble below the target and an arrow straight up from it."""
+    tx = x if tx is None else tx
+    x0, y0, x1, y1 = bubble(s, L + x, T + H + 50 if y is None else T + y, anchor)
+    arrow((L + tx, y0), (L + tx, T + target_y))
 
 def left(s, y, target_x):
-    x0, y0, x1, y1 = text(s, (L - 30, T + y), "rm")
-    arrow((x1 + 10, T + y), (L + target_x, T + y))
+    x0, y0, x1, y1 = bubble(s, L - 40, T + y, "rm")
+    arrow((x1, T + y), (L + target_x, T + y))
 
-def right(s, y, target_x, lines=()):
-    x0, y0, x1, y1 = text(s, (L + W + 30, T + y), "lm")
-    for i, l in enumerate(lines):
-        text(l, (L + W + 30, T + y + 30 * (i + 1)), "lm")
-    arrow((x0 - 10, T + y), (L + target_x, T + y))
+def right(s, y, target_x):
+    x0, y0, x1, y1 = bubble(s, L + W + 40, T + y, "lm")
+    arrow((x0, T + y), (L + target_x, T + y))
 
 # top
 down("Projects", 60, 8)
 down("Tabs", 300, 56)
 down("Splits", 957, 56)
-down("To Do", 1166, 8, "rs", tx=1149)
-down("Usage limits", 1182, 8, "ls", tx=1197)
+down("To Do", 1170, 8, "rb", tx=1149)
+down("Usage limits", 1180, 8, "lb", tx=1197)
 # left
 left("Work, folded", 197, 26)
-left("Tables", 418, 26)
-left("File links", 456, 38)
-# inside, in light text where it is empty
-up("Message times", 962, 352, "rt", tx=943, y=560, color=LIGHT)
-up("Show done", 1293, 132, y=470, color=LIGHT)
+left("Tables", 412, 26)
+left("File links", 460, 38)
+# inside, where it is empty
+up("Message times", 970, 352, "rt", tx=943, y=560)
+up("Show done", 1293, 132, y=470)
 # right
-right("To Do list,", 302, 1388, lines=["kept by Claude"])
+right(["To Do list,", "kept by Claude"], 302, 1388)
 # bottom
-up("Permission mode", 72, 846, "rt", tx=60)
+up("Permission mode", 80, 846, "rt", tx=60)
 up("Model", 145, 846)
-up("Context", 196, 846, "lt", tx=206)
+up("Context", 194, 846, "lt", tx=206)
 draw_arrows()
+draw_bubbles()
 small = big.resize((cw, ch), Image.LANCZOS)
 img = Image.alpha_composite(img, small)
 img.convert("RGB").save(out, optimize=True)
