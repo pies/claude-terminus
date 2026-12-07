@@ -120,3 +120,4 @@ button.todo-close:hover { opacity: 1; }
 button.conv-down { padding: 4px 16px; min-height: 26px; font-weight: normal; background-color: mix(@window_bg_color, @window_fg_color, 0.14); color: @window_fg_color; box-shadow: 0 2px 8px alpha(black, 0.35); }
 button.conv-down:hover { background-color: mix(@window_bg_color, @window_fg_color, 0.2); }
 button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_color; color: @accent_fg_color; }
+.wide-page clamp > box { margin-left: 29px; margin-right: 29px; }  /* half of libadwaita's room at the sides */

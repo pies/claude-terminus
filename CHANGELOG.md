@@ -10,6 +10,8 @@
 - To Do: in a narrow pane, the bar no longer cuts off the right edge of the list.
 - The project menu and the prompt's color grid open in line with their button, not partly out of the window.
 - Preferences: "Mode of new tabs" is now called **Default permission mode**, with a shorter note above it.
+- Closing a window warns as **Restart to Update** does: also about agents, shells and monitors in the background, with what runs kept up to date, and with **Close When Done**.
+- Preferences and Project Settings have half the room at their sides.
 
 ## 1.1.1
 

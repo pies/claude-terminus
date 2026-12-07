@@ -38,6 +38,7 @@ type Window struct {
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
 	force      bool
+	closeWaits bool // closes once nothing runs
 }
 
 func (a *App) newWindow() *Window {
@@ -566,31 +567,8 @@ func (w *Window) closeRequest() bool {
 	if w.closing {
 		return false
 	}
-	busy := 0
-	for _, c := range w.conversations() {
-		if c.Working() {
-			busy++
-		}
-	}
-	if len(w.app.windows) == 1 {
-		busy += len(w.app.hidden())
-	}
-	if busy > 0 && !w.force {
-		text := "Claude is still working in a tab."
-		if busy > 1 {
-			text = fmt.Sprintf("Claude is still working in %d tabs.", busy)
-		}
-		if len(w.app.windows) == 1 {
-			text += " The tabs come back the next time you start the app."
-		} else if w.project != nil {
-			text += " The tabs come back when you open the project again."
-		}
-		w.confirm("Close this window?", text, func(yes bool) {
-			if yes {
-				w.force = true
-				w.Close()
-			}
-		})
+	if !w.force && w.running() != "" {
+		w.closeWarning()
 		return true
 	}
 	if len(w.app.windows) == 1 { // the last one: its tabs come back at the next start
@@ -602,6 +580,82 @@ func (w *Window) closeRequest() bool {
 	w.end()
 	w.app.Save()
 	return false
+}
+
+// running says what would stop with closing this window; "" if nothing. The last window also
+// stops the sessions that run without one.
+func (w *Window) running() string {
+	if len(w.app.windows) == 1 {
+		return w.app.running()
+	}
+	return runningIn(slices.Values(w.conversations()))
+}
+
+// closeWarning asks before closing a window where something runs, as the restart does: close
+// now, or once it is done. What runs is shown as it changes.
+func (w *Window) closeWarning() {
+	note := "Closing stops that."
+	if len(w.app.windows) == 1 {
+		note += " The tabs come back the next time you start the app."
+	} else if w.project != nil {
+		note += " The tabs come back when you open the project again."
+	}
+	d := adw.NewAlertDialog("Close This Window?", "")
+	open := true
+	show := func() bool {
+		if open {
+			text := w.running()
+			if text == "" {
+				text = "Nothing runs now."
+			}
+			d.SetBody(text + "\n\n" + note)
+		}
+		return open
+	}
+	show()
+	after(500, show)
+	d.AddResponse("cancel", "Cancel")
+	if w.closeWaits {
+		d.SetResponseLabel("cancel", "Don't Close")
+	}
+	d.AddResponse("now", "Close Now")
+	d.SetResponseAppearance("now", adw.ResponseDestructive)
+	d.AddResponse("wait", "Close When Done")
+	d.SetResponseAppearance("wait", adw.ResponseSuggested)
+	d.SetDefaultResponse("wait")
+	d.SetCloseResponse("close")
+	d.ConnectResponse(func(r string) {
+		open = false
+		switch r {
+		case "now":
+			w.force = true
+			w.Close()
+		case "wait":
+			w.waitToClose()
+		case "cancel":
+			w.closeWaits = false
+		}
+	})
+	d.Present(w)
+}
+
+// waitToClose closes the window once nothing runs in it.
+func (w *Window) waitToClose() {
+	if w.closeWaits {
+		return
+	}
+	w.closeWaits = true
+	after(1000, func() bool {
+		switch {
+		case !w.closeWaits || w.closing:
+			return false
+		case w.running() == "":
+			w.force = true
+			w.Close()
+			return false
+		}
+		return true
+	})
 }
 
 // end stops the claudes of this window and forgets it.

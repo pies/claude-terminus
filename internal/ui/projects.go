@@ -364,6 +364,7 @@ func (w *Window) projectSettings(then func()) {
 	links.Add(browserRow("The one in Preferences", p.Browser, func(id string) { p.Browser = id; changed() }))
 	page.Add(links)
 	page.Add(aws)
+	widen(page)
 	d.Add(page)
 	d.ConnectClosed(func() {
 		if then != nil {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"iter"
 	"os"
 	"strings"
 	"time"
@@ -47,9 +48,13 @@ func (a *App) Restart() string {
 }
 
 // running says what would stop with a restart; "" if nothing.
-func (a *App) running() string {
+func (a *App) running() string { return runningIn(a.conversations()) }
+
+// runningIn says what runs in these sessions: Claude working, and its background work; "" if
+// nothing.
+func runningIn(convs iter.Seq[*Conversation]) string {
 	working, counts := 0, map[string]int{}
-	for c := range a.conversations() {
+	for c := range convs {
 		if c.Working() {
 			working++
 		}

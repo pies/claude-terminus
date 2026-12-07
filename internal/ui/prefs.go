@@ -195,6 +195,7 @@ func (a *App) showPreferences() {
 	links.Add(browserRow("Default browser", a.browser, func(id string) { a.browser = id; a.Save() }))
 	page.Add(links)
 	page.Add(aws)
+	widen(page)
 	d := adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
@@ -239,4 +240,13 @@ func (a *App) vaultCommandRow(now, title string, set func(string)) *adw.EntryRow
 	})
 	row.ConnectApply(func() { set(strings.TrimSpace(row.Text())); a.vaultChanged() })
 	return row
+}
+
+// widen gives a settings page more of its dialog: half of libadwaita's room at the sides.
+func widen(page *adw.PreferencesPage) {
+	page.AddCSSClass("wide-page")
+	if c := find(page, "AdwClamp"); c != nil {
+		gtk.BaseWidget(c).SetObjectProperty("maximum-size", 10000)
+		gtk.BaseWidget(c).SetObjectProperty("tightening-threshold", 10000)
+	}
 }
