@@ -123,3 +123,5 @@ button.conv-down { padding: 4px 16px; min-height: 26px; font-weight: normal; bac
 button.conv-down:hover { background-color: mix(@window_bg_color, @window_fg_color, 0.2); }
 button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_color; color: @accent_fg_color; }
 .wide-page clamp > box { margin-left: 29px; margin-right: 29px; }  /* half of libadwaita's room at the sides */
+.copied-note { background-color: alpha(black, 0.78); color: white; border-radius: 999px; padding: 4px 12px; font-size: 0.88em; opacity: 0; transition: opacity 180ms ease-out; }
+.copied-note.shown { opacity: 1; transition: opacity 80ms ease-in; }

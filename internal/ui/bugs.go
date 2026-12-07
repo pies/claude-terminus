@@ -190,8 +190,7 @@ func (w *Window) reportBug(r *bugs.Report) {
 		})
 	}
 	add("Copy", "Copy the text", func() {
-		w.Clipboard().SetText(strings.TrimSpace(title() + "\n\n" + text()))
-		w.toasts.AddToast(adw.NewToast("Copied"))
+		copyText(w, strings.TrimSpace(title()+"\n\n"+text()))
 		d.Close()
 	})
 	if folder := sourceFolder(); folder != "" {

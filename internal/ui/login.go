@@ -27,7 +27,7 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 	open := gtk.NewButtonWithLabel("Open the Page")
 	open.ConnectClicked(func() { openLink(link, open) })
 	copyLink := gtk.NewButtonWithLabel("Copy the Link")
-	copyLink.ConnectClicked(func() { copyLink.Clipboard().SetText(link) })
+	copyLink.ConnectClicked(func() { copyText(copyLink, link) })
 	page.Append(open)
 	page.Append(copyLink)
 	code := gtk.NewEntry()

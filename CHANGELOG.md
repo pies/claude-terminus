@@ -3,6 +3,7 @@
 ## 1.2.1
 
 - Selecting text in Claude's messages goes on across paragraphs, lists, code and tables: drag from one into the next, and all of it is copied, with empty lines between the paragraphs.
+- A small "Copied to clipboard" note shows for a second whenever something is copied: selected text, `/copy`, a task, a session's ID or a problem report.
 
 ## 1.2.0
 

@@ -833,10 +833,10 @@ func (c *Conversation) afterClick() {
 		if l, ok := focus.(*gtk.Label); ok {
 			l.SelectRegion(0, 0)
 		}
-		c.entry.Clipboard().SetText(spanText())
+		copyText(c.entry, spanText())
 		c.copyFrom = spanText
 	} else if text := selectedIn(focus); text != "" {
-		c.entry.Clipboard().SetText(text)
+		copyText(c.entry, text)
 		c.copyFrom = func() string { return selectedIn(focus) }
 	}
 	if c.running != nil && c.running.input.StateFlags()&gtk.StateFlagFocusWithin != 0 {
@@ -855,7 +855,7 @@ func (c *Conversation) copySelected() bool {
 	text := c.copyFrom()
 	c.copyFrom = nil
 	if text != "" {
-		c.entry.Clipboard().SetText(text)
+		copyText(c.entry, text)
 	}
 	return text != ""
 }

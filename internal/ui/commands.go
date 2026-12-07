@@ -556,8 +556,7 @@ func (c *Conversation) copyAnswer(arg string) {
 		c.hint("There is no such answer", 2000)
 		return
 	}
-	c.Clipboard().SetText(c.answers[len(c.answers)-n].text)
-	c.hint("Copied", 2000)
+	copyText(c, c.answers[len(c.answers)-n].text)
 }
 
 func (c *Conversation) export(arg string) {

@@ -89,7 +89,7 @@ func (a *App) newWindow() *Window {
 	w.bugBar = newBugBar(w)
 	content.AddTopBar(w.bugBar)
 	w.toasts = adw.NewToastOverlay()
-	w.toasts.SetChild(w.stack)
+	w.toasts.SetChild(newCopiedNote(w, w.stack))
 	content.SetContent(w.toasts)
 	w.SetContent(content)
 	w.actions()
@@ -312,7 +312,7 @@ func (w *Window) actions() {
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)
-	withTab("copy-id", func(c *Conversation) { w.Clipboard().SetText(c.S.ID) })
+	withTab("copy-id", func(c *Conversation) { copyText(w, c.S.ID) })
 	add("open-folder", func() {
 		if t := w.tab(); t != nil {
 			gtk.NewFileLauncher(gio.NewFileForPath(t.folder())).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
@@ -661,6 +661,7 @@ func (w *Window) waitToClose() {
 // end stops the claudes of this window and forgets it.
 func (w *Window) end() {
 	w.closing = true
+	delete(copiedNotes, glib.InternObject(w).Native())
 	for _, t := range w.tabs() {
 		w.drop(t)
 	}

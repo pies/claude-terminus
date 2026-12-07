@@ -1098,7 +1098,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 		b.ConnectClicked(func() { pop.Popdown(); f() })
 		box.Append(b)
 	}
-	item("Copy", func() { v.Clipboard().SetText(it.Text) })
+	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
 	first := true
 	for _, w := range v.app.windows {

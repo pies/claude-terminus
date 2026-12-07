@@ -134,7 +134,7 @@ func newFileView(path, cwd string) *fileView {
 			if root := f.scroll.Root(); root != nil {
 				if text := selectedIn(root.Focus()); text != copied {
 					if copied = text; text != "" {
-						f.Clipboard().SetText(text)
+						copyText(f, text)
 					}
 				}
 			}
