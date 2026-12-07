@@ -84,7 +84,8 @@ type Conversation struct {
 	attach     *gtk.Box
 	images     []claude.Image
 
-	history  []string // earlier prompts, newest first
+	history  []string // earlier prompts, newest first: this session's, then the folder's
+	mine     int      // how many of history are this session's
 	histI    int      // -1: the draft being typed
 	draft    string
 	stash    string
@@ -1055,7 +1056,7 @@ func (c *Conversation) recall(step int) bool {
 		if step < 0 {
 			return false
 		}
-		c.history = claude.FolderPrompts(c.Account, c.S.Cwd)
+		c.history, c.mine = claude.FolderPrompts(c.Account, c.S.Cwd, c.S.ID)
 		c.draft = c.prompt()
 	}
 	i := c.histI + step
@@ -1076,7 +1077,11 @@ func (c *Conversation) recall(step int) bool {
 func (c *Conversation) showPosition() {
 	c.hintID++
 	c.hintBox.SetVisible(c.histI >= 0)
-	c.hintBox.SetText(fmt.Sprintf("%d/%d", c.histI+1, len(c.history)))
+	if c.histI < c.mine {
+		c.hintBox.SetText(fmt.Sprintf("%d/%d", c.histI+1, c.mine))
+	} else { // past this session's: the others typed in its folder
+		c.hintBox.SetText(fmt.Sprintf("folder %d/%d", c.histI+1-c.mine, len(c.history)-c.mine))
+	}
 }
 
 // hint is a short note at the prompt's right end.

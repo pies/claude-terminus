@@ -1,5 +1,9 @@
 # What's New
 
+## 1.2.2
+
+- Up in the prompt goes through this session's prompts first, then the others typed in its folder. The note at the right says which: "2/5", or "folder 7/40".
+
 ## 1.2.1
 
 - Text in the conversation can be selected across paragraphs, lists, code, tables and messages, yours and Claude's: drag from one into the next, and all of it is copied, with empty lines between the paragraphs. A click anywhere ends the selection.
