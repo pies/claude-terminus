@@ -824,7 +824,18 @@ func (c *Conversation) afterClick() {
 	if _, ok := focus.(*gtk.Text); ok { // a field to type in, as in a question
 		return
 	}
-	if text := selectedIn(focus); text != "" {
+	if span != nil && !slices.ContainsFunc(span, func(p spanPart) bool {
+		return focus != nil && glib.InternObject(p.l).Native() == glib.InternObject(focus).Native()
+	}) {
+		clearSpan() // selected before: this click was elsewhere
+	}
+	if span != nil { // a drag over several paragraphs: its own highlight shows it
+		if l, ok := focus.(*gtk.Label); ok {
+			l.SelectRegion(0, 0)
+		}
+		c.entry.Clipboard().SetText(spanText())
+		c.copyFrom = spanText
+	} else if text := selectedIn(focus); text != "" {
 		c.entry.Clipboard().SetText(text)
 		c.copyFrom = func() string { return selectedIn(focus) }
 	}

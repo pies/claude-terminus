@@ -1,5 +1,9 @@
 # What's New
 
+## 1.2.1
+
+- Selecting text in Claude's messages goes on across paragraphs, lists, code and tables: drag from one into the next, and all of it is copied, with empty lines between the paragraphs.
+
 ## 1.2.0
 
 - The first start of a new version offers its notes. **What's New** in the main menu shows them all.

@@ -186,6 +186,7 @@ func newTextRow(text, cwd, at string) *textRow {
 		outer.Append(when)
 	}
 	t.ListBoxRow = row(outer, "conv-ai")
+	spanSelect(t.box)
 	t.render()
 	return t
 }
