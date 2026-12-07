@@ -82,20 +82,23 @@ type answer struct {
 
 // State is what is kept besides the list (the same as Claude Terminal's).
 type State struct {
-	Ticked    []Entry                 `json:"ticked"`
-	Added     []Entry                 `json:"added"`
-	Closed    *[]Entry                `json:"closed,omitempty"` // nil before the first compile
-	Answers   []answer                `json:"answers"`
-	Questions []Question              `json:"questions"`
-	Checks    []Check                 `json:"checks,omitempty"`
-	Changes   []string                `json:"changes"`
-	Collapsed []string                `json:"collapsed"`
-	HideDone  bool                    `json:"hide_done"`
-	Offsets   map[string]int64        `json:"offsets"`
-	Jira      map[string][3]string    `json:"jira"` // status, summary, updated
-	MRs       map[string]MergeRequest `json:"mrs"`
-	Compiled  float64                 `json:"compiled_at,omitempty"`
-	Notes     *string                 `json:"notes,omitempty"` // the user's list then
+	Ticked      []Entry                 `json:"ticked"`
+	Added       []Entry                 `json:"added"`
+	Closed      *[]Entry                `json:"closed,omitempty"` // nil before the first compile
+	Answers     []answer                `json:"answers"`
+	Questions   []Question              `json:"questions"`
+	Checks      []Check                 `json:"checks,omitempty"`
+	Changes     []string                `json:"changes"`
+	Collapsed   []string                `json:"collapsed"`
+	HideDone    bool                    `json:"hide_done"`
+	Offsets     map[string]int64        `json:"offsets"`
+	Jira        map[string][3]string    `json:"jira"` // status, summary, updated
+	MRs         map[string]MergeRequest `json:"mrs"`
+	Compiled    float64                 `json:"compiled_at,omitempty"`
+	Notes       *string                 `json:"notes,omitempty"`        // the user's list then
+	Sources     map[string][]string     `json:"sources,omitempty"`      // the sessions an item came from, by its text
+	SessionOnly bool                    `json:"session_only,omitempty"` // only the items about the session used last
+	BySession   []string                `json:"by_session,omitempty"`   // how the list tells this session's items, none: all
 }
 
 // Compiler decides when to compile the list, and does it. All of it is for one goroutine (the
@@ -111,6 +114,7 @@ type Compiler struct {
 	Changed func() // show it
 	Scope   func() Scope
 	Account func() string
+	Sources bool        // the updates note the sessions each item came from (behind a flag for now)
 	Other   func() bool // whether the other app keeps the list now
 	ask     func(message string) (string, error)
 
@@ -161,6 +165,7 @@ func (t *Compiler) takeOver() {
 	var other State
 	if t.Import != "" && claude.ReadJSON(t.Import, &other) && other.Compiled > t.State.Compiled {
 		other.Checks = t.State.Checks
+		other.BySession, other.SessionOnly = t.State.BySession, t.State.SessionOnly
 		other.Collapsed, other.HideDone = t.State.Collapsed, t.State.HideDone || t.State.Compiled == 0 && other.HideDone
 		t.State = other
 	}
@@ -576,6 +581,8 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	for _, a := range s.Answers {
 		past[a.ID] = true
 	}
+	sources, _ := part(said, "sources")
+	s.takeSources(sources, file)
 	questions, _ := part(said, "questions")
 	s.Questions = parseQuestions(questions, past)
 	return false, nil
@@ -696,6 +703,12 @@ func (t *Compiler) message(notes, old string) string {
 // prompt is for the app's list or a project's.
 func (t *Compiler) prompt() string {
 	text := strings.ReplaceAll(prompt, "{{about}}", t.About)
+	if !t.Sources {
+		if a, b, ok := strings.Cut(text, "<sources>"); ok {
+			_, after, _ := strings.Cut(b, "</sources>\n")
+			text = strings.Replace(a+after, "exactly six parts", "exactly five parts", 1)
+		}
+	}
 	if t.Project != "" {
 		text = strings.NewReplacer("personal projects (apps, home)", "everything that isn't part of this project",
 			"no personal projects", "nothing of other projects").Replace(text)
@@ -705,9 +718,14 @@ func (t *Compiler) prompt() string {
 }
 
 func (t *Compiler) askClaude(message string) (string, error) {
-	words := []string{"exec", "claude", "-p", "--model", claude.ShellQuote(t.Model), "--output-format", "json", "--no-session-persistence",
+	return t.runClaude(t.Model, t.prompt(), message, timeout)
+}
+
+// runClaude asks Claude, without tools, and gives the answer.
+func (t *Compiler) runClaude(model, system, message string, timeout time.Duration) (string, error) {
+	words := []string{"exec", "claude", "-p", "--model", claude.ShellQuote(model), "--output-format", "json", "--no-session-persistence",
 		"--tools", "''", "--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt", claude.ShellQuote(t.prompt())}
+		"--system-prompt", claude.ShellQuote(system)}
 	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
 	cmd.Dir = t.dir()
 	if err := os.MkdirAll(cmd.Dir, 0o700); err != nil {

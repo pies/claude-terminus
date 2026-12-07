@@ -25,8 +25,9 @@ type Window struct {
 	bugBar     *bugBar
 	app        *App
 	root       *adw.Bin
-	layout     *node // nil without any tab
-	active     *pane // the one with the focus, or that had it last
+	layout     *node         // nil without any tab
+	active     *pane         // the one with the focus, or that had it last
+	lastConv   *Conversation // the conversation used last
 	title      *adw.WindowTitle
 	project    *project.Project // nil: a window without a name
 	projectBtn *gtk.MenuButton
@@ -198,6 +199,9 @@ func (w *Window) conversations() []*Conversation {
 func (w *Window) activate(p *pane) {
 	if p.gone || w.closing {
 		return
+	}
+	if c := p.current(); c != nil {
+		w.lastConv = c
 	}
 	if w.active != p {
 		w.active = p

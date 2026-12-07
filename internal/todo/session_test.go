@@ -1,0 +1,50 @@
+package todo
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestShared(t *testing.T) {
+	items := Parse(`- Shop
+  - fix totals - ABC-12
+  - shop MR open - https://gitlab.com/x/shop/-/merge_requests/7
+- Garden
+  - water the cart-tools beds
+  - plan beds - ABC-99
+`)
+	got := Shared(items, "Looking at ABC-12, then https://gitlab.com/x/shop/-/merge_requests/7/diffs", "/w/shop")
+	want := []string{"fix totals - abc-12", "shop", "shop mr open - https://gitlab.com/x/shop/-/merge_requests/7"}
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+		t.Errorf("%v, not %v", keys, want)
+	}
+	if got := Shared(items, "", "/w/cart"); len(got) != 0 {
+		t.Errorf("a folder inside a word: %v", got)
+	}
+}
+
+func TestTakeSources(t *testing.T) {
+	s := State{Sources: map[string][]string{"old one": {"aaaaaaaa"}, "gone": {"bbbbbbbb"}}}
+	s.takeSources("fix totals - ABC-12 | 1234abcd 5678ef90\n- Old one | 1234abcd\nnot an item | 1234abcd\nnonsense", "- Shop\n  - fix totals - ABC-12\n  - old one\n")
+	want := map[string][]string{"fix totals - abc-12": {"1234abcd", "5678ef90"}, "old one": {"aaaaaaaa", "1234abcd"}}
+	if !maps.EqualFunc(s.Sources, want, slices.Equal) {
+		t.Errorf("%v, not %v", s.Sources, want)
+	}
+	c := &Compiler{State: s}
+	if got := c.FromSources("1234abcd-0000"); len(got) != 2 {
+		t.Errorf("from sources: %v", got)
+	}
+}
+
+func TestPromptSources(t *testing.T) {
+	c := &Compiler{Config: &Config{}}
+	if p := c.prompt(); strings.Contains(p, "<sources>") || !strings.Contains(p, "exactly five parts") {
+		t.Error("sources asked for without the flag")
+	}
+	c.Sources = true
+	if p := c.prompt(); !strings.Contains(p, "<sources>") || !strings.Contains(p, "exactly six parts") {
+		t.Error("sources not asked for")
+	}
+}

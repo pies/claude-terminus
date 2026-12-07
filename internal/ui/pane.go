@@ -379,6 +379,9 @@ func (p *pane) selected() {
 	if c != nil {
 		c.Open()
 	}
+	if p == p.win.active && c != nil {
+		p.win.lastConv = c
+	}
 	if p == p.win.active {
 		// The focus went to the first text in the tab, which selects it: a click on a link
 		// in it would only end that.
