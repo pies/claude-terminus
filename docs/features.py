@@ -15,17 +15,16 @@ FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 PAD_X, PAD_Y, LINE = 8, 4, 21
 GAP = 36  # between cutouts
 
-# Two rows, each from the left, with the same gap everywhere. In a row the bubbles end at one
-# height and the cutouts under them start at one height too.
-# Each cutout: (file, what it is, where on it the arrow points: x from its left)
-ROWS = [
-    [("perm", ["Claude asks before it changes", "something, and shows the change"], 290),
-     ("usage", ["Session and weekly limits,", "and when they reset"], 134),
-     ("projmenu", ["Switch projects,", "or make a new one"], 64),
-     ("mainmenu", ["All sessions, projects,", "shortcuts and more"], 109)],
-    [("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
-     ("prefs", ["Preferences: the font and the mode of new tabs,", "and further down the To Do file, the browser", "for links, and AWS Vault"], 320)],
-]
+# The two dialogs on the left, one above the other; the small ones to their right. The gap is the
+# same everywhere. Each cutout: (file, what it is, where on it the arrow points: x from its left)
+CUTS = {
+    "project": (["Each project has a name, an icon,", "a folder and a Claude account"], 320),
+    "prefs": (["Preferences: the font and the mode of new tabs,", "and further down the To Do file, the browser", "for links, and AWS Vault"], 320),
+    "perm": (["Claude asks before it changes", "something, and shows the change"], 290),
+    "usage": (["Session and weekly limits,", "and when they reset"], 134),
+    "projmenu": (["Switch projects,", "or make a new one"], 64),
+    "mainmenu": (["All sessions, projects,", "shortcuts and more"], 109),
+}
 
 def width(lines):
     return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
@@ -34,16 +33,23 @@ def above(lines):
     """The room above a cutout: its bubble and a short arrow."""
     return LINE * len(lines) + 2 * PAD_Y + 20
 
-shots = [[(Image.open(os.path.join(here, f + ".png")).convert("RGBA"), lines, ax) for f, lines, ax in row] for row in ROWS]
 places = []  # (image, x, y, lines, ax, bubble top); y is the cutout's top
-top = 0
-for row in shots:
-    room = max(above(lines) for _, lines, _ in row)
-    x = 0
-    for im, lines, ax in row:
-        places.append((im, x, top + room, lines, ax, top + room - above(lines) + 2))  # bubbles end at one height
-        x += im.width + GAP
-    top += room + max(im.height for im, _, _ in row) + GAP
+
+def place(name, x, top):
+    """Puts a cutout with its bubble at x, the bubble's room starting at top. Returns its bottom."""
+    im = Image.open(os.path.join(here, name + ".png")).convert("RGBA")
+    lines, ax = CUTS[name]
+    y = top + above(lines)
+    places.append((im, round(x), y, lines, ax, top + 2))
+    return y + im.height
+
+bottom = place("project", 0, 0)
+place("prefs", 0, bottom + GAP)
+right = places[0][0].width + GAP
+bottom = place("perm", right, 0)
+under = place("usage", right, bottom + GAP)
+place("projmenu", right, under + GAP)
+place("mainmenu", right + places[-2][0].width + GAP, bottom + GAP)
 cw = max(x + im.width for im, x, *_ in places)
 ch = max(y + im.height for im, _, y, *_ in places) + 20
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
