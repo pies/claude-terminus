@@ -5,7 +5,29 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 src, out = sys.argv[1], sys.argv[2]
 shot = Image.open(src).convert("RGBA")
 W, H = shot.size
-L, R, T, Bm = 250, 290, 110, 130
+S = 4  # arrows and text drawn 4x and scaled down: smooth edges
+font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 16 * S)
+try:
+    font.set_variation_by_axes([100, 600])
+except Exception:
+    pass
+PAD_X, PAD_Y, LINE = 8, 4, 21
+
+def width(lines):
+    lines = [lines] if isinstance(lines, str) else lines
+    return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
+
+# The bubbles at the sides are all as wide, and close to the window.
+WORK = ["Claude's work,", "folded"]
+PICTURES = ["Pictures", "in prompts"]
+TABLES = ["Tables, and", "files that open", "in a tab"]
+DONE = ["Show or hide", "done tasks"]
+QUESTION = ["Checks Claude", "offers to run"]
+TODO = ["A list Claude", "keeps up to date"]
+SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DONE, QUESTION, TODO))
+GAP = 22  # between the side bubbles and the window
+L = R = round(SIDE + GAP + 12)
+T, Bm = 110, 30
 cw, ch = W + L + R, H + T + Bm
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
 sh = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
@@ -15,14 +37,8 @@ mask = Image.new("L", (W, H), 0)
 ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), 12, fill=255)
 img.paste(shot, (L, T), mask)
 
-S = 4  # arrows and text drawn 4x and scaled down: smooth edges
 big = Image.new("RGBA", (cw * S, ch * S), (0, 0, 0, 0))
 d = ImageDraw.Draw(big)
-font = ImageFont.truetype("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", 16 * S)
-try:
-    font.set_variation_by_axes([100, 600])
-except Exception:
-    pass
 INK, PAPER = (46, 52, 54, 255), (252, 252, 251, 255)
 FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 arrows = []
@@ -60,11 +76,6 @@ def draw_arrows():
                               fill=color)
 
 bubbles = []
-PAD_X, PAD_Y, LINE = 8, 4, 21
-
-def width(lines):
-    lines = [lines] if isinstance(lines, str) else lines
-    return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
 
 def bubble(lines, x, y, anchor, w=None):
     """A label in a bubble, as wide as its text or w. anchor: l/m/r for x, t/m/b for y, as the
@@ -95,17 +106,12 @@ def up(s, x, target_y, anchor="mt", tx=None, y=None):
     x0, y0, x1, y1 = bubble(s, L + x, T + H + 50 if y is None else T + y, anchor)
     arrow((L + tx, y0), (L + tx, T + target_y))
 
-# The bubbles at the sides are all as wide.
-WORK, TABLES = "Claude's work, folded", ["Answers with tables,", "and links to files", "that open in a tab"]
-DONE, TODO = "Show or hide done tasks", ["To Do list that Claude", "keeps up to date", "from your notes"]
-SIDE = max(width(l) for l in (WORK, TABLES, DONE, TODO))
-
 def left(s, y, target_x):
-    x0, y0, x1, y1 = bubble(s, L - 40, T + y, "rm", SIDE)
+    x0, y0, x1, y1 = bubble(s, L - GAP, T + y, "rm", SIDE)
     arrow((x1, T + y), (L + target_x, T + y))
 
 def right(s, y, target_x):
-    x0, y0, x1, y1 = bubble(s, L + W + 40, T + y, "lm", SIDE)
+    x0, y0, x1, y1 = bubble(s, L + W + GAP, T + y, "lm", SIDE)
     arrow((x0, T + y), (L + target_x, T + y))
 
 # top
@@ -114,22 +120,21 @@ down("Tabs come back after a restart", 300, 56)
 down("Split the window", 957, 56)
 down("Usage limits of your plan", 1180, 8, "lb", tx=1197)
 # left
-left(WORK, 197, 26)
-left(TABLES, 440, 26)
+left(PICTURES, 180, 22)
+left(WORK, 323, 26)
+left(TABLES, 463, 26)
 # inside, where it is empty
-up("When Claude answered", 970, 352, "rt", tx=943, y=560)
-# out of the window, and between the list's status and its first theme to the switch
-x0, y0, x1, y1 = bubble(DONE, L + W + 40, T + 192, "lm", SIDE)
-arrow((x0, T + 192), (L + 1281, T + 192), (L + 1281, T + 136))
-# right
-right(TODO, 302, 1388)
-# bottom
-up("Permission mode: click to switch", 80, 846, "rt", tx=60)
-up("Switch model", 145, 846, y=H + 88)
-up("Context used: double-click to compact", 194, 846, "lt", tx=206)
+up("When Claude answered", 970, 404, "rt", tx=943, y=640)
+# right; Show done's arrow goes under the bar, and up to the switch
+x0, y0, x1, y1 = bubble(DONE, L + W + GAP, T + 152, "lm", SIDE)
+arrow((x0, T + 152), (L + 1281, T + 152), (L + 1281, T + 136))
+right(QUESTION, 262, 1382)
+right(TODO, 450, 1388)
 draw_bubbles()
 draw_arrows()  # over the bubbles' borders, so that nothing closes them off
 small = big.resize((cw, ch), Image.LANCZOS)
 img = Image.alpha_composite(img, small)
+# No room around it: GitHub has its own. Only the faint edge of the shadow goes.
+img = img.crop(img.getchannel("A").point(lambda a: 255 if a > 60 else 0).getbbox())
 img.save(out, optimize=True)
 print(img.size)
