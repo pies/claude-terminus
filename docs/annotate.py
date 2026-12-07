@@ -27,27 +27,37 @@ INK, PAPER = (46, 52, 54, 255), (252, 252, 251, 255)
 FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 arrows = []
 
-def arrow(p, q):
-    arrows.append((p, q))
+def arrow(*points):
+    """An arrow through the points, straight between them and with its head at the last."""
+    arrows.append(points)
 
 def draw_arrows():
     w, e, hs = 0.5 * S, 0.75 * S, 5 * S   # half the shaft, outline, half the head
     for edge in (True, False):
-        for p, q in arrows:
-            (x0, y0), (x1, y1) = [(a * S, b * S) for a, b in (p, q)]
-            dx, dy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
-            hx, hy = x1 - dx * hs * 1.2, y1 - dy * hs * 1.2   # base of the head
-            px, py = -dy, dx
-            o = e if edge else 0
-            # shaft as a rectangle, open at its start: it begins in the bubble's border
-            ax, ay = x0 - dx * S, y0 - dy * S
-            d.polygon([(ax + px * (w + o), ay + py * (w + o)), (hx + px * (w + o), hy + py * (w + o)),
-                       (hx - px * (w + o), hy - py * (w + o)), (ax - px * (w + o), ay - py * (w + o))],
-                      fill=EDGE if edge else FILL)
-            head = [(x1 + dx * o * 1.6, y1 + dy * o * 1.6),
-                    (hx + px * (hs + o * 1.4) - dx * o, hy + py * (hs + o * 1.4) - dy * o),
-                    (hx - px * (hs + o * 1.4) - dx * o, hy - py * (hs + o * 1.4) - dy * o)]
-            d.polygon(head, fill=EDGE if edge else FILL)
+        o = e if edge else 0
+        color = EDGE if edge else FILL
+        for points in arrows:
+            pts = [(a * S, b * S) for a, b in points]
+            last = len(pts) - 2
+            for i in range(last + 1):
+                (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+                dx, dy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
+                px, py = -dy, dx
+                # The first part is open at its start: it begins in the bubble's border. At a
+                # bend the parts go on past it, so that they join square.
+                ax, ay = (x0 - dx * S, y0 - dy * S) if i == 0 else (x0 - dx * (w + o), y0 - dy * (w + o))
+                if i == last:
+                    bx, by = x1 - dx * hs * 1.2, y1 - dy * hs * 1.2   # the base of the head
+                else:
+                    bx, by = x1 + dx * (w + o), y1 + dy * (w + o)
+                d.polygon([(ax + px * (w + o), ay + py * (w + o)), (bx + px * (w + o), by + py * (w + o)),
+                           (bx - px * (w + o), by - py * (w + o)), (ax - px * (w + o), ay - py * (w + o))],
+                          fill=color)
+                if i == last:
+                    d.polygon([(x1 + dx * o * 1.6, y1 + dy * o * 1.6),
+                               (bx + px * (hs + o * 1.4) - dx * o, by + py * (hs + o * 1.4) - dy * o),
+                               (bx - px * (hs + o * 1.4) - dx * o, by - py * (hs + o * 1.4) - dy * o)],
+                              fill=color)
 
 bubbles = []
 PAD_X, PAD_Y, LINE = 8, 4, 21
@@ -99,7 +109,9 @@ left("Claude's work, folded", 197, 26)
 left(["Answers with tables,", "and links to files", "that open in a tab"], 440, 26)
 # inside, where it is empty
 up("When Claude answered", 970, 352, "rt", tx=943, y=560)
-up("Show or hide done tasks", 1293, 132, y=470)
+# out of the window, and round the To Do list's empty lower part to the switch
+x0, y0, x1, y1 = bubble("Show or hide done tasks", L + W + 40, T + 560, "lm")
+arrow((x0, T + 560), (L + 1293, T + 560), (L + 1293, T + 132))
 # right
 right(["To Do list that Claude", "keeps up to date", "from your notes"], 302, 1388)
 # bottom
