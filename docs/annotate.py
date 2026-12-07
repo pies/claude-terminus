@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 src, out = sys.argv[1], sys.argv[2]
 shot = Image.open(src).convert("RGBA")
 W, H = shot.size
-L, R, T, Bm = 250, 270, 110, 110
+L, R, T, Bm = 250, 290, 110, 130
 cw, ch = W + L + R, H + T + Bm
 img = Image.new("RGBA", (cw, ch), (246, 245, 244, 255))
 sh = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
@@ -90,24 +90,22 @@ def right(s, y, target_x):
     arrow((x0, T + y), (L + target_x, T + y))
 
 # top
-down("Projects", 60, 8)
-down("Tabs", 300, 56)
-down("Splits", 957, 56)
-down("To Do", 1170, 8, "rb", tx=1149)
-down("Usage limits", 1180, 8, "lb", tx=1197)
+down(["Projects with their own", "folder and account"], 80, 8, "rb", tx=60)
+down("Tabs come back after a restart", 300, 56)
+down("Split the window", 957, 56)
+down("Usage limits of your plan", 1180, 8, "lb", tx=1197)
 # left
-left("Work, folded", 197, 26)
-left("Tables", 412, 26)
-left("File links", 460, 38)
+left("Claude's work, folded", 197, 26)
+left(["Answers with tables,", "and links to files", "that open in a tab"], 440, 26)
 # inside, where it is empty
-up("Message times", 970, 352, "rt", tx=943, y=560)
-up("Show done", 1293, 132, y=470)
+up("When Claude answered", 970, 352, "rt", tx=943, y=560)
+up("Show or hide done tasks", 1293, 132, y=470)
 # right
-right(["To Do list,", "kept by Claude"], 302, 1388)
+right(["To Do list that Claude", "keeps up to date", "from your notes"], 302, 1388)
 # bottom
-up("Permission mode", 80, 846, "rt", tx=60)
-up("Model", 145, 846)
-up("Context", 194, 846, "lt", tx=206)
+up("Permission mode: click to switch", 80, 846, "rt", tx=60)
+up("Switch model", 145, 846, y=H + 88)
+up("Context used: double-click to compact", 194, 846, "lt", tx=206)
 draw_bubbles()
 draw_arrows()  # over the bubbles' borders, so that nothing closes them off
 small = big.resize((cw, ch), Image.LANCZOS)
