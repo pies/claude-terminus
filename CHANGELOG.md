@@ -4,6 +4,7 @@
 
 - Text in the conversation can be selected across paragraphs, lists, code, tables and messages, yours and Claude's: drag from one into the next, and all of it is copied, with empty lines between the paragraphs. A click anywhere ends the selection.
 - After a restart, the window you used last is on top again.
+- To Do: a session that looks something up for a question starts in the mode new tabs start in (Preferences' **Default permission mode**), not in plan mode. It is still told to only look and report.
 - A small "Copied to clipboard" note shows for a second whenever something is copied: selected text, `/copy`, a task, a session's ID or a problem report.
 
 ## 1.2.0

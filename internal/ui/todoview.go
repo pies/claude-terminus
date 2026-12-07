@@ -1196,7 +1196,7 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 		told := q.Told()
 		b := gtk.NewButtonWithLabel(q.Label)
 		b.SetCSSClasses([]string{"pill", "todo-run"})
-		b.SetTooltipText("A session looks into it in the background, in plan mode: it only looks and reports")
+		b.SetTooltipText("A session looks into it in the background, in the mode new tabs start in. It is told to only look and report")
 		b.ConnectClicked(func() {
 			delete(v.drafts, q.ID)
 			v.later(func() { v.startCheck(q) })

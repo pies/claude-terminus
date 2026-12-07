@@ -41,7 +41,6 @@ func (v *todoView) startCheck(q todo.Question) {
 	}
 	c := NewConversation(newID(), cmp.Or(list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
 	c.home = w
-	c.S.Mode = "plan"
 	c.S.Title = firstWords(cmp.Or(q.About, q.Label))
 	c.first = q.Told()
 	c.entry.set(c.first, true)

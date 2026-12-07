@@ -21,9 +21,9 @@ import (
 //go:embed prompt.md
 var prompt string
 
-// LookOnly goes after every check that is approved, which also runs in plan mode: the to-do
-// list may change nothing but its own file.
-const LookOnly = "Only look and report: don't change, create, comment on, merge or deploy anything, and don't edit any files. Answer here in the chat; no plan is needed."
+// LookOnly goes after every check that is approved: the to-do list may change nothing but its
+// own file.
+const LookOnly = "Only look and report: don't change, create, comment on, merge or deploy anything, and don't edit any files. Answer here in the chat."
 
 const (
 	timeout      = 15 * time.Minute
