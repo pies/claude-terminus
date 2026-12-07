@@ -139,6 +139,7 @@ func (w *Window) showProject() {
 
 func (w *Window) projectMenu() *gtk.Popover {
 	box, pop := vbox(0, "split-menu"), gtk.NewPopover()
+	pop.SetHAlign(gtk.AlignStart) // under the button, not out of the window to its left
 	run := w.refocus
 	pop.ConnectClosed(func() {
 		// Later, when this window has the focus again: the shell gives it to a new one only then.
