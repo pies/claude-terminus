@@ -15,33 +15,38 @@ FILL, EDGE = (222, 222, 222, 255), (55, 58, 60, 255)
 PAD_X, PAD_Y, LINE = 8, 4, 21
 GAP, ABOVE = 36, 70  # between cutouts; room for a bubble and its arrow above each
 
-# Each row: (file, what it is, where on it the arrow points: x from its left)
+# Each row: (file, what it is, where on it the arrow points: x from its left). A cutout goes as high
+# as those above it allow, so that there is little room between them.
 ROWS = [
-    [("projmenu", ["Switch projects,", "or make a new one"], 50),
-     ("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
-     ("prefs", ["Preferences: the font, its size,", "and the mode of new tabs"], 320)],
-    [("perm", ["Claude asks before it changes something,", "and shows the change"], 470),
+    [("perm", ["Claude asks before it changes", "something, and shows the change"], 290),
      ("usage", ["Session and weekly limits,", "and when they reset"], 134),
-     ("mainmenu", ["All sessions, projects,", "shortcuts and more"], 110)],
+     ("projmenu", ["Switch projects,", "or make a new one"], 64)],
+    [("project", ["Each project has a name, an icon,", "a folder and a Claude account"], 320),
+     ("prefs", ["Preferences: the font, its size,", "and the mode of new tabs"], 320),
+     ("mainmenu", ["All sessions, projects,", "shortcuts and more"], 109)],
 ]
 
 def width(lines):
     return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
 
 shots = [[(Image.open(os.path.join(here, f + ".png")).convert("RGBA"), lines, ax) for f, lines, ax in row] for row in ROWS]
-row_w = [sum(im.width for im, _, _ in row) + GAP * (len(row) - 1) for row in shots]
-cw = max(row_w)
-ch = sum(ABOVE + max(im.height for im, _, _ in row) for row in shots) + GAP * (len(shots) - 1) + 20
+places = []  # (image, x, y, lines, ax); y is the cutout's top, its bubble is above it
+# The first row is spread over the width of the two dialogs under it: the main menu is to their right.
+spread = [shots[1][0][0].width + GAP + shots[1][1][0].width, None]
+for row, wide in zip(shots, spread):
+    x, gap = 0, GAP
+    if wide:
+        gap = (wide - sum(im.width for im, _, _ in row)) / (len(row) - 1)
+    for im, lines, ax in row:
+        under = [py + p.height for p, px, py, _, _ in places if px < x + im.width + GAP and x < px + p.width + GAP]
+        y = (max(under) + GAP if under else 0) + ABOVE
+        places.append((im, round(x), y, lines, ax))
+        x += im.width + gap
+cw = max(x + im.width for im, x, _, _, _ in places)
+ch = max(y + im.height for im, _, y, _, _ in places) + 20
 img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
 big = Image.new("RGBA", (cw * S, ch * S), (0, 0, 0, 0))
 d = ImageDraw.Draw(big)
-places, y = [], 0
-for row, w in zip(shots, row_w):
-    x = (cw - w) / 2
-    for im, lines, ax in row:
-        places.append((im, round(x), y + ABOVE, lines, ax))
-        x += im.width + GAP
-    y += ABOVE + max(im.height for im, _, _ in row) + GAP
 
 shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
 for im, x, y, _, _ in places:
