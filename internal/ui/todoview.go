@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -589,7 +588,7 @@ func (v *todoView) render() {
 	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
 		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, sessionSet != nil)
 	if sessionSet != nil {
-		shown += " " + strings.Join(slices.Sorted(maps.Keys(sessionSet)), "|")
+		shown += fmt.Sprint(" ", sessionSet)
 	}
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name

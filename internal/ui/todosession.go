@@ -3,7 +3,6 @@ package ui
 import (
 	"crypto/sha1"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -131,31 +130,36 @@ func (v *todoView) sessionTalk(id string) string {
 	return f.talk
 }
 
-// sessionItems are the items about this session (by their todo.Same text), and a line that
-// says what is shown; nil when the list shows all.
-func (v *todoView) sessionItems(items []*todo.Item, text string) (map[string]bool, string) {
+// sessionItems are the items about this session (by their todo.Same text), with how many ways
+// found each, and a line that says what is shown; nil when the list shows all.
+func (v *todoView) sessionItems(items []*todo.Item, text string) (map[string]int, string) {
 	s, f := &v.list.State, &v.filter2
 	if !flagOn(flagSessionFilter) || !s.SessionOnly || len(s.BySession) == 0 {
 		return nil, ""
 	}
 	c := v.session()
 	if c == nil {
-		return map[string]bool{}, "Only this session's items: there is no session in this window"
+		return map[string]int{}, "Only this session's items: there is no session in this window"
 	}
 	id, title := c.S.ID, c.Label()
 	note := fmt.Sprintf("Only the items about %q", title)
-	out := map[string]bool{}
+	out := map[string]int{}
+	add := func(found map[string]bool) {
+		for text := range found {
+			out[text]++
+		}
+	}
 	talk := v.sessionTalk(id)
 	if slices.Contains(s.BySession, todo.ByShared) {
-		maps.Copy(out, todo.Shared(items, talk, c.S.Cwd))
+		add(todo.Shared(items, talk, c.S.Cwd))
 	}
 	if slices.Contains(s.BySession, todo.BySources) {
-		maps.Copy(out, v.list.FromSources(id))
+		add(v.list.FromSources(id))
 	}
 	if slices.Contains(s.BySession, todo.ByClaude) && strings.TrimSpace(talk) != "" {
 		key := fmt.Sprintf("%s %x", id, sha1.Sum([]byte(text)))
 		if picked, ok := f.picks[key]; ok {
-			maps.Copy(out, picked)
+			add(picked)
 		} else if f.picking == key {
 			note += " · Claude is reading the session…"
 		} else if f.picking == "" {
@@ -186,16 +190,35 @@ func (v *todoView) sessionItems(items []*todo.Item, text string) (map[string]boo
 	return out, note
 }
 
-// keepItems leaves the items in a set, with all they hold, and the themes that have any.
-func keepItems(items []*todo.Item, in map[string]bool) (out []*todo.Item) {
-	for _, it := range items {
-		if in[todo.Same(it.Text)] {
-			out = append(out, it)
-		} else if sub := keepItems(it.Children, in); len(sub) > 0 {
-			c := *it
-			c.Children = sub
-			out = append(out, &c)
-		}
-	}
+// keepItems leaves the items found, with all they hold, and the themes that have any. Those
+// found in more ways come first; an item inside one found is found as much, at least.
+func keepItems(items []*todo.Item, found map[string]int) []*todo.Item {
+	out, _ := keepFound(items, found, 0)
 	return out
+}
+
+func keepFound(items []*todo.Item, found map[string]int, inherited int) (out []*todo.Item, best int) {
+	var scores []int
+	for _, it := range items {
+		score := max(found[todo.Same(it.Text)], inherited)
+		sub, subBest := keepFound(it.Children, found, score)
+		if score == 0 && len(sub) == 0 {
+			continue
+		}
+		c := *it
+		c.Children = sub
+		out = append(out, &c)
+		scores = append(scores, max(score, subBest))
+		best = max(best, score, subBest)
+	}
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return scores[b] - scores[a] })
+	sorted := make([]*todo.Item, len(out))
+	for i, j := range order {
+		sorted[i] = out[j]
+	}
+	return sorted, best
 }
