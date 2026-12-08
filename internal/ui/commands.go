@@ -60,6 +60,7 @@ func init() { // (not in the declaration: /help lists them)
 	})
 	add("help", "", "List the commands", func(c *Conversation, _ string) { c.listCommands() }, "commands")
 	add("login", "", "Log in to Claude, or with another login", func(c *Conversation, _ string) { c.logIn() })
+	add("mcp", "", "The MCP servers: log in, connect again, turn on or off", (*Conversation).mcp)
 	add("memory", "", "Open the instructions and memories that Claude reads", (*Conversation).memory)
 	add("model", "[name]", "Switch the model", (*Conversation).chooseModel)
 	add("effort", "[level]", "How much Claude thinks", func(c *Conversation, arg string) {

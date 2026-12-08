@@ -2,6 +2,7 @@
 
 ## 1.2.3
 
+- **/mcp** lists the MCP servers with their state (connected, needs you to log in, failed) and tools. Click one to log in to it in the browser, connect it again, or turn it off or on.
 - Your messages in the conversation show `*bold*`, `_italic_` and `` `code` `` as a chat does, without the marks. The prompt you type in shows them as plain text again.
 
 ## 1.2.2
