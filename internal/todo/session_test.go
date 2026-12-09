@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestShared(t *testing.T) {
@@ -46,5 +47,20 @@ func TestPromptSources(t *testing.T) {
 	c.Sources = true
 	if p := c.prompt(); !strings.Contains(p, "<sources>") || !strings.Contains(p, "exactly six parts") {
 		t.Error("sources not asked for")
+	}
+}
+
+func TestStamp(t *testing.T) {
+	var s State
+	day := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	if !s.Stamp(Parse("- A\n  - b\n"), day) || len(s.Seen) != 2 {
+		t.Fatalf("first: %v", s.Seen)
+	}
+	if s.Stamp(Parse("- A\n  - b\n"), day.Add(time.Hour)) {
+		t.Error("nothing new, yet changed")
+	}
+	s.Stamp(Parse("- A\n  - c\n"), day.Add(time.Hour))
+	if s.Seen["a"] != stamp(day) || s.Seen["c"] != stamp(day.Add(time.Hour)) || len(s.Seen) != 2 {
+		t.Errorf("then: %v", s.Seen)
 	}
 }

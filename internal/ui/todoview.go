@@ -56,7 +56,7 @@ type todoView struct {
 	composer    *gtk.Entry
 	openClosed  bool
 	shown       string // what is on the screen, to draw it again only when that changed
-	filter2     bySession
+	talk        talkCache
 	sessionNote *gtk.Label
 	sessionAt   string // the session the list was shown for
 }
@@ -386,7 +386,7 @@ func (w *Window) newTodoView() *todoView {
 	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
 		bar.Append(w)
 		if w == v.search && flagOn(flagSessionFilter) {
-			bar.Append(v.sessionButton())
+			bar.Append(v.sortButton())
 		}
 	}
 	page := vbox(8, "todo-list")
@@ -467,7 +467,7 @@ func (w *Window) newTodoView() *todoView {
 		if now := statText(list.Target); now != seen { // also when a session changed it
 			seen = now
 			v.render()
-		} else if c := v.session(); list.State.SessionOnly && (c == nil) != (v.sessionAt == "") || c != nil && c.S.ID != v.sessionAt || ticks%10 == 5 {
+		} else if c := v.session(); list.State.Sort == "relevant" && (c == nil && v.sessionAt != "" || c != nil && c.S.ID != v.sessionAt || ticks%10 == 5) {
 			v.render() // another session, or what it said may name other items
 		}
 		if ticks++; ticks%30 == 3 {
@@ -572,23 +572,25 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
 	}
-	sessionSet, note := v.sessionItems(items, text)
-	if sessionSet != nil {
-		items = keepItems(items, sessionSet)
-	}
-	v.sessionNote.SetLabel(note)
-	v.sessionNote.SetVisible(note != "")
-	v.sessionAt = ""
-	if c := v.session(); c != nil {
-		v.sessionAt = c.S.ID
+	if flagOn(flagSessionFilter) && t.State.Stamp(items, time.Now()) {
+		idle(t.SaveView)
 	}
 	if t.State.HideDone {
 		items = openOnly(items)
 	}
-	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
-		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, sessionSet != nil)
-	if sessionSet != nil {
-		shown += fmt.Sprint(" ", sessionSet)
+	note := ""
+	if flagOn(flagSessionFilter) {
+		items, note = v.sorted(items)
+	}
+	v.sessionNote.SetLabel(note)
+	v.sessionNote.SetVisible(note != "")
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %q", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
+		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, note)
+	for _, it := range items {
+		shown += "|" + it.Text
+		for _, c := range it.Children {
+			shown += "," + c.Text
+		}
 	}
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
@@ -661,7 +663,7 @@ func (v *todoView) render() {
 	}
 	if len(items) == 0 && len(closed) == 0 {
 		empty := "Nothing here yet. Claude makes the list at the first update."
-		if len(terms) > 0 || sessionSet != nil {
+		if len(terms) > 0 {
 			empty = "Nothing found"
 		} else if all > 0 {
 			empty = "Everything is done"

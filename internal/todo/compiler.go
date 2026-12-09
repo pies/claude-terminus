@@ -82,23 +82,23 @@ type answer struct {
 
 // State is what is kept besides the list (the same as Claude Terminal's).
 type State struct {
-	Ticked      []Entry                 `json:"ticked"`
-	Added       []Entry                 `json:"added"`
-	Closed      *[]Entry                `json:"closed,omitempty"` // nil before the first compile
-	Answers     []answer                `json:"answers"`
-	Questions   []Question              `json:"questions"`
-	Checks      []Check                 `json:"checks,omitempty"`
-	Changes     []string                `json:"changes"`
-	Collapsed   []string                `json:"collapsed"`
-	HideDone    bool                    `json:"hide_done"`
-	Offsets     map[string]int64        `json:"offsets"`
-	Jira        map[string][3]string    `json:"jira"` // status, summary, updated
-	MRs         map[string]MergeRequest `json:"mrs"`
-	Compiled    float64                 `json:"compiled_at,omitempty"`
-	Notes       *string                 `json:"notes,omitempty"`        // the user's list then
-	Sources     map[string][]string     `json:"sources,omitempty"`      // the sessions an item came from, by its text
-	SessionOnly bool                    `json:"session_only,omitempty"` // only the items about the session used last
-	BySession   []string                `json:"by_session,omitempty"`   // how the list tells this session's items, none: all
+	Ticked    []Entry                 `json:"ticked"`
+	Added     []Entry                 `json:"added"`
+	Closed    *[]Entry                `json:"closed,omitempty"` // nil before the first compile
+	Answers   []answer                `json:"answers"`
+	Questions []Question              `json:"questions"`
+	Checks    []Check                 `json:"checks,omitempty"`
+	Changes   []string                `json:"changes"`
+	Collapsed []string                `json:"collapsed"`
+	HideDone  bool                    `json:"hide_done"`
+	Offsets   map[string]int64        `json:"offsets"`
+	Jira      map[string][3]string    `json:"jira"` // status, summary, updated
+	MRs       map[string]MergeRequest `json:"mrs"`
+	Compiled  float64                 `json:"compiled_at,omitempty"`
+	Notes     *string                 `json:"notes,omitempty"`   // the user's list then
+	Sources   map[string][]string     `json:"sources,omitempty"` // the sessions an item came from, by its text
+	Sort      string                  `json:"sort,omitempty"`    // how the tab sorts it: latest, oldest, relevant, smallest, biggest; "": as Claude ranks it
+	Seen      map[string]float64      `json:"seen,omitempty"`    // when each item was first seen, by its text
 }
 
 // Compiler decides when to compile the list, and does it. All of it is for one goroutine (the
@@ -165,7 +165,7 @@ func (t *Compiler) takeOver() {
 	var other State
 	if t.Import != "" && claude.ReadJSON(t.Import, &other) && other.Compiled > t.State.Compiled {
 		other.Checks = t.State.Checks
-		other.BySession, other.SessionOnly = t.State.BySession, t.State.SessionOnly
+		other.Sort = t.State.Sort
 		other.Collapsed, other.HideDone = t.State.Collapsed, t.State.HideDone || t.State.Compiled == 0 && other.HideDone
 		t.State = other
 	}

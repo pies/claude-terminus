@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"crypto/sha1"
 	"fmt"
 	"os"
 	"slices"
@@ -14,71 +13,51 @@ import (
 	"claude-terminus/internal/todo"
 )
 
-// The To Do list can show only the items about the session the window was used for last. How it
-// tells them is chosen in a small popover: any of the three ways in todo.
+// The To Do tab can sort the list: as Claude ranks it (most pressing first), by when items came,
+// by how relevant they are to the session used last in the window, or by the themes' sizes.
 
-// bySession is what the session filter knows: the talk it read last, and Claude's picks.
-type bySession struct {
-	talkPath string
-	talkSize int64
-	talkAt   time.Time
-	talk     string
-	picks    map[string]map[string]bool // by session and list
-	picking  string                     // the key being picked now
-	pickErr  string
+var todoSorts = []struct{ sort, text, tip string }{
+	{"", "Most pressing first", "As Claude ranks them at each update"},
+	{"latest", "Latest first", "The items that came last on top"},
+	{"oldest", "Oldest first", "The items that have been there longest on top"},
+	{"relevant", "Relevant first", "The items about the session you used last in this window on top: those that name the same Jira task, merge request or folder, and those the updates noted came from it"},
+	{"smallest", "Smallest first", "The themes with the fewest items on top"},
+	{"biggest", "Biggest first", "The themes with the most items on top"},
 }
 
-var sessionWays = []struct{ way, text, tip string }{
-	{todo.ByShared, "Same Jira task, MR or folder", "Items that name a Jira task or merge request the session talked about, or the session's folder"},
-	{todo.BySources, "Noted by the updates", "Items each update of the list said came from the session"},
-	{todo.ByClaude, "Picked by Claude", "Haiku reads the session and picks its items (a few seconds, again when the list changes)"},
-}
-
-// sessionButton opens the popover that chooses between all items and this session's.
-func (v *todoView) sessionButton() *gtk.MenuButton {
+// sortButton chooses how the list is sorted.
+func (v *todoView) sortButton() *gtk.MenuButton {
 	s := &v.list.State
 	b := gtk.NewMenuButton()
 	b.AddCSSClass("flat")
 	b.SetVAlign(gtk.AlignCenter)
-	b.SetTooltipText("Show all items, or only those about the session you used last in this window")
+	b.SetIconName("view-sort-descending-symbolic")
 	box := vbox(4, "todo-session")
-	all := gtk.NewCheckButtonWithLabel("Show all items")
-	only := gtk.NewCheckButtonWithLabel("Only this session's items")
-	only.SetGroup(all)
-	box.Append(all)
-	box.Append(only)
-	var checks []*gtk.CheckButton
-	for _, w := range sessionWays {
-		c := gtk.NewCheckButtonWithLabel(w.text)
-		c.SetTooltipText(w.tip)
-		c.SetMarginStart(24)
-		c.SetActive(slices.Contains(s.BySession, w.way))
-		checks = append(checks, c)
-		box.Append(c)
-	}
+	var first *gtk.CheckButton
 	show := func() {
-		on := s.SessionOnly && len(s.BySession) > 0
-		b.SetLabel(map[bool]string{true: "This session", false: "All items"}[on])
-		for _, c := range checks {
-			c.SetSensitive(s.SessionOnly)
-		}
-	}
-	only.SetActive(s.SessionOnly)
-	all.SetActive(!s.SessionOnly)
-	changed := func() {
-		s.SessionOnly = only.Active()
-		s.BySession = nil
-		for i, c := range checks {
-			if c.Active() {
-				s.BySession = append(s.BySession, sessionWays[i].way)
+		for _, o := range todoSorts {
+			if o.sort == s.Sort {
+				b.SetTooltipText("Sorted: " + strings.ToLower(o.text))
 			}
 		}
-		show()
-		idle(v.list.SaveView)
 	}
-	only.ConnectToggled(changed)
-	for _, c := range checks {
-		c.ConnectToggled(changed)
+	for _, o := range todoSorts {
+		r := gtk.NewCheckButtonWithLabel(o.text)
+		r.SetTooltipText(o.tip)
+		if first == nil {
+			first = r
+		} else {
+			r.SetGroup(first)
+		}
+		r.SetActive(o.sort == s.Sort)
+		r.ConnectToggled(func() {
+			if r.Active() && s.Sort != o.sort {
+				s.Sort = o.sort
+				show()
+				idle(v.list.SaveView)
+			}
+		})
+		box.Append(r)
 	}
 	pop := gtk.NewPopover()
 	pop.SetChild(box)
@@ -106,9 +85,17 @@ func (v *todoView) session() *Conversation {
 	return nil
 }
 
+// talkCache is what was said in the session read last.
+type talkCache struct {
+	path string
+	size int64
+	at   time.Time
+	talk string
+}
+
 // sessionTalk is what was said in a session, read again when it grew, at most every 10 s.
 func (v *todoView) sessionTalk(id string) string {
-	f := &v.filter2
+	f := &v.talk
 	path := claude.FindTranscript(id)
 	if path == "" {
 		return ""
@@ -117,7 +104,7 @@ func (v *todoView) sessionTalk(id string) string {
 	if err != nil {
 		return ""
 	}
-	if path == f.talkPath && (st.Size() == f.talkSize || time.Since(f.talkAt) < 10*time.Second) {
+	if path == f.path && (st.Size() == f.size || time.Since(f.at) < 10*time.Second) {
 		return f.talk
 	}
 	said, _, _ := claude.Talk(path, 0)
@@ -126,99 +113,85 @@ func (v *todoView) sessionTalk(id string) string {
 		b.WriteString(s.Text)
 		b.WriteString("\n")
 	}
-	f.talkPath, f.talkSize, f.talkAt, f.talk = path, st.Size(), time.Now(), b.String()
+	f.path, f.size, f.at, f.talk = path, st.Size(), time.Now(), b.String()
 	return f.talk
 }
 
-// sessionItems are the items about this session (by their todo.Same text), with how many ways
-// found each, and a line that says what is shown; nil when the list shows all.
-func (v *todoView) sessionItems(items []*todo.Item, text string) (map[string]int, string) {
-	s, f := &v.list.State, &v.filter2
-	if !flagOn(flagSessionFilter) || !s.SessionOnly || len(s.BySession) == 0 {
-		return nil, ""
-	}
-	c := v.session()
-	if c == nil {
-		return map[string]int{}, "Only this session's items: there is no session in this window"
-	}
-	id, title := c.S.ID, c.Label()
-	note := fmt.Sprintf("Only the items about %q", title)
-	out := map[string]int{}
-	add := func(found map[string]bool) {
-		for text := range found {
-			out[text]++
+// sorted is the list in the order chosen, and a line that says what it is sorted by ("" for
+// Claude's order). All of it is a copy.
+func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
+	s := &v.list.State
+	v.sessionAt = ""
+	switch s.Sort {
+	case "latest", "oldest":
+		sign := map[string]float64{"latest": 1, "oldest": -1}[s.Sort]
+		out, _ := rank(items, func(it *todo.Item) float64 { return sign * s.Seen[todo.Same(it.Text)] }, false)
+		return out, ""
+	case "smallest", "biggest":
+		out := slices.Clone(items)
+		sign := map[string]int{"smallest": 1, "biggest": -1}[s.Sort]
+		size := func(it *todo.Item) int { return max(1, len(it.Children)) }
+		slices.SortStableFunc(out, func(a, b *todo.Item) int { return sign * (size(a) - size(b)) })
+		return out, ""
+	case "relevant":
+		c := v.session()
+		if c == nil {
+			return items, "There is no session in this window to sort by"
 		}
-	}
-	talk := v.sessionTalk(id)
-	if slices.Contains(s.BySession, todo.ByShared) {
-		add(todo.Shared(items, talk, c.S.Cwd))
-	}
-	if slices.Contains(s.BySession, todo.BySources) {
-		add(v.list.FromSources(id))
-	}
-	if slices.Contains(s.BySession, todo.ByClaude) && strings.TrimSpace(talk) != "" {
-		key := fmt.Sprintf("%s %x", id, sha1.Sum([]byte(text)))
-		if picked, ok := f.picks[key]; ok {
-			add(picked)
-		} else if f.picking == key {
-			note += " · Claude is reading the session…"
-		} else if f.picking == "" {
-			f.picking, f.pickErr = key, ""
-			note += " · Claude is reading the session…"
-			list := v.list
-			go func() {
-				picked, err := list.Pick(items, title, talk)
-				list.Post(func() {
-					f.picking = ""
-					if err != nil {
-						f.pickErr = err.Error()
-						picked = map[string]bool{}
-					}
-					if f.picks == nil {
-						f.picks = map[string]map[string]bool{}
-					}
-					f.picks[key] = picked
-					v.shown = ""
-					v.render()
-				})
-			}()
+		v.sessionAt = c.S.ID
+		found := map[string]float64{}
+		for _, ways := range []map[string]bool{todo.Shared(items, v.sessionTalk(c.S.ID), c.S.Cwd), v.list.FromSources(c.S.ID)} {
+			for text := range ways {
+				found[text]++
+			}
 		}
-		if f.pickErr != "" {
-			note += " · Claude couldn't pick: " + f.pickErr
-		}
+		out, _ := rank(items, func(it *todo.Item) float64 { return found[todo.Same(it.Text)] }, true)
+		return out, fmt.Sprintf("The items about %q first", c.Label())
 	}
-	return out, note
+	return items, ""
 }
 
-// keepItems leaves the items found, with all they hold, and the themes that have any. Those
-// found in more ways come first; an item inside one found is found as much, at least.
-func keepItems(items []*todo.Item, found map[string]int) []*todo.Item {
-	out, _ := keepFound(items, found, 0)
-	return out
+// rank sorts items, and their subitems, by a score, highest first; equal ones stay in order. An
+// item ranks by its best: its own score or a subitem's. With inherit, a subitem scores at least
+// what the item that holds it does.
+func rank(items []*todo.Item, score func(*todo.Item) float64, inherit bool) ([]*todo.Item, float64) {
+	return rankFrom(items, score, inherit, 0)
 }
 
-func keepFound(items []*todo.Item, found map[string]int, inherited int) (out []*todo.Item, best int) {
-	var scores []int
-	for _, it := range items {
-		score := max(found[todo.Same(it.Text)], inherited)
-		sub, subBest := keepFound(it.Children, found, score)
-		if score == 0 && len(sub) == 0 {
-			continue
+func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, from float64) (out []*todo.Item, best float64) {
+	type ranked struct {
+		it   *todo.Item
+		best float64
+	}
+	var list []ranked
+	for i, it := range items {
+		own := score(it)
+		if inherit {
+			own = max(own, from)
 		}
 		c := *it
-		c.Children = sub
-		out = append(out, &c)
-		scores = append(scores, max(score, subBest))
-		best = max(best, score, subBest)
+		var sub float64
+		c.Children, sub = rankFrom(it.Children, score, inherit, own)
+		r := ranked{&c, own}
+		if len(c.Children) > 0 {
+			r.best = max(own, sub)
+		}
+		list = append(list, r)
+		if i == 0 || r.best > best {
+			best = r.best
+		}
 	}
-	order := make([]int, len(out))
-	for i := range order {
-		order[i] = i
+	slices.SortStableFunc(list, func(a, b ranked) int {
+		switch {
+		case a.best > b.best:
+			return -1
+		case a.best < b.best:
+			return 1
+		}
+		return 0
+	})
+	for _, r := range list {
+		out = append(out, r.it)
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return scores[b] - scores[a] })
-	sorted := make([]*todo.Item, len(out))
-	for i, j := range order {
-		sorted[i] = out[j]
-	}
-	return sorted, best
+	return out, best
 }
