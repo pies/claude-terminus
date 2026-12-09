@@ -125,6 +125,9 @@ func (a *App) Show() *Window {
 	top := "" // the window to put on top
 	if first {
 		a.watchBugs()
+		if !mac {
+			hintedText()
+		}
 		claude.MoveAccounts()
 		if mac {
 			followMacAppearance()
