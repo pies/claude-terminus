@@ -27,6 +27,13 @@ type Item struct {
 	Children []*Item
 }
 
+// Split is an item's short title and its details: "title | details". An item without " | " is
+// all title.
+func Split(text string) (title, details string) {
+	title, details, _ = strings.Cut(text, " | ")
+	return strings.TrimSpace(title), strings.TrimSpace(details)
+}
+
 func tidy(line string) string {
 	return strings.TrimRight(strings.ReplaceAll(line, "\t", "  "), " ")
 }
@@ -263,7 +270,7 @@ func sortThemes(text, order string) string {
 		said, _, _ := strings.Cut(line, "|")
 		if said = name(said); said != "" {
 			put(said, len(rank))
-			bare, _, _ := strings.Cut(said, " - ") // without its note
+			bare, _, _ := strings.Cut(said, " - ") // without its note (the order's own "|" is gone already)
 			put(bare, rank[said])
 		}
 	}
@@ -288,7 +295,8 @@ func sortThemes(text, order string) string {
 	at := -1
 	for i := range blocks {
 		full := name(blocks[i].lines[0])
-		bare, _, _ := strings.Cut(full, " - ")
+		bare, _, _ := strings.Cut(full, " | ")
+		bare, _, _ = strings.Cut(bare, " - ")
 		if n, ok := rank[full]; ok {
 			at = n
 		} else if n, ok := rank[bare]; ok {

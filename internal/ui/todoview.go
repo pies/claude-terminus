@@ -976,12 +976,25 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		tip = "Not done after all"
 	}
 	row.Append(tickBox(it.Done, tip, func() { v.later(func() { v.list.Toggle(it, theme) }) }))
+	title, details := todo.Split(it.Text)
+	text := vbox(2)
+	text.SetHExpand(true)
+	text.SetVAlign(gtk.AlignStart)
 	l := wrapped("")
-	l.SetMarkup(urlMarkup(bare(it.Text)))
+	l.SetMarkup(urlMarkup(bare(title)))
 	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
-	l.SetHExpand(true)
-	l.SetVAlign(gtk.AlignStart)
-	row.Append(l)
+	text.Append(l)
+	if details = bare(details); details != "" {
+		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
+		d := wrapped("", "todo-more")
+		d.SetMarkup(urlMarkup(details))
+		d.SetLines(2)
+		d.SetEllipsize(pango.EllipsizeEnd)
+		d.SetTooltipText(details)
+		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
+		text.Append(d)
+	}
+	row.Append(text)
 	if links := v.links(it.Text); len(links) > 0 {
 		row.Append(column(links))
 	}
