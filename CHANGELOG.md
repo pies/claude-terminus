@@ -3,7 +3,7 @@
 ## 1.2.3
 
 - To Do updates are quicker: Claude sends only what changes in the list, by line, not the whole list again (it still can, when most of it changes).
-- To Do: every task has a short title, with its details smaller and dimmer under it (two lines; all of them on hover). Claude writes tasks this way from the next update on, and shortens the long ones.
+- To Do: every task has a short title, with its details smaller and dimmer under it (two lines; all of them on hover). Claude writes new tasks this way, and gives the long ones there are a title in calls of their own after an update, a batch at a time.
 - Web addresses in your messages are links.
 - Text is drawn as the desktop's font settings say, hinting included. Thin strokes no longer fall between pixels, where a "=" looked like a long dash.
 - **/mcp** lists the MCP servers with their state (connected, needs you to log in, failed) and tools. Click one to log in to it in the browser, connect it again, or turn it off or on.

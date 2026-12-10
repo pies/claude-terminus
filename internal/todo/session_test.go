@@ -107,3 +107,18 @@ none`)
 		}
 	}
 }
+
+func TestTitles(t *testing.T) {
+	text := "- Releases\n  - Hex 1.57.2 is on prod (live 10:16 UTC 9 Dec, replaced hotfix 1.56.17); first fares import fine - ABC-7 https://gitlab.com/x/hex/-/merge_requests/3\n" +
+		"    + a short done one\n  - short\n  - stage trivy scan failed: lockfile MR for basic-ftp and follow-redirects, tar from the base image | old\n"
+	todo := untitled(text)
+	if len(todo) != 1 || !strings.HasPrefix(todo[2], "Hex 1.57.2") {
+		t.Fatalf("untitled: %v", todo)
+	}
+	got := withTitles(text, "Here:\nL2 = - watch the hex fares import | 1.57.2 on prod; first import fine\nL4 = nope\nL9 = x | y", todo)
+	want := "- Releases\n  - watch the hex fares import | 1.57.2 on prod; first import fine - ABC-7 https://gitlab.com/x/hex/-/merge_requests/3\n" +
+		"    + a short done one\n  - short\n  - stage trivy scan failed: lockfile MR for basic-ftp and follow-redirects, tar from the base image | old\n"
+	if got != want {
+		t.Errorf("%q", got)
+	}
+}

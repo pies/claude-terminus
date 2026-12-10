@@ -118,8 +118,9 @@ type Compiler struct {
 	Other   func() bool // whether the other app keeps the list now
 	ask     func(message string) (string, error)
 
-	busy, forced, paused, looking, linking, reading bool
-	jiraAt, linksAt, retryAt, triedAt, pokedAt      time.Time
+	busy, forced, paused, looking, linking, reading, titling bool
+	titlesAt                                                 time.Time // when long tasks were last given titles
+	jiraAt, linksAt, retryAt, triedAt, pokedAt               time.Time
 }
 
 func NewCompiler(c *Config) *Compiler {
@@ -277,6 +278,9 @@ func (t *Compiler) Look() {
 	}
 	if now.Sub(t.linksAt) > notesEvery && !t.busy {
 		t.checkLinks()
+	}
+	if now.Sub(t.titlesAt) > 10*time.Minute && !t.busy {
+		t.giveTitles()
 	}
 	if t.check() || t.busy || now.Before(t.retryAt) || t.reading && t.jiraAt.IsZero() {
 		return
@@ -530,6 +534,7 @@ func (t *Compiler) compile() {
 			t.save()
 			t.Changed()
 			t.checkLinks()
+			t.giveTitles()
 		})
 	}()
 }
