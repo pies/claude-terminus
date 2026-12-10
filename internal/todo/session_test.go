@@ -68,8 +68,8 @@ func TestStamp(t *testing.T) {
 func TestSplit(t *testing.T) {
 	for in, want := range map[string][2]string{
 		"watch the fares import | on prod since 9 Dec - ABC-1": {"watch the fares import", "on prod since 9 Dec - ABC-1"},
-		"just a title - ABC-2":                                {"just a title - ABC-2", ""},
-		"a | b | c":                                           {"a", "b | c"},
+		"just a title - ABC-2":                                 {"just a title - ABC-2", ""},
+		"a | b | c":                                            {"a", "b | c"},
 	} {
 		if title, details := Split(in); title != want[0] || details != want[1] {
 			t.Errorf("%q: %q %q", in, title, details)
