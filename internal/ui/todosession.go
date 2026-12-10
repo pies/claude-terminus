@@ -124,8 +124,8 @@ func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
 	v.sessionAt = ""
 	switch s.Sort {
 	case "latest", "oldest":
-		sign := map[string]float64{"latest": 1, "oldest": -1}[s.Sort]
-		out, _ := rank(items, func(it *todo.Item) float64 { return sign * s.Seen[todo.KeyOf(it)] }, false)
+		// A theme goes by its newest task (when it was last added to), both ways.
+		out, _ := rank(items, func(it *todo.Item) float64 { return s.Seen[todo.KeyOf(it)] }, false, s.Sort == "oldest")
 		return out, ""
 	case "smallest", "biggest":
 		out := slices.Clone(items)
@@ -145,20 +145,20 @@ func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
 				found[text]++
 			}
 		}
-		out, _ := rank(items, func(it *todo.Item) float64 { return found[todo.KeyOf(it)] }, true)
+		out, _ := rank(items, func(it *todo.Item) float64 { return found[todo.KeyOf(it)] }, true, false)
 		return out, fmt.Sprintf("The items about %q first", c.Label())
 	}
 	return items, ""
 }
 
-// rank sorts items, and their subitems, by a score, highest first; equal ones stay in order. An
-// item with subitems ranks by the best of them, not by its own score. With inherit, a subitem
+// rank sorts items, and their subitems, by a score, highest first (or lowest, ascending); equal
+// ones stay in order. An item with subitems ranks by the highest of theirs, not by its own score. With inherit, a subitem
 // scores at least what the item that holds it does (a theme found makes its tasks found).
-func rank(items []*todo.Item, score func(*todo.Item) float64, inherit bool) ([]*todo.Item, float64) {
-	return rankFrom(items, score, inherit, 0)
+func rank(items []*todo.Item, score func(*todo.Item) float64, inherit, ascending bool) ([]*todo.Item, float64) {
+	return rankFrom(items, score, inherit, ascending, 0)
 }
 
-func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, from float64) (out []*todo.Item, best float64) {
+func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit, ascending bool, from float64) (out []*todo.Item, best float64) {
 	type ranked struct {
 		it   *todo.Item
 		best float64
@@ -171,7 +171,7 @@ func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, 
 		}
 		c := *it
 		var sub float64
-		c.Children, sub = rankFrom(it.Children, score, inherit, own)
+		c.Children, sub = rankFrom(it.Children, score, inherit, ascending, own)
 		r := ranked{&c, own}
 		if len(c.Children) > 0 { // a theme ranks by its tasks, not by its own line
 			r.best = sub
@@ -182,13 +182,17 @@ func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, 
 		}
 	}
 	slices.SortStableFunc(list, func(a, b ranked) int {
+		n := 0
 		switch {
 		case a.best > b.best:
-			return -1
+			n = -1
 		case a.best < b.best:
-			return 1
+			n = 1
 		}
-		return 0
+		if ascending {
+			n = -n
+		}
+		return n
 	})
 	for _, r := range list {
 		out = append(out, r.it)
