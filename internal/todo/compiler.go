@@ -99,6 +99,7 @@ type State struct {
 	Sources   map[string][]string     `json:"sources,omitempty"`    // the sessions an item came from, by its text
 	Sort      string                  `json:"sort,omitempty"`       // how the tab sorts it: latest, oldest, relevant, smallest, biggest; "": as Claude ranks it
 	Seen      map[string]float64      `json:"seen,omitempty"`       // when each item was first seen, by its text
+	SeenText  map[string]string       `json:"seen_text,omitempty"`  // the text of the items in Seen known by ID
 	SeenDated bool                    `json:"seen_dated,omitempty"` // the history dated them
 }
 
@@ -280,6 +281,11 @@ func (t *Compiler) Look() {
 	if now.Sub(t.linksAt) > notesEvery && !t.busy {
 		t.checkLinks()
 	}
+	if text := t.Text(); !t.busy && !t.check() && text != "" {
+		if withID, changed := withIDs(text, newID); changed { // lines another session added
+			t.write(withID)
+		}
+	}
 	if now.Sub(t.titlesAt) > 10*time.Minute && !t.busy {
 		t.giveTitles()
 	}
@@ -333,6 +339,7 @@ func (t *Compiler) Refresh() {
 }
 
 func (t *Compiler) write(text string) {
+	text, _ = withIDs(text, newID)
 	if err := claude.WriteFile(t.Target, []byte(text), 0o644); err != nil {
 		t.Error = err.Error()
 	}
@@ -575,6 +582,7 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	s.Changes = nil
 	if file != old {
 		t.backup(old)
+		file, _ = withIDs(file, newID)
 		if err := claude.WriteFile(t.Target, []byte(file), 0o644); err != nil {
 			return false, err
 		}

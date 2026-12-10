@@ -135,7 +135,7 @@ func TestCompile(t *testing.T) {
 	}
 	c.compile()
 	(<-posts)()
-	if c.Error != "" || c.busy || c.Text() != "- Releases\n  - shop 1.3\n\n- Ideas\n  - dark mode\n" {
+	if c.Error != "" || c.busy || noIDs(c.Text()) != "- Releases\n  - shop 1.3\n\n- Ideas\n  - dark mode\n" {
 		t.Fatalf("%s %s", c.Error, c.Text())
 	}
 	if !strings.Contains(message, "L1 - Releases - this week") {
@@ -176,20 +176,20 @@ func TestCompile(t *testing.T) {
 		t.Errorf("%+v", d.State)
 	}
 	d.Undo()
-	if d.Text() != sample {
+	if noIDs(d.Text()) != sample {
 		t.Error(d.Text())
 	}
 	// A change meanwhile wins.
 	tick = true
 	c.compile()
 	(<-posts)()
-	if c.Text() != "- changed meanwhile\n" || !c.forced || c.Error != "" {
+	if noIDs(c.Text()) != "- changed meanwhile\n" || !c.forced || c.Error != "" {
 		t.Error(c.Text(), c.forced, c.Error)
 	}
 	tick, answer, c.forced = false, "Sorry.", false
 	c.compile()
 	(<-posts)()
-	if c.Error == "" || c.Text() != "- changed meanwhile\n" || c.retryAt.IsZero() {
+	if c.Error == "" || noIDs(c.Text()) != "- changed meanwhile\n" || c.retryAt.IsZero() {
 		t.Error("a bad answer", c.Error)
 	}
 	// While the other app runs, nothing is compiled.

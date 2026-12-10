@@ -125,7 +125,7 @@ func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
 	switch s.Sort {
 	case "latest", "oldest":
 		sign := map[string]float64{"latest": 1, "oldest": -1}[s.Sort]
-		out, _ := rank(items, func(it *todo.Item) float64 { return sign * s.Seen[todo.Same(it.Text)] }, false)
+		out, _ := rank(items, func(it *todo.Item) float64 { return sign * s.Seen[todo.KeyOf(it)] }, false)
 		return out, ""
 	case "smallest", "biggest":
 		out := slices.Clone(items)
@@ -145,7 +145,7 @@ func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
 				found[text]++
 			}
 		}
-		out, _ := rank(items, func(it *todo.Item) float64 { return found[todo.Same(it.Text)] }, true)
+		out, _ := rank(items, func(it *todo.Item) float64 { return found[todo.KeyOf(it)] }, true)
 		return out, fmt.Sprintf("The items about %q first", c.Label())
 	}
 	return items, ""

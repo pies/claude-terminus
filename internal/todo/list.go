@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,13 +16,15 @@ import (
 )
 
 var (
-	lineRE = regexp.MustCompile(`^( *)([-+]) (\S.*)$`)
+	// "  - text ^k3f9": indent, mark, text and the item's ID (an Obsidian block ID), if it has one
+	lineRE = regexp.MustCompile(`^( *)([-+]) (\S.*?)(?:\s+\^([a-z0-9]{4,8}))?$`)
 	MR     = regexp.MustCompile(`https://gitlab\.com/([\w./-]+?)/-/merge_requests/(\d+)(?:[/#?][^\s)>\]"]*)?`)
 	Key    = regexp.MustCompile(`\b[A-Z][A-Z0-9]+-\d+\b`)
 )
 
 type Item struct {
-	Text     string
+	Text     string // without the ID
+	ID       string // what the app knows it by while its text changes; "" until it has one
 	Done     bool
 	Depth    int
 	Line     int // its number in the file
@@ -48,7 +51,7 @@ func Parse(text string) []*Item {
 		if m == nil {
 			continue
 		}
-		it := &Item{Text: m[3], Done: m[2] == "+", Depth: len(m[1]), Line: n}
+		it := &Item{Text: m[3], ID: m[4], Done: m[2] == "+", Depth: len(m[1]), Line: n}
 		for len(stack) > 0 && stack[len(stack)-1].Depth >= it.Depth {
 			stack = stack[:len(stack)-1]
 		}
@@ -184,7 +187,7 @@ func closeMerged(text string, mrs map[string]MergeRequest) string {
 			if len(m[1]) >= 4 {
 				mark = "+"
 			}
-			all[n] = m[1] + mark + " " + said
+			all[n] = m[1] + mark + " " + said + idTail(m[4])
 		}
 	}
 	return strings.Join(all, "\n") + "\n"
@@ -259,6 +262,9 @@ var bullet = regexp.MustCompile(`^\s*(?:\d+[.)]|[-+*])\s+`)
 // | why" lines). One it doesn't name stays after the item it followed.
 func sortThemes(text, order string) string {
 	name := func(s string) string {
+		if m := lineRE.FindStringSubmatch(tidy(s)); m != nil {
+			s = m[3]
+		}
 		return strings.TrimRight(strings.Join(strings.Fields(strings.ToLower(bullet.ReplaceAllString(s, ""))), " "), ":")
 	}
 	rank := map[string]int{}
@@ -432,6 +438,9 @@ func applyEdits(old, edits string) (string, error) {
 			if !strings.HasPrefix(text, " ") { // it keeps its place unless said otherwise
 				text = l[:len(l)-len(strings.TrimLeft(l, " "))] + text
 			}
+			if old, new := lineRE.FindStringSubmatch(tidy(l)), lineRE.FindStringSubmatch(tidy(text)); old != nil && new != nil && old[4] != "" && new[4] == "" {
+				text += idTail(old[4]) // and its ID
+			}
 			l = text
 		}
 		if !drop[n] {
@@ -442,4 +451,58 @@ func applyEdits(old, edits string) (string, error) {
 		}
 	}
 	return strings.Join(out, "\n") + "\n", nil
+}
+
+// --- IDs ---------------------------------------------------------------------------------
+
+func idTail(id string) string {
+	if id == "" {
+		return ""
+	}
+	return " ^" + id
+}
+
+// Key is what the app keeps of an item under: its ID, else its text.
+func KeyOf(it *Item) string {
+	if it.ID != "" {
+		return "^" + it.ID
+	}
+	return same(it.Text)
+}
+
+// withIDs gives an ID to each item that has none. Changed: some had none.
+func withIDs(text string, random func() string) (string, bool) {
+	all, have := lines(text), map[string]bool{}
+	for _, l := range all {
+		if m := lineRE.FindStringSubmatch(tidy(l)); m != nil && m[4] != "" {
+			have[m[4]] = true
+		}
+	}
+	changed := false
+	for n, l := range all {
+		m := lineRE.FindStringSubmatch(tidy(l))
+		if m == nil || m[4] != "" {
+			continue
+		}
+		id := random()
+		for have[id] {
+			id = random()
+		}
+		have[id], changed = true, true
+		all[n] = strings.TrimRight(l, " ") + idTail(id)
+	}
+	if !changed {
+		return text, false
+	}
+	return strings.Join(all, "\n") + "\n", true
+}
+
+// newID is a short random ID: 4 letters or digits.
+func newID() string {
+	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+	b := make([]byte, 4)
+	for i := range b {
+		b[i] = chars[rand.IntN(len(chars))]
+	}
+	return string(b)
 }

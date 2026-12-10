@@ -2,6 +2,7 @@ package todo
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -136,5 +137,76 @@ func TestReworded(t *testing.T) {
 		if s.Seen[key] != stamp(want) {
 			t.Errorf("%q: %v", key, s.Seen[key])
 		}
+	}
+}
+
+var anyID = regexp.MustCompile(` \^[a-z0-9]{4,8}$`)
+
+func noIDs(text string) string {
+	all := lines(text)
+	for i, l := range all {
+		all[i] = anyID.ReplaceAllString(l, "")
+	}
+	return strings.Join(all, "\n") + "\n"
+}
+
+func TestIDs(t *testing.T) {
+	n := 0
+	ids := func() string { n++; return []string{"aaaa", "aaaa", "bbbb", "cccc", "dddd"}[n-1] }
+	got, changed := withIDs("- Shop ^aaaa\n  - totals\n\n- plain ^ caret\n", ids)
+	if !changed || got != "- Shop ^aaaa\n  - totals ^bbbb\n\n- plain ^ caret ^cccc\n" {
+		t.Errorf("%v %q", changed, got)
+	}
+	if _, changed := withIDs(got, ids); changed {
+		t.Error("changed again")
+	}
+	items := Parse(got)
+	if items[0].Text != "Shop" || items[0].ID != "aaaa" || items[0].Children[0].Text != "totals" || KeyOf(items[1]) != "^cccc" {
+		t.Errorf("%+v", items[0])
+	}
+	// an edit that forgets the ID keeps it; one that gives another keeps that
+	edited, err := applyEdits(got, "L2 = - totals | with quantities\nL4 = - plain ^dddd")
+	if err != nil || edited != "- Shop ^aaaa\n  - totals | with quantities ^bbbb\n\n- plain ^dddd\n" {
+		t.Errorf("%v %q", err, edited)
+	}
+	// ticking keeps it
+	if ticked, ok := toggle(got, items[0].Children[0]); !ok || !strings.Contains(ticked, "  + totals ^bbbb") {
+		t.Errorf("%q", ticked)
+	}
+	// titles keep it
+	long := "- A ^aaaa\n  - " + strings.Repeat("long words here ", 5) + "^bbbb\n"
+	titled := withTitles(long, "L2 = short | details", untitled(long))
+	if !strings.HasSuffix(titled, "  - short | details ^bbbb\n") {
+		t.Errorf("%q", titled)
+	}
+	// themes sort by their names, IDs or not
+	if s := sortThemes("- Waiting ^aaaa\n  - x ^bbbb\n\n- Releases ^cccc\n", "Releases | now\nWaiting | later"); !strings.HasPrefix(s, "- Releases ^cccc") {
+		t.Errorf("%q", s)
+	}
+}
+
+func TestStampByID(t *testing.T) {
+	day := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	s := State{Seen: map[string]float64{"totals": stamp(day)}} // from before IDs
+	s.Stamp(Parse("- totals ^bbbb\n"), day.AddDate(0, 0, 5))
+	if s.Seen["^bbbb"] != stamp(day) {
+		t.Errorf("not carried to the ID: %v", s.Seen)
+	}
+	s.Stamp(Parse("- totals with quantities | all of them ^bbbb\n"), day.AddDate(0, 0, 6))
+	if s.Seen["^bbbb"] != stamp(day) || s.SeenText["^bbbb"] != "totals with quantities | all of them" {
+		t.Errorf("reworded: %v %v", s.Seen, s.SeenText)
+	}
+	// an ID lost: the new line takes the time of the one like it that left
+	s.Stamp(Parse("- totals with quantities | all of them ^cccc\n"), day.AddDate(0, 0, 7))
+	if s.Seen["^cccc"] != stamp(day) {
+		t.Errorf("lost ID: %v", s.Seen)
+	}
+}
+
+func TestSourcesByID(t *testing.T) {
+	var s State
+	s.takeSources("fix totals | x ^bbbb | 1234abcd\nother | 5678ef90\nwhatever ^bbbb | 9999aaaa", "- Shop ^aaaa\n  - fix totals | x ^bbbb\n  - other ^cccc\n")
+	if !slices.Equal(s.Sources["^bbbb"], []string{"1234abcd", "9999aaaa"}) || !slices.Equal(s.Sources["^cccc"], []string{"5678ef90"}) {
+		t.Errorf("%v", s.Sources)
 	}
 }

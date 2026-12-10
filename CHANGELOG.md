@@ -2,6 +2,7 @@
 
 ## 1.2.3
 
+- To Do: each line of Claude's list ends with a short ID (" ^k3f9", an Obsidian block ID), so the app knows a task while its text changes. The app adds them, also to lines other sessions write, and the tab doesn't show them.
 - To Do updates are quicker: Claude sends only what changes in the list, by line, not the whole list again (it still can, when most of it changes).
 - To Do: every task has a short title, with its details smaller and dimmer under it (two lines; all of them on hover). Claude writes new tasks this way, and gives the long ones there are a title in calls of their own after an update, a batch at a time.
 - Web addresses in your messages are links.

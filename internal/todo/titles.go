@@ -74,7 +74,7 @@ func withTitles(text, said string, asked map[int]string) string {
 		if len(refs) > 0 {
 			new += " - " + strings.Join(refs, " ")
 		}
-		all[n-1] = lm[1] + lm[2] + " " + new
+		all[n-1] = lm[1] + lm[2] + " " + new + idTail(lm[4])
 	}
 	return strings.Join(all, "\n") + "\n"
 }

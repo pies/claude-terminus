@@ -47,7 +47,7 @@ func Shared(items []*Item, talk, cwd string) map[string]bool {
 				hit = hit || mrs[m[1]+"!"+m[2]]
 			}
 			if hit {
-				out[same(it.Text)] = true
+				out[KeyOf(it)] = true
 			}
 			walk(it.Children)
 		}
@@ -72,31 +72,44 @@ func (t *Compiler) FromSources(id string) map[string]bool {
 var sourceRE = regexp.MustCompile(`^\s*(?:[-+]\s+)?(.+?)\s*\|\s*([0-9a-f]{8}(?:[\s,]+[0-9a-f]{8})*)\s*$`)
 
 // takeSources keeps what an update said of where the items came from, with what earlier ones
-// said of the items still in the list.
+// said of the items still in the list. Claude names an item by its text, with its ID or without.
 func (s *State) takeSources(said, file string) {
-	in := map[string]bool{}
+	keys := map[string]string{} // by text and by ID
 	var walk func([]*Item)
 	walk = func(items []*Item) {
 		for _, it := range items {
-			in[same(it.Text)] = true
+			keys[same(it.Text)], keys[same(it.Text+idTail(it.ID))] = KeyOf(it), KeyOf(it)
+			if it.ID != "" {
+				keys["^"+it.ID] = KeyOf(it)
+			}
 			walk(it.Children)
 		}
 	}
 	walk(Parse(file))
+	in := map[string]bool{}
+	for _, k := range keys {
+		in[k] = true
+	}
 	out := map[string][]string{}
-	for text, ids := range s.Sources {
-		if in[text] {
-			out[text] = ids
+	for key, ids := range s.Sources {
+		if in[key] {
+			out[key] = ids
 		}
 	}
 	for _, line := range lines(said) {
 		m := sourceRE.FindStringSubmatch(line)
-		if m == nil || !in[same(m[1])] {
+		if m == nil {
 			continue
 		}
-		key := same(m[1])
+		key, ok := keys[same(m[1])]
+		if id := idAtEnd.FindStringSubmatch(m[1]); !ok && id != nil {
+			key, ok = keys["^"+id[1]]
+		}
+		if !ok {
+			continue
+		}
 		for _, id := range strings.FieldsFunc(m[2], func(r rune) bool { return r == ' ' || r == ',' || r == '\t' }) {
-			if !strings.Contains(strings.Join(out[key], " "), id) {
+			if !slices.Contains(out[key], id) {
 				out[key] = append(out[key], id)
 			}
 		}
@@ -104,22 +117,29 @@ func (s *State) takeSources(said, file string) {
 	s.Sources = out
 }
 
-// Stamp notes when each item of the list was first seen (by its text); it forgets the items
-// that left. An item reworded keeps its time: a new one like one that left takes that one's.
-// Changed: something to save.
+var idAtEnd = regexp.MustCompile(`\^([a-z0-9]{4,8})\s*$`)
+
+// Stamp notes when each item of the list was first seen (by its ID, else its text); it forgets
+// the items that left. An item reworded keeps its time: one known by its text before it had an
+// ID, or a new one like one that left, takes that one's. Changed: something to save.
 func (s *State) Stamp(items []*Item, now time.Time) (changed bool) {
-	seen, here := map[string]float64{}, map[string]bool{}
-	var all []string
+	seen, texts, here := map[string]float64{}, map[string]string{}, map[string]bool{}
+	var all []*Item
 	var walk func([]*Item)
 	walk = func(items []*Item) {
 		for _, it := range items {
-			key := same(it.Text)
-			here[key] = true
-			all = append(all, key)
+			here[KeyOf(it)] = true
+			all = append(all, it)
 			walk(it.Children)
 		}
 	}
 	walk(items)
+	textOf := func(key string) string {
+		if t, ok := s.SeenText[key]; ok {
+			return t
+		}
+		return key // known by its text
+	}
 	var left []string
 	for key := range s.Seen {
 		if !here[key] {
@@ -127,22 +147,31 @@ func (s *State) Stamp(items []*Item, now time.Time) (changed bool) {
 		}
 	}
 	slices.Sort(left)
-	for _, key := range all {
+	for _, it := range all {
+		key := KeyOf(it)
+		if it.ID != "" {
+			texts[key] = same(it.Text)
+			changed = changed || s.SeenText[key] != texts[key]
+		}
 		if at, ok := s.Seen[key]; ok {
 			seen[key] = at
 			continue
 		}
 		changed = true
+		if at, ok := s.Seen[same(it.Text)]; ok { // from before it had an ID
+			seen[key] = at
+			continue
+		}
 		seen[key] = stamp(now)
 		best := 0.0
 		for _, old := range left {
-			if l := alike(key, old); l > best {
+			if l := alike(same(it.Text), textOf(old)); l > best {
 				best, seen[key] = l, s.Seen[old]
 			}
 		}
 	}
 	changed = changed || len(seen) != len(s.Seen)
-	s.Seen = seen
+	s.Seen, s.SeenText = seen, texts
 	return changed
 }
 
@@ -239,7 +268,7 @@ func (t *Compiler) SeenFromHistory(items []*Item) map[string]float64 {
 				}
 			}
 			if at > 0 {
-				out[key] = at
+				out[KeyOf(it)] = at
 			}
 			walk(it.Children)
 		}

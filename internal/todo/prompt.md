@@ -26,7 +26,7 @@ one line per item of the file that a session in the message worked on or is abou
 </sources>
 
 THE FILE
-- Only lines like "- item", indented by two spaces per level: "  - subitem". "+" instead of "-" means done. A blank line between top-level items. No headings, bold, dates, checkboxes or other markdown.
+- Only lines like "- item", indented by two spaces per level: "  - subitem". "+" instead of "-" means done. Most lines end with an ID like " ^k3f9": the app knows the item by it. Keep it at the end of its line whatever else changes there (also when the line moves); give new lines none. A blank line between top-level items. No headings, bold, dates, checkboxes or other markdown.
 - Top-level items are themes ("Releases", "Search", "Waiting") with the tasks below them, at most 3 levels deep. A theme starts with a capital letter, unless its first word is a name with capitals inside it ("iPhone"); a name written all in lowercase gets one too ("Vipserv"). Similar things go together. The tasks in a theme are sorted like the themes: most urgent or important first.
 - Every task is a short title, then " | " and its details: "- watch the hex fares import | 1.57.2 on prod since 9 Dec, first import fine (11 min, no errors)". The title is what is to be done, or what it is about, in at most 6 words, so it reads at a glance: no numbers, versions, times or reasons. The details are the status and what matters next, in one or two short sentences, not a log of everything that happened. Leave out " | " when the title says it all. Jira keys and merge request links go at the very end, after the details.
 - Write like the user: plain and lower-key. Details live elsewhere.
