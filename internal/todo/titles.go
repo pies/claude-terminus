@@ -2,6 +2,7 @@ package todo
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -102,8 +103,13 @@ func (t *Compiler) giveTitles() {
 		said, err := t.runClaude(t.Model, titlePrompt, b.String(), timeout)
 		t.Post(func() {
 			t.titling = false
-			if err != nil || t.Text() != text || t.busy {
-				return // again after the next update
+			switch {
+			case err != nil:
+				fmt.Fprintln(os.Stderr, "claude-terminus: To Do titles:", err) // again in 10 minutes
+				return
+			case t.Text() != text || t.busy: // the list changed meanwhile: again once it is still
+				t.After(5*time.Second, t.giveTitles)
+				return
 			}
 			if new := withTitles(text, said, asked); new != text {
 				t.backup(text)
