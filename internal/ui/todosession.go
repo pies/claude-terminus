@@ -17,12 +17,12 @@ import (
 // by how relevant they are to the session used last in the window, or by the themes' sizes.
 
 var todoSorts = []struct{ sort, text, tip string }{
-	{"", "Most pressing first", "As Claude ranks them at each update"},
-	{"latest", "Latest first", "The items that came last on top"},
-	{"oldest", "Oldest first", "The items that have been there longest on top"},
-	{"relevant", "Relevant first", "The items about the session you used last in this window on top: those that name the same Jira task, merge request or folder, and those the updates noted came from it"},
-	{"smallest", "Smallest first", "The themes with the fewest items on top"},
-	{"biggest", "Biggest first", "The themes with the most items on top"},
+	{"relevant", "Most Relevant", "The items about the session you used last in this window on top: those that name the same Jira task, merge request or folder, and those the updates noted came from it"},
+	{"", "Most Urgent", "As Claude ranks them at each update"},
+	{"latest", "Newest", "The items that came last on top"},
+	{"oldest", "Oldest", "The items that have been there longest on top"},
+	{"smallest", "Smallest", "The themes with the fewest items on top"},
+	{"biggest", "Biggest", "The themes with the most items on top"},
 }
 
 // sortButton chooses how the list is sorted.
@@ -37,7 +37,7 @@ func (v *todoView) sortButton() *gtk.MenuButton {
 	show := func() {
 		for _, o := range todoSorts {
 			if o.sort == s.Sort {
-				b.SetTooltipText("Sorted: " + strings.ToLower(o.text))
+				b.SetTooltipText("Sort: " + o.text)
 			}
 		}
 	}
