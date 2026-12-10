@@ -51,9 +51,15 @@ func Emphasis(text string) (out []Span) {
 }
 
 // UserMarkup is markup for a message of the user's: `code`, *bold* and _italic_ as a chat shows
-// them, without their marks, and the files and folders it names as links.
+// them, without their marks, and web addresses and the files and folders it names as links.
 func UserMarkup(text, cwd string) string {
-	spans := Emphasis(text)
+	urls := webAddresses(text)
+	// Marks inside a web address are part of it ("a_b_c"): only those round all of it count.
+	spans := slices.DeleteFunc(Emphasis(text), func(s Span) bool {
+		return s.Kind != "code" && slices.ContainsFunc(urls, func(u []int) bool {
+			return s.From < u[1] && u[0] < s.To && !(s.From < u[0] && u[1] < s.To)
+		})
+	})
 	// the outer ones first: what is inside one is styled by itself
 	slices.SortFunc(spans, func(a, b Span) int {
 		if a.From != b.From {
@@ -67,18 +73,43 @@ func UserMarkup(text, cwd string) string {
 		if s.From < at {
 			continue // inside or across one before
 		}
-		out.WriteString(WithPaths(text[at:s.From], cwd))
+		out.WriteString(withLinks(text[at:s.From], cwd))
 		inner := text[s.From+1 : s.To-1]
 		switch s.Kind {
 		case "code":
 			const pad = `<span size="45%"> </span>`
-			out.WriteString(`<span background="#808080" bgalpha="22%">` + pad + WithPaths(inner, cwd) + pad + `</span>`)
+			out.WriteString(`<span background="#808080" bgalpha="22%">` + pad + withLinks(inner, cwd) + pad + `</span>`)
 		case "bold":
 			out.WriteString("<b>" + UserMarkup(inner, cwd) + "</b>")
 		case "italic":
 			out.WriteString("<i>" + UserMarkup(inner, cwd) + "</i>")
 		}
 		at = s.To
+	}
+	out.WriteString(withLinks(text[at:], cwd))
+	return out.String()
+}
+
+// webAddresses are where the web addresses in a text are, without marks after them
+// ("*https://x.io*": the star ends the bold).
+func webAddresses(text string) [][]int {
+	found := webRE.FindAllStringIndex(text, -1)
+	for _, u := range found {
+		u[1] = u[0] + len(strings.TrimRight(text[u[0]:u[1]], "*_`"))
+	}
+	return found
+}
+
+// withLinks is markup for plain text, with its web addresses and the files and folders it names
+// as links.
+func withLinks(text, cwd string) string {
+	var out strings.Builder
+	at := 0
+	for _, u := range webAddresses(text) {
+		out.WriteString(WithPaths(text[at:u[0]], cwd))
+		url := text[u[0]:u[1]]
+		out.WriteString(`<a href="` + Escape(url) + `">` + Escape(url) + `</a>`)
+		at = u[1]
 	}
 	out.WriteString(WithPaths(text[at:], cwd))
 	return out.String()
