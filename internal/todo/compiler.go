@@ -95,10 +95,11 @@ type State struct {
 	Jira      map[string][3]string    `json:"jira"` // status, summary, updated
 	MRs       map[string]MergeRequest `json:"mrs"`
 	Compiled  float64                 `json:"compiled_at,omitempty"`
-	Notes     *string                 `json:"notes,omitempty"`   // the user's list then
-	Sources   map[string][]string     `json:"sources,omitempty"` // the sessions an item came from, by its text
-	Sort      string                  `json:"sort,omitempty"`    // how the tab sorts it: latest, oldest, relevant, smallest, biggest; "": as Claude ranks it
-	Seen      map[string]float64      `json:"seen,omitempty"`    // when each item was first seen, by its text
+	Notes     *string                 `json:"notes,omitempty"`      // the user's list then
+	Sources   map[string][]string     `json:"sources,omitempty"`    // the sessions an item came from, by its text
+	Sort      string                  `json:"sort,omitempty"`       // how the tab sorts it: latest, oldest, relevant, smallest, biggest; "": as Claude ranks it
+	Seen      map[string]float64      `json:"seen,omitempty"`       // when each item was first seen, by its text
+	SeenDated bool                    `json:"seen_dated,omitempty"` // the history dated them
 }
 
 // Compiler decides when to compile the list, and does it. All of it is for one goroutine (the

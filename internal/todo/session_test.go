@@ -122,3 +122,19 @@ func TestTitles(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestReworded(t *testing.T) {
+	var s State
+	day := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	s.Stamp(Parse("- Shop\n  - Hex 1.57.2 is on prod; first fares import ran fine at night, keep watching - ABC-7\n  - stage trivy scan failed: lockfile for basic-ftp and follow-redirects\n  - buy milk\n"), day)
+	s.Stamp(Parse("- Shop\n  - watch the fares import | first one fine - ABC-7\n  - trivy scan failed on stage | lockfile for basic-ftp, follow-redirects\n  - walk the dog\n"), day.AddDate(0, 0, 9))
+	for key, want := range map[string]time.Time{
+		"watch the fares import | first one fine - abc-7":                       day,
+		"trivy scan failed on stage | lockfile for basic-ftp, follow-redirects": day,
+		"walk the dog": day.AddDate(0, 0, 9),
+	} {
+		if s.Seen[key] != stamp(want) {
+			t.Errorf("%q: %v", key, s.Seen[key])
+		}
+	}
+}

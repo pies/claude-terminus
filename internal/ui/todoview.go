@@ -57,6 +57,7 @@ type todoView struct {
 	openClosed  bool
 	shown       string // what is on the screen, to draw it again only when that changed
 	talk        talkCache
+	dating      bool // the items' times are read from the history
 	sessionNote *gtk.Label
 	sessionAt   string // the session the list was shown for
 }
@@ -572,8 +573,8 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
 	}
-	if flagOn(flagSessionFilter) && t.State.Stamp(items, time.Now()) {
-		idle(t.SaveView)
+	if flagOn(flagSessionFilter) {
+		v.stamp(text)
 	}
 	if t.State.HideDone {
 		items = openOnly(items)

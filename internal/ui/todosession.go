@@ -195,3 +195,31 @@ func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, 
 	}
 	return out, best
 }
+
+// stamp notes when the list's items were first seen, all of them (not only those shown); the
+// first time, from the list's history.
+func (v *todoView) stamp(text string) {
+	t := v.list
+	items := todo.Parse(text)
+	if t.State.Stamp(items, time.Now()) {
+		idle(t.SaveView)
+	}
+	if t.State.SeenDated || v.dating {
+		return
+	}
+	v.dating = true
+	go func() {
+		found := t.SeenFromHistory(items)
+		t.Post(func() {
+			v.dating = false
+			for key, at := range found {
+				if now, ok := t.State.Seen[key]; ok && at < now {
+					t.State.Seen[key] = at
+				}
+			}
+			t.State.SeenDated = true
+			v.shown = ""
+			t.SaveView()
+		})
+	}()
+}

@@ -1,8 +1,10 @@
 package todo
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,23 +105,145 @@ func (s *State) takeSources(said, file string) {
 }
 
 // Stamp notes when each item of the list was first seen (by its text); it forgets the items
-// that left. Changed: something to save.
+// that left. An item reworded keeps its time: a new one like one that left takes that one's.
+// Changed: something to save.
 func (s *State) Stamp(items []*Item, now time.Time) (changed bool) {
-	seen := map[string]float64{}
+	seen, here := map[string]float64{}, map[string]bool{}
+	var all []string
 	var walk func([]*Item)
 	walk = func(items []*Item) {
 		for _, it := range items {
 			key := same(it.Text)
-			if at, ok := s.Seen[key]; ok {
-				seen[key] = at
-			} else {
-				seen[key], changed = stamp(now), true
+			here[key] = true
+			all = append(all, key)
+			walk(it.Children)
+		}
+	}
+	walk(items)
+	var left []string
+	for key := range s.Seen {
+		if !here[key] {
+			left = append(left, key)
+		}
+	}
+	slices.Sort(left)
+	for _, key := range all {
+		if at, ok := s.Seen[key]; ok {
+			seen[key] = at
+			continue
+		}
+		changed = true
+		seen[key] = stamp(now)
+		best := 0.0
+		for _, old := range left {
+			if l := alike(key, old); l > best {
+				best, seen[key] = l, s.Seen[old]
+			}
+		}
+	}
+	changed = changed || len(seen) != len(s.Seen)
+	s.Seen = seen
+	return changed
+}
+
+var wordRE = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}_.-]*[\p{L}\p{N}]`)
+
+// alike says how much a task is like another (0 to 1): 1 with the same Jira task or merge
+// request, else how many of its words the other has. Below a half, not at all.
+func alike(text, other string) float64 { return tokensOf(text).alike(tokensOf(other)) }
+
+// tokens are what alike compares of a task.
+type tokens struct {
+	keys, mrs []string
+	words     map[string]bool // those longer than 3 letters
+	all       map[string]bool
+}
+
+func tokensOf(text string) *tokens {
+	t := &tokens{keys: Key.FindAllString(strings.ToUpper(text), -1), words: map[string]bool{}, all: map[string]bool{}}
+	for _, m := range MR.FindAllStringSubmatch(text, -1) {
+		t.mrs = append(t.mrs, m[1]+"!"+m[2])
+	}
+	for _, w := range wordRE.FindAllString(strings.ToLower(text), -1) {
+		t.all[w] = true
+		if len(w) > 3 {
+			t.words[w] = true
+		}
+	}
+	return t
+}
+
+func (t *tokens) alike(o *tokens) float64 {
+	for _, k := range t.keys {
+		if slices.Contains(o.keys, k) {
+			return 1
+		}
+	}
+	for _, m := range t.mrs {
+		if slices.Contains(o.mrs, m) {
+			return 1
+		}
+	}
+	if len(t.words) < 2 {
+		return 0
+	}
+	n := 0
+	for w := range t.words {
+		if o.all[w] {
+			n++
+		}
+	}
+	if l := float64(n) / float64(len(t.words)); l >= 0.5 {
+		return l
+	}
+	return 0
+}
+
+// SeenFromHistory dates the items from the list's history once: each was there from the copy
+// before the first that has it, or a task like it. It takes a while: outside the app's goroutine.
+func (t *Compiler) SeenFromHistory(items []*Item) map[string]float64 {
+	files := t.history()
+	first := map[string]float64{} // each line of the copies, when it was there first
+	for i, f := range files {
+		name := filepath.Base(files[max(0, i-1)]) // written when the one before was replaced
+		at, err := time.ParseInLocation("2006-01-02 15.04.05.000", strings.TrimSuffix(name, ".md"), time.Local)
+		data, err2 := os.ReadFile(f)
+		if err != nil || err2 != nil {
+			continue
+		}
+		for _, l := range lines(string(data)) {
+			if m := lineRE.FindStringSubmatch(tidy(l)); m != nil {
+				if key := same(m[3]); first[key] == 0 || stamp(at) < first[key] {
+					first[key] = stamp(at)
+				}
+			}
+		}
+	}
+	type line struct {
+		at float64
+		t  *tokens
+	}
+	var known []line
+	for key, at := range first {
+		known = append(known, line{at, tokensOf(key)})
+	}
+	out := map[string]float64{}
+	var walk func([]*Item)
+	walk = func(items []*Item) {
+		for _, it := range items {
+			key := same(it.Text)
+			at, mine := first[key], tokensOf(key)
+			for _, l := range known {
+				if (at == 0 || l.at < at) && mine.alike(l.t) > 0 {
+					at = l.at
+				}
+			}
+			if at > 0 {
+				out[key] = at
 			}
 			walk(it.Children)
 		}
 	}
 	walk(items)
-	changed = changed || len(seen) != len(s.Seen)
-	s.Seen = seen
-	return changed
+	return out
 }
