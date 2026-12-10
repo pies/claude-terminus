@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -364,3 +365,81 @@ func changedLines(old, new string) string {
 }
 
 func sorted(set map[string]bool) []string { return slices.Sorted(maps.Keys(set)) }
+
+// numbered is the list as the message shows it: its lines with their numbers, for the edits.
+func numbered(text string) string {
+	if strings.TrimSpace(text) == "" || strings.HasPrefix(text, "(empty") {
+		return text
+	}
+	var out []string
+	for n, l := range lines(text) {
+		if strings.TrimSpace(l) != "" {
+			out = append(out, fmt.Sprintf("L%d %s", n+1, l))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var editRE = regexp.MustCompile(`^L(\d+)\s*([=x+])(?:\s(.*))?$`)
+
+// applyEdits changes the list as Claude said: "L12 = - text" puts a new text on line 12,
+// "L13 x" drops line 13, "L14 + - text" adds a line after line 14. The lines are numbered as in
+// the message. A blank line goes before each top-level item, and nowhere else.
+func applyEdits(old, edits string) (string, error) {
+	all := lines(old)
+	if strings.TrimSpace(old) == "" {
+		all = nil
+	}
+	set, drop, add := map[int]string{}, map[int]bool{}, map[int][]string{}
+	for _, e := range lines(edits) {
+		e = strings.TrimRight(e, " \t")
+		if t := strings.TrimSpace(e); t == "" || strings.EqualFold(t, "none") {
+			continue
+		}
+		m := editRE.FindStringSubmatch(e)
+		if m == nil {
+			return "", fmt.Errorf("Claude's answer has a change the app can't read: %.80s", e)
+		}
+		n, _ := strconv.Atoi(m[1])
+		if n > len(all) || n == 0 && m[2] != "+" {
+			return "", fmt.Errorf("Claude's answer changes line %d, which the list doesn't have", n)
+		}
+		switch m[2] {
+		case "=":
+			set[n] = m[3]
+		case "x":
+			drop[n] = true
+		case "+":
+			add[n] = append(add[n], m[3])
+		}
+	}
+	var out []string
+	keep := func(l string) {
+		if strings.TrimSpace(l) == "" {
+			return
+		}
+		if !strings.HasPrefix(l, " ") && len(out) > 0 {
+			out = append(out, "")
+		}
+		out = append(out, l)
+	}
+	for _, l := range add[0] {
+		keep(l)
+	}
+	for i, l := range all {
+		n := i + 1
+		if text, ok := set[n]; ok {
+			if !strings.HasPrefix(text, " ") { // it keeps its place unless said otherwise
+				text = l[:len(l)-len(strings.TrimLeft(l, " "))] + text
+			}
+			l = text
+		}
+		if !drop[n] {
+			keep(l)
+		}
+		for _, a := range add[n] {
+			keep(a)
+		}
+	}
+	return strings.Join(out, "\n") + "\n", nil
+}

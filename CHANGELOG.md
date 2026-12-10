@@ -2,6 +2,7 @@
 
 ## 1.2.3
 
+- To Do updates are quicker: Claude sends only what changes in the list, by line, not the whole list again (it still can, when most of it changes).
 - To Do: every task has a short title, with its details smaller and dimmer under it (two lines; all of them on hover). Claude writes tasks this way from the next update on, and shortens the long ones.
 - Web addresses in your messages are links.
 - Text is drawn as the desktop's font settings say, hinting included. Thin strokes no longer fall between pixels, where a "=" looked like a long dash.

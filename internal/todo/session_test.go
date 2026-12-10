@@ -80,3 +80,30 @@ func TestSplit(t *testing.T) {
 		t.Errorf("a theme with details isn't sorted: %q", got)
 	}
 }
+
+func TestEdits(t *testing.T) {
+	if got := numbered(sample); !strings.HasPrefix(got, "L1 - Releases - this week\nL2   - shop 1.2") || !strings.Contains(got, "\nL6 - Ideas\n") {
+		t.Errorf("numbered: %q", got)
+	}
+	got, err := applyEdits(sample, `L2 = - shop 1.2 to production | waits for the tester - ABC-1
+L4 x
+L7 + - dark mode | in the settings
+L7 +   - a toggle
+L9 x
+L0 + - Waiting
+L0 +   - a reply
+L9 + - Hardware
+L9 +   - a cable
+
+none`)
+	want := "- Waiting\n  - a reply\n\n- Releases - this week\n  - shop 1.2 to production | waits for the tester - ABC-1\n    + stage\n\n" +
+		"- Ideas\n  - dark mode\n\n- dark mode | in the settings\n  - a toggle\n\n- Hardware\n  - a cable\n"
+	if err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+	for _, bad := range []string{"L99 x", "L0 = - x", "change line 2", "L2 ? x"} {
+		if _, err := applyEdits(sample, bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}

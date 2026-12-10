@@ -544,7 +544,16 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 		return true, nil
 	}
 	s := &t.State
-	file, _ := part(said, "file")
+	file, whole := part(said, "file")
+	if !whole { // only what changed
+		edits, ok := part(said, "edits")
+		if !ok {
+			return false, errors.New("Claude's answer had no list in it")
+		}
+		if file, err = applyEdits(old, edits); err != nil {
+			return false, err
+		}
+	}
 	if file, err = checkFile(nowMark.ReplaceAllString(file, ""), old); err != nil {
 		return false, err
 	}
@@ -659,7 +668,7 @@ func (t *Compiler) message(notes, old string) string {
 		old = "(empty: make it)"
 	}
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
-		"## notes-claude.md, the current file\n\n" + old,
+		"## notes-claude.md, the current file, its lines numbered for the edits\n\n" + numbered(old),
 		"## notes.md, the user's own list\n\n" + notes}
 	if s.Notes != nil {
 		changes := changedLines(*s.Notes, notes)

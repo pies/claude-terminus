@@ -138,6 +138,9 @@ func TestCompile(t *testing.T) {
 	if c.Error != "" || c.busy || c.Text() != "- Releases\n  - shop 1.3\n\n- Ideas\n  - dark mode\n" {
 		t.Fatalf("%s %s", c.Error, c.Text())
 	}
+	if !strings.Contains(message, "L1 - Releases - this week") {
+		t.Errorf("the list isn't numbered: %s", message)
+	}
 	for _, s := range []string{"Engineer: deploy the shop\nClaude: Deployed.", "a note in the vault", "- cable", "- buy a cable", "# Shop\n- [ ] sell more\n## Ideas\n1. a cafe\n"} {
 		if !strings.Contains(message, s) {
 			t.Errorf("no %q in %s", s, message)
