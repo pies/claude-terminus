@@ -34,6 +34,16 @@ func TestRank(t *testing.T) {
 	if want := "Shop b a Garden c"; texts(out) != want {
 		t.Errorf("a found theme: %q, not %q", texts(out), want)
 	}
+	// a theme ranks by its tasks: the newest task, not the theme's own line
+	age := map[string]float64{"garden": 1, "seeds": 5, "beds": 2, "shop": 1, "totals": 3, "discounts": 4, "logo": 3, "report": 1}
+	out, _ = rank(items, func(it *todo.Item) float64 { return age[todo.Same(it.Text)] }, false)
+	if want := "Garden seeds beds Shop discounts totals logo Report"; texts(out) != want {
+		t.Errorf("newest: %q", texts(out))
+	}
+	out, _ = rank(items, func(it *todo.Item) float64 { return -age[todo.Same(it.Text)] }, false)
+	if want := "Report Garden beds seeds Shop totals logo discounts"; texts(out) != want {
+		t.Errorf("oldest: %q", texts(out))
+	}
 	if texts(items) != "Garden seeds beds Shop totals discounts logo Report" {
 		t.Error("the list itself was changed")
 	}

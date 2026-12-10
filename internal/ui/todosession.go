@@ -152,8 +152,8 @@ func (v *todoView) sorted(items []*todo.Item) ([]*todo.Item, string) {
 }
 
 // rank sorts items, and their subitems, by a score, highest first; equal ones stay in order. An
-// item ranks by its best: its own score or a subitem's. With inherit, a subitem scores at least
-// what the item that holds it does.
+// item with subitems ranks by the best of them, not by its own score. With inherit, a subitem
+// scores at least what the item that holds it does (a theme found makes its tasks found).
 func rank(items []*todo.Item, score func(*todo.Item) float64, inherit bool) ([]*todo.Item, float64) {
 	return rankFrom(items, score, inherit, 0)
 }
@@ -173,8 +173,8 @@ func rankFrom(items []*todo.Item, score func(*todo.Item) float64, inherit bool, 
 		var sub float64
 		c.Children, sub = rankFrom(it.Children, score, inherit, own)
 		r := ranked{&c, own}
-		if len(c.Children) > 0 {
-			r.best = max(own, sub)
+		if len(c.Children) > 0 { // a theme ranks by its tasks, not by its own line
+			r.best = sub
 		}
 		list = append(list, r)
 		if i == 0 || r.best > best {
