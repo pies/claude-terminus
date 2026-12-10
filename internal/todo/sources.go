@@ -510,7 +510,7 @@ func (c *Config) gather(since time.Time, offsets map[string]int64, scope Scope) 
 		if scope.Open[id] {
 			open = " (open now)"
 		}
-		parts = append(parts, fmt.Sprintf("### Session %q%s, id %s, folder %s, last active %s\n%s", info.DisplayTitle(), open, shortID(id),
+		parts = append(parts, fmt.Sprintf("### Session %q%s, folder %s, last active %s\n%s", info.DisplayTitle(), open,
 			claude.ShortPath(info.Cwd), f.at.Format("2006-01-02 15:04"), text))
 	}
 	out := "## Sessions since the last update\n\n"

@@ -39,13 +39,6 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestSortThemes(t *testing.T) {
-	got := sortThemes(sample, "1. Buy a cable | now\n- releases | soon")
-	if !strings.HasPrefix(got, "- buy a cable\n\n- Releases - this week\n") || !strings.HasSuffix(got, "- Ideas\n  - dark mode\n") {
-		t.Error(got)
-	}
-}
-
 func TestCheckFile(t *testing.T) {
 	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", ""); err == nil {
 		t.Errorf("%q", got)
@@ -122,7 +115,7 @@ func TestCompile(t *testing.T) {
 	c.Changed = func() {}
 	c.Scope = func() Scope { return Scope{} }
 	var message string
-	answer := "<file>\n- Ideas\n  - dark mode\n\n- Releases\n  - shop 1.3 [now: open]\n</file><order>\nReleases | x\nIdeas | y\n</order>\n<changes>\n- Shop is out\n</changes><closed>\n" +
+	answer := "<file>\n- Releases\n  - shop 1.3 [now: open]\n\n- Ideas\n  - dark mode\n</file>\n<changes>\n- Shop is out\n</changes><closed>\n" +
 		time.Now().Format("2006-01-02") + ` Releases: shop 1.2
 </closed><questions>[{"kind":"question","about":"Ideas","text":"Still?","options":["Yes"]}]</questions>`
 	tick := false

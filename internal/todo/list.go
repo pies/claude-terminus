@@ -5,7 +5,6 @@
 package todo
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -254,69 +253,6 @@ func checkFile(new, old string) (string, error) {
 		return "", fmt.Errorf("Claude's list lost too much (%d lines before, %d now)", before, count)
 	}
 	return strings.Trim(blanks.ReplaceAllString(strings.Join(all, "\n"), "\n\n"), "\n") + "\n", nil
-}
-
-var bullet = regexp.MustCompile(`^\s*(?:\d+[.)]|[-+*])\s+`)
-
-// sortThemes puts the top-level items, with what is below them, in the answer's order ("theme
-// | why" lines). One it doesn't name stays after the item it followed.
-func sortThemes(text, order string) string {
-	name := func(s string) string {
-		if m := lineRE.FindStringSubmatch(tidy(s)); m != nil {
-			s = m[3]
-		}
-		return strings.TrimRight(strings.Join(strings.Fields(strings.ToLower(bullet.ReplaceAllString(s, ""))), " "), ":")
-	}
-	rank := map[string]int{}
-	put := func(s string, n int) {
-		if _, ok := rank[s]; !ok {
-			rank[s] = n
-		}
-	}
-	for _, line := range lines(order) {
-		said, _, _ := strings.Cut(line, "|")
-		if said = name(said); said != "" {
-			put(said, len(rank))
-			bare, _, _ := strings.Cut(said, " - ") // without its note (the order's own "|" is gone already)
-			put(bare, rank[said])
-		}
-	}
-	type block struct {
-		lines []string
-		rank  int
-	}
-	var blocks []block
-	for _, line := range lines(text) {
-		switch {
-		case line == "":
-		case !strings.HasPrefix(line, " "):
-			blocks = append(blocks, block{lines: []string{line}})
-		case len(blocks) > 0:
-			b := &blocks[len(blocks)-1]
-			b.lines = append(b.lines, line)
-		}
-	}
-	if len(blocks) == 0 {
-		return text
-	}
-	at := -1
-	for i := range blocks {
-		full := name(blocks[i].lines[0])
-		bare, _, _ := strings.Cut(full, " | ")
-		bare, _, _ = strings.Cut(bare, " - ")
-		if n, ok := rank[full]; ok {
-			at = n
-		} else if n, ok := rank[bare]; ok {
-			at = n
-		}
-		blocks[i].rank = at
-	}
-	slices.SortStableFunc(blocks, func(a, b block) int { return cmp.Compare(a.rank, b.rank) })
-	var out []string
-	for _, b := range blocks {
-		out = append(out, strings.Join(b.lines, "\n"))
-	}
-	return strings.Join(out, "\n\n") + "\n"
 }
 
 // addMissing puts Jira tasks that the answer left out at the end: none may get lost.

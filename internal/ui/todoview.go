@@ -51,15 +51,12 @@ type todoView struct {
 	themes            []gtk.Widgetter // what the navigation's buttons go to
 	here              []*gtk.Button
 
-	drafts      map[string]string // texts being typed, by question or task
-	composing   string            // the task (with its theme) a session is being started for
-	composer    *gtk.Entry
-	openClosed  bool
-	shown       string // what is on the screen, to draw it again only when that changed
-	talk        talkCache
-	dating      bool // the items' times are read from the history
-	sessionNote *gtk.Label
-	sessionAt   string // the session the list was shown for
+	drafts     map[string]string // texts being typed, by question or task
+	composing  string            // the task (with its theme) a session is being started for
+	composer   *gtk.Entry
+	openClosed bool
+	shown      string // what is on the screen, to draw it again only when that changed
+	dating     bool   // the items' times are read from the history
 }
 
 // --- the lists -------------------------------------------------------------------------
@@ -158,7 +155,6 @@ func (w *Window) todoFileRow(title, what string, files func() (source, target st
 func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 	t := todo.NewCompiler(cfg)
 	t.Post = func(f func()) { idle(f) }
-	t.Sources = flagOn(flagSessionFilter)
 	t.After = func(d time.Duration, f func()) {
 		after(uint(d.Milliseconds()), func() bool { f(); return false })
 	}
@@ -386,7 +382,7 @@ func (w *Window) newTodoView() *todoView {
 	bar := hbox(8, "todo-bar")
 	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
 		bar.Append(w)
-		if w == v.search && flagOn(flagSessionFilter) {
+		if w == v.search {
 			bar.Append(v.sortButton())
 		}
 	}
@@ -396,9 +392,6 @@ func (w *Window) newTodoView() *todoView {
 	page.SetMarginStart(20)
 	page.SetMarginEnd(20)
 	page.Append(v.status)
-	v.sessionNote = wrapped("", "todo-quiet")
-	v.sessionNote.SetVisible(false)
-	page.Append(v.sessionNote)
 	page.Append(v.errorText)
 	page.Append(v.body)
 	clamp := adw.NewClamp()
@@ -468,8 +461,6 @@ func (w *Window) newTodoView() *todoView {
 		if now := statText(list.Target); now != seen { // also when a session changed it
 			seen = now
 			v.render()
-		} else if c := v.session(); list.State.Sort == "relevant" && (c == nil && v.sessionAt != "" || c != nil && c.S.ID != v.sessionAt || ticks%10 == 5) {
-			v.render() // another session, or what it said may name other items
 		}
 		if ticks++; ticks%30 == 3 {
 			list.Look()
@@ -573,20 +564,13 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
 	}
-	if flagOn(flagSessionFilter) {
-		v.stamp(text)
-	}
+	v.stamp(text)
 	if t.State.HideDone {
 		items = openOnly(items)
 	}
-	note := ""
-	if flagOn(flagSessionFilter) {
-		items, note = v.sorted(items)
-	}
-	v.sessionNote.SetLabel(note)
-	v.sessionNote.SetVisible(note != "")
-	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %q", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
-		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, note)
+	items = v.sorted(items)
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
+		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed)
 	for _, it := range items {
 		shown += "|" + it.Text
 		for _, c := range it.Children {

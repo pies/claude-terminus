@@ -1,55 +1,11 @@
 package todo
 
 import (
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestShared(t *testing.T) {
-	items := Parse(`- Shop
-  - fix totals - ABC-12
-  - shop MR open - https://gitlab.com/x/shop/-/merge_requests/7
-- Garden
-  - water the cart-tools beds
-  - plan beds - ABC-99
-`)
-	got := Shared(items, "Looking at ABC-12, then https://gitlab.com/x/shop/-/merge_requests/7/diffs", "/w/shop")
-	want := []string{"fix totals - abc-12", "shop", "shop mr open - https://gitlab.com/x/shop/-/merge_requests/7"}
-	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
-		t.Errorf("%v, not %v", keys, want)
-	}
-	if got := Shared(items, "", "/w/cart"); len(got) != 0 {
-		t.Errorf("a folder inside a word: %v", got)
-	}
-}
-
-func TestTakeSources(t *testing.T) {
-	s := State{Sources: map[string][]string{"old one": {"aaaaaaaa"}, "gone": {"bbbbbbbb"}}}
-	s.takeSources("fix totals - ABC-12 | 1234abcd 5678ef90\n- Old one | 1234abcd\nnot an item | 1234abcd\nnonsense", "- Shop\n  - fix totals - ABC-12\n  - old one\n")
-	want := map[string][]string{"fix totals - abc-12": {"1234abcd", "5678ef90"}, "old one": {"aaaaaaaa", "1234abcd"}}
-	if !maps.EqualFunc(s.Sources, want, slices.Equal) {
-		t.Errorf("%v, not %v", s.Sources, want)
-	}
-	c := &Compiler{State: s}
-	if got := c.FromSources("1234abcd-0000"); len(got) != 2 {
-		t.Errorf("from sources: %v", got)
-	}
-}
-
-func TestPromptSources(t *testing.T) {
-	c := &Compiler{Config: &Config{}}
-	if p := c.prompt(); strings.Contains(p, "<sources>") || !strings.Contains(p, "exactly five parts") {
-		t.Error("sources asked for without the flag")
-	}
-	c.Sources = true
-	if p := c.prompt(); !strings.Contains(p, "<sources>") || !strings.Contains(p, "exactly six parts") {
-		t.Error("sources not asked for")
-	}
-}
 
 func TestStamp(t *testing.T) {
 	var s State
@@ -75,10 +31,6 @@ func TestSplit(t *testing.T) {
 		if title, details := Split(in); title != want[0] || details != want[1] {
 			t.Errorf("%q: %q %q", in, title, details)
 		}
-	}
-	got := sortThemes("- Waiting\n  - x\n\n- Releases | many\n  - y\n", "Releases | most urgent\nWaiting | blocked")
-	if !strings.HasPrefix(got, "- Releases") {
-		t.Errorf("a theme with details isn't sorted: %q", got)
 	}
 }
 
@@ -179,10 +131,6 @@ func TestIDs(t *testing.T) {
 	if !strings.HasSuffix(titled, "  - short | details ^bbbb\n") {
 		t.Errorf("%q", titled)
 	}
-	// themes sort by their names, IDs or not
-	if s := sortThemes("- Waiting ^aaaa\n  - x ^bbbb\n\n- Releases ^cccc\n", "Releases | now\nWaiting | later"); !strings.HasPrefix(s, "- Releases ^cccc") {
-		t.Errorf("%q", s)
-	}
 }
 
 func TestStampByID(t *testing.T) {
@@ -200,13 +148,5 @@ func TestStampByID(t *testing.T) {
 	s.Stamp(Parse("- totals with quantities | all of them ^cccc\n"), day.AddDate(0, 0, 7))
 	if s.Seen["^cccc"] != stamp(day) {
 		t.Errorf("lost ID: %v", s.Seen)
-	}
-}
-
-func TestSourcesByID(t *testing.T) {
-	var s State
-	s.takeSources("fix totals | x ^bbbb | 1234abcd\nother | 5678ef90\nwhatever ^bbbb | 9999aaaa", "- Shop ^aaaa\n  - fix totals | x ^bbbb\n  - other ^cccc\n")
-	if !slices.Equal(s.Sources["^bbbb"], []string{"1234abcd", "9999aaaa"}) || !slices.Equal(s.Sources["^cccc"], []string{"5678ef90"}) {
-		t.Errorf("%v", s.Sources)
 	}
 }

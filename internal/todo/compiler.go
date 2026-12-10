@@ -96,8 +96,7 @@ type State struct {
 	MRs       map[string]MergeRequest `json:"mrs"`
 	Compiled  float64                 `json:"compiled_at,omitempty"`
 	Notes     *string                 `json:"notes,omitempty"`      // the user's list then
-	Sources   map[string][]string     `json:"sources,omitempty"`    // the sessions an item came from, by its text
-	Sort      string                  `json:"sort,omitempty"`       // how the tab sorts it: latest, oldest, relevant, smallest, biggest; "": as Claude ranks it
+	Sort      string                  `json:"sort,omitempty"`       // how the tab sorts it: oldest, smallest, biggest; else newest first
 	Seen      map[string]float64      `json:"seen,omitempty"`       // when each item was first seen, by its text
 	SeenText  map[string]string       `json:"seen_text,omitempty"`  // the text of the items in Seen known by ID
 	SeenDated bool                    `json:"seen_dated,omitempty"` // the history dated them
@@ -116,7 +115,6 @@ type Compiler struct {
 	Changed func() // show it
 	Scope   func() Scope
 	Account func() string
-	Sources bool        // the updates note the sessions each item came from (behind a flag for now)
 	Other   func() bool // whether the other app keeps the list now
 	ask     func(message string) (string, error)
 
@@ -570,8 +568,7 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	if file, err = checkFile(nowMark.ReplaceAllString(file, ""), old); err != nil {
 		return false, err
 	}
-	order, _ := part(said, "order")
-	file = dropUnknownLinks(sortThemes(file, order), message)
+	file = dropUnknownLinks(file, message)
 	ticked := map[string]bool{}
 	for _, e := range s.Ticked {
 		for _, k := range Key.FindAllString(e.Text, -1) {
@@ -604,8 +601,6 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	for _, a := range s.Answers {
 		past[a.ID] = true
 	}
-	sources, _ := part(said, "sources")
-	s.takeSources(sources, file)
 	questions, _ := part(said, "questions")
 	s.Questions = parseQuestions(questions, past)
 	return false, nil
@@ -726,12 +721,6 @@ func (t *Compiler) message(notes, old string) string {
 // prompt is for the app's list or a project's.
 func (t *Compiler) prompt() string {
 	text := strings.ReplaceAll(prompt, "{{about}}", t.About)
-	if !t.Sources {
-		if a, b, ok := strings.Cut(text, "<sources>"); ok {
-			_, after, _ := strings.Cut(b, "</sources>\n")
-			text = strings.Replace(a+after, "exactly six parts", "exactly five parts", 1)
-		}
-	}
 	if t.Project != "" {
 		text = strings.NewReplacer("personal projects (apps, home)", "everything that isn't part of this project",
 			"no personal projects", "nothing of other projects").Replace(text)
