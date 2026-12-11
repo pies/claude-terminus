@@ -48,6 +48,9 @@ func (t *Compiler) SetCheck(session, state, result string) {
 		return
 	}
 	c.State, c.Result, c.At = state, result, stamp(time.Now())
+	if state == "done" {
+		t.resolved(c)
+	}
 	for i := range t.State.Answers {
 		if a := &t.State.Answers[i]; a.ID == c.ID && state == "done" {
 			a.How, a.Answer, a.At, a.Used = "checked by a session", result, c.At, false

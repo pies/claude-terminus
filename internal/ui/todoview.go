@@ -465,6 +465,9 @@ func (w *Window) newTodoView() *todoView {
 		if ticks++; ticks%30 == 3 {
 			list.Look()
 			v.showStatus()
+			if q, ok := list.NextResolve(time.Now()); ok {
+				v.startCheck(q) // a task that may be done: a session checks it
+			}
 		}
 		return true
 	})
