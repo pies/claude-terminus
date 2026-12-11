@@ -1,7 +1,9 @@
 package todo
 
 import (
+	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -88,12 +90,36 @@ func (t *Compiler) resolvable(it *Item, now time.Time) bool {
 	return !ok || now.Sub(time.Unix(int64(at), 0)) >= resolveAgain
 }
 
-// resolved ticks the task a check found done.
+// IsResolve: a check the app started by itself, to find out whether a task is done.
+func (c *Check) IsResolve() bool { return strings.HasPrefix(c.ID, resolveID) }
+
+var notDoneRE = regexp.MustCompile(`(?i)^[\s*_]*not done[\s*_]*[.:,-]?\s*`)
+
+// NotDoneWhy is why a task that was checked is not done yet, and when it was checked; "" if it
+// wasn't, or is done.
+func (t *Compiler) NotDoneWhy(it *Item) (string, time.Time) {
+	e, ok := t.State.NotDone[KeyOf(it)]
+	if !ok || it.Done {
+		return "", time.Time{}
+	}
+	return e.Text, e.Time()
+}
+
+// resolved ticks the task a check found done, or notes why it is not.
 func (t *Compiler) resolved(c *Check) {
 	key, ok := strings.CutPrefix(c.ID, resolveID)
-	if !ok || !strings.HasPrefix(strings.TrimLeft(c.Result, " *_"), "Done") {
+	if !ok {
 		return
 	}
+	if !strings.HasPrefix(strings.TrimLeft(c.Result, " *_"), "Done") {
+		if t.State.NotDone == nil {
+			t.State.NotDone = map[string]Entry{}
+		}
+		why := strings.TrimSpace(notDoneRE.ReplaceAllString(c.Result, ""))
+		t.State.NotDone[key] = Entry{Text: cmp.Or(why, c.Result), At: c.At}
+		return
+	}
+	delete(t.State.NotDone, key)
 	for _, theme := range Parse(t.Text()) {
 		var walk func([]*Item) *Item
 		walk = func(items []*Item) *Item {

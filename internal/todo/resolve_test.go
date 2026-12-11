@@ -33,6 +33,10 @@ func TestResolve(t *testing.T) {
 	if strings.Contains(c.Text(), "+ fix totals") {
 		t.Error("ticked when not done")
 	}
+	task := Parse(c.Text())[0].Children[0]
+	if why, _ := c.NotDoneWhy(task); why != "It is on stage only." {
+		t.Errorf("why: %q", why)
+	}
 	if _, ok := c.NextResolve(now.Add(time.Hour)); ok {
 		t.Error("checked again within a day; or one with an open MR or a Jira task in progress")
 	}
@@ -41,5 +45,8 @@ func TestResolve(t *testing.T) {
 	c.SetCheck("s2", "done", "Done. Deployed in 1.4.0, logs clean, Jira is QA.")
 	if !strings.Contains(c.Text(), "  + fix totals") || len(c.State.Ticked) != 1 {
 		t.Errorf("not ticked: %q", c.Text())
+	}
+	if len(c.State.NotDone) != 0 {
+		t.Errorf("still says why not: %v", c.State.NotDone)
 	}
 }

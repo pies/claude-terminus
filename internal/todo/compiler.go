@@ -101,6 +101,7 @@ type State struct {
 	SeenText  map[string]string       `json:"seen_text,omitempty"`  // the text of the items in Seen known by ID
 	SeenDated bool                    `json:"seen_dated,omitempty"` // the history dated them
 	Resolving map[string]float64      `json:"resolving,omitempty"`  // when a session last checked whether a task is done, by its key
+	NotDone   map[string]Entry        `json:"not_done,omitempty"`   // why a task checked is not done yet, by its key
 }
 
 // Compiler decides when to compile the list, and does it. All of it is for one goroutine (the

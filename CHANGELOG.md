@@ -2,7 +2,7 @@
 
 ## 1.2.4
 
-- To Do checks by itself whether a task is done when it names a Jira task and merge requests. Once its merge requests are merged and its Jira task has moved past you (or left your list), a session finds out, without asking and only by looking, whether the change is on production, works there, and is done in Jira. The task is ticked when it is. One task at a time, each at most once a day; the check shows in the list like the ones you approve.
+- To Do checks by itself whether a task is done when it names a Jira task and merge requests. Once its merge requests are merged and its Jira task has moved past you (or left your list), a session finds out, without asking and only by looking, whether the change is on production, works there, and is done in Jira. The task is ticked when it is. One task at a time, each at most once a day; a task that isn't done yet gets a line under it that says why ("Checked 12 Dec, not done: …"). A check shows as a card only while it runs or when it needs you.
 - A new or short conversation starts at the bottom, by the prompt, as in a chat, not at the top.
 
 ## 1.2.3

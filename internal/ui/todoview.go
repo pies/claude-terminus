@@ -564,6 +564,8 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		checks = nil
 	}
+	// The app's own checks of whether a task is done show under the task once they are over.
+	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return k.IsResolve() && k.State == "done" })
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
 	}
@@ -572,8 +574,8 @@ func (v *todoView) render() {
 		items = openOnly(items)
 	}
 	items = v.sorted(items)
-	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
-		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed)
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
+		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, t.State.NotDone)
 	for _, it := range items {
 		shown += "|" + it.Text
 		for _, c := range it.Children {
@@ -981,6 +983,12 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		d.SetTooltipText(details)
 		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
 		text.Append(d)
+	}
+	if why, at := v.list.NotDoneWhy(it); why != "" {
+		n := wrapped("", "todo-more", "todo-not-done")
+		n.SetText("Checked " + at.Format("2 Jan") + ", not done: " + why)
+		n.SetTooltipText("A session checked whether this is done. It checks again after a day.")
+		text.Append(n)
 	}
 	row.Append(text)
 	if links := v.links(it.Text); len(links) > 0 {
