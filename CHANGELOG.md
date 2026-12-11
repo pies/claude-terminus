@@ -1,5 +1,9 @@
 # What's New
 
+## 1.2.4
+
+- A new or short conversation starts at the bottom, by the prompt, as in a chat, not at the top.
+
 ## 1.2.3
 
 - To Do has a sort button next to the search: newest first (the default), oldest first, or the themes with the fewest or the most tasks first. Claude no longer ranks the themes at each update, which makes updates a bit quicker.

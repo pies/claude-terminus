@@ -121,6 +121,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.list = gtk.NewListBox()
 	c.list.SetSelectionMode(gtk.SelectionNone)
 	c.list.AddCSSClass("conv-list")
+	c.list.SetVAlign(gtk.AlignEnd) // a short conversation sits at the bottom, by the prompt, as in a chat
 	spanSelect(c.list)
 	c.scroll = gtk.NewScrolledWindow()
 	c.scroll.SetChild(c.list)
