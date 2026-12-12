@@ -21,7 +21,7 @@ const (
 )
 
 var resolvePrompt = `A task on my to-do list may be finished: %q.
-It names the Jira task %s and the merge requests %s, all of them merged. Find out whether it is really done:
+It names %s. Find out whether it is really done:
 1. The merge requests are merged.
 2. Their change is deployed to production: use the tools you have for it (a changelog or deployment tool, GitLab pipelines and tags, Argo CD or Kubernetes) and check that the last production deployment has the merge commits.
 3. It works there: test it as far as read-only means allow (logs, metrics, a request that changes nothing). Don't send anything that would change data or place an order.
@@ -57,17 +57,33 @@ func (t *Compiler) NextResolve(now time.Time) (Question, bool) {
 	if found == nil {
 		return Question{}, false
 	}
-	key := KeyOf(found)
+	return t.ResolveNow(found, now), true
+}
+
+// CanResolve: a task that the check can look into, one that names a Jira task or an MR.
+func CanResolve(it *Item) bool {
+	return !it.Done && (Key.MatchString(it.Text) || MR.MatchString(it.Text))
+}
+
+// ResolveNow is the question for a session that checks whether a task is done.
+func (t *Compiler) ResolveNow(it *Item, now time.Time) Question {
+	key := KeyOf(it)
 	if t.State.Resolving == nil {
 		t.State.Resolving = map[string]float64{}
 	}
 	t.State.Resolving[key] = stamp(now)
 	t.save()
-	title, _ := Split(found.Text)
-	links := MR.FindAllString(found.Text, -1)
-	return Question{ID: resolveID + key, Kind: "run", About: title, Label: "Check It's Done",
+	var names []string
+	if keys := Key.FindAllString(it.Text, -1); len(keys) > 0 {
+		names = append(names, "the Jira task "+strings.Join(keys, ", "))
+	}
+	if links := MR.FindAllString(it.Text, -1); len(links) > 0 {
+		names = append(names, "the merge requests "+strings.Join(links, " "))
+	}
+	title, _ := Split(it.Text)
+	return Question{ID: resolveID + key, Kind: "run", About: title, Label: "Check If It's Done",
 		Text:   "Is it deployed, working and done in Jira?",
-		Prompt: fmt.Sprintf(resolvePrompt, found.Text, strings.Join(Key.FindAllString(found.Text, -1), ", "), strings.Join(links, " "))}, true
+		Prompt: fmt.Sprintf(resolvePrompt, it.Text, strings.Join(names, " and "))}
 }
 
 // resolvable: an open task with a Jira key and merge requests, all merged, not checked lately.
