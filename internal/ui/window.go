@@ -45,6 +45,9 @@ func (a *App) newWindow() *Window {
 	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&a.Application.Application), app: a, id: newID(),
 		root: adw.NewBin(), title: adw.NewWindowTitle("Claude Terminus", ""), stack: gtk.NewStack()}
 	a.windows = append(a.windows, w)
+	// The shell extension puts a window back where it was once it knows which one it is: tell
+	// it as soon as the window is on the screen, also when nothing else changes.
+	w.ConnectMap(a.publish)
 	w.SetTitle("Claude Terminus")
 	w.SetDefaultSize(1200, 850)
 
