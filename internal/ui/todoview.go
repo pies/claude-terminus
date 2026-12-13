@@ -521,7 +521,12 @@ func (v *todoView) showStatus() {
 	default:
 		parts = append(parts, "not updated yet")
 	}
+	mcp, tip := v.mcpStatus()
+	if mcp != "" {
+		parts = append(parts, mcp)
+	}
 	v.status.SetText(strings.Join(parts, " · "))
+	v.status.SetTooltipText(tip)
 	if t.Busy() {
 		v.updating.SetVisibleChild(v.spinner)
 	} else {
@@ -530,6 +535,67 @@ func (v *todoView) showStatus() {
 	v.refresh.SetSensitive(!t.Paused())
 	v.errorText.SetVisible(t.Error != "")
 	v.errorText.SetText("Could not update the list: " + t.Error)
+}
+
+// mcpStatus is what the Terminus MCP of sessions does with the list: the sessions that have it
+// now, and its calls today, in short; all of it for the tooltip.
+func (v *todoView) mcpStatus() (short, long string) {
+	y, m, d := time.Now().Date()
+	act := v.list.MCPActivity(time.Date(y, m, d, 0, 0, 0, 0, time.Local))
+	if len(act.Sessions) == 0 && len(act.Calls) == 0 {
+		return "", ""
+	}
+	name := func(session string) string {
+		if c := v.app.session(session); c != nil && c.S.Title != "" {
+			return c.S.Title
+		}
+		if len(session) > 8 {
+			return session[:8]
+		}
+		return session
+	}
+	verb := map[string]string{"todo_list": "read the list", "todo_add": "added", "todo_update": "changed", "todo_done": "ticked"}
+	plural := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
+	}
+	var said []string
+	if n := len(act.Sessions); n > 0 {
+		said = append(said, plural(n, "session"))
+	}
+	var b strings.Builder
+	if len(act.Sessions) > 0 {
+		b.WriteString("Sessions with the Terminus MCP now:\n")
+		for _, s := range act.Sessions {
+			b.WriteString("  " + name(s) + "\n")
+		}
+	}
+	if n := len(act.Calls); n > 0 {
+		last := act.Calls[0]
+		what := verb[last.Tool]
+		if last.What != "" {
+			what += " “" + last.What + "”"
+		}
+		said = append(said, fmt.Sprintf("%s today, last %s %s", plural(n, "call"), what, claude.Ago(last.At)))
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Calls today:\n")
+		for i, c := range act.Calls {
+			if i == 15 {
+				fmt.Fprintf(&b, "  … and %d more\n", n-i)
+				break
+			}
+			line := c.At.Format("15:04") + "  " + verb[c.Tool]
+			if c.What != "" {
+				line += " “" + c.What + "”"
+			}
+			b.WriteString("  " + line + "  (" + name(c.Session) + ")\n")
+		}
+	}
+	return "MCP: " + strings.Join(said, ", "), strings.TrimRight(b.String(), "\n")
 }
 
 func (v *todoView) render() {

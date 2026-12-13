@@ -44,6 +44,17 @@ type mcpServer struct {
 // MCP serves the Terminus MCP on in and out until in ends.
 func MCP(in io.Reader, out io.Writer, cwd string) error {
 	s := &mcpServer{os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd}
+	// The list shows which sessions have their server running.
+	if l, err := s.open(); err == nil {
+		l.s.serverStarted(os.Getpid(), s.session)
+		l.close()
+		defer func() {
+			if l, err := s.open(); err == nil {
+				l.s.serverEnded(os.Getpid())
+				l.close()
+			}
+		}()
+	}
 	r := bufio.NewReader(in)
 	enc := json.NewEncoder(out)
 	for {
@@ -194,8 +205,17 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 			return "", errors.New("this session was not started for a task: give the item's ID")
 		}
 	}
+	title := func(id string) string {
+		if it := l.item(id); it != nil {
+			t, _ := Split(it.Text)
+			return t
+		}
+		return ""
+	}
+	log := func(item, what string) { l.s.called(s.session, name, item, what) }
 	switch name {
 	case "todo_list":
+		log("", "")
 		text, err := l.text()
 		if err != nil {
 			return "", err
@@ -212,6 +232,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		log(newID, title(newID))
 		if args["theme"] != "" && !found {
 			return "Added on top, as ^" + newID + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
 		}
@@ -227,11 +248,13 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		log(id, title(id))
 		return "Changed ^" + id + ".", nil
 	case "todo_done":
 		if err := l.done(id); err != nil {
 			return "", err
 		}
+		log(id, title(id))
 		return "Ticked ^" + id + ".", nil
 	}
 	return "", errors.New("no tool " + name)

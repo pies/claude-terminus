@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: the line at the top shows the Terminus MCP live: how many sessions have it now, and its calls today with the last one ("MCP: 3 sessions, 12 calls today, last changed “Fix totals” 2 min ago"). Hover it for the sessions and the calls.
 - To Do: the "Show done" switch is now **Current | All**: the open items only, or the done ones and those closed in the last 7 days too.
 - To Do: adding a task and the search are two small buttons (＋ and 🔍) at the left of the bar, each opening its field in a popover below it, so the bar has room. Enter adds the task; the search stays on when its popover closes, and its button is highlighted until Esc ends it. Ctrl+F opens it.
 - **The Terminus MCP**: every session the app starts has the app's own MCP server, `terminus`, with tools for the To Do list of its project: `todo_list`, `todo_add` (under a theme), `todo_update` and `todo_done`. They need no permission, and the list shows changes at once. No rules in CLAUDE.md about which list or file to use are needed any more.

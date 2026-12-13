@@ -110,6 +110,14 @@ func (c *Conversation) terminusMCP() string {
 	if c.pane != nil && c.pane.win.project != nil {
 		project = c.pane.win.project.Name
 	}
+	if c.todoList == "" && theApp != nil { // a task's session, after a restart: its list says so
+		for _, v := range theApp.todoViews() {
+			if v.list.TaskOf(c.S.ID) != "" {
+				c.todoList = v.list.Target
+				break
+			}
+		}
+	}
 	return todo.MCPConfig(exe, c.todoList, project, c.S.ID)
 }
 

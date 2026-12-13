@@ -2,10 +2,13 @@ package todo
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -28,6 +31,20 @@ CREATE TABLE IF NOT EXISTS sessions (
 	item    TEXT PRIMARY KEY,
 	session TEXT NOT NULL,
 	at      INTEGER NOT NULL  -- when it started, Unix seconds
+);
+
+-- The Terminus MCP servers of sessions (one process each), and the calls of their tools.
+CREATE TABLE IF NOT EXISTS mcp_servers (
+	pid     INTEGER PRIMARY KEY,
+	session TEXT NOT NULL,
+	started INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mcp_calls (
+	at      INTEGER NOT NULL,
+	session TEXT NOT NULL,
+	tool    TEXT NOT NULL,
+	item    TEXT NOT NULL,  -- the item's ID, if it was about one
+	what    TEXT NOT NULL   -- the item's title, or what was added
 );`
 
 type store struct {
@@ -181,4 +198,69 @@ func (s *store) taskOf(session string) string {
 	var id string
 	s.db.QueryRow(`SELECT item FROM sessions WHERE session = ? ORDER BY at DESC LIMIT 1`, session).Scan(&id)
 	return id
+}
+
+func (s *store) serverStarted(pid int, session string) {
+	s.db.Exec(`INSERT OR REPLACE INTO mcp_servers (pid, session, started) VALUES (?, ?, ?)`, pid, session, time.Now().Unix())
+}
+
+func (s *store) serverEnded(pid int) { s.db.Exec(`DELETE FROM mcp_servers WHERE pid = ?`, pid) }
+
+// called keeps a call of a tool, and the last 500.
+func (s *store) called(session, tool, item, what string) {
+	s.db.Exec(`INSERT INTO mcp_calls (at, session, tool, item, what) VALUES (?, ?, ?, ?, ?)`, time.Now().Unix(), session, tool, item, what)
+	s.db.Exec(`DELETE FROM mcp_calls WHERE rowid <= (SELECT max(rowid) FROM mcp_calls) - 500`)
+}
+
+// MCPCall is a call of a Terminus MCP tool.
+type MCPCall struct {
+	At                        time.Time
+	Session, Tool, Item, What string
+}
+
+// MCPActivity is what the Terminus MCP did with a list: the sessions whose server is running
+// now, and the calls since a time, the last first.
+type MCPActivity struct {
+	Sessions []string
+	Calls    []MCPCall
+}
+
+func (s *store) activity(since time.Time) (a MCPActivity) {
+	rows, err := s.db.Query(`SELECT pid, session FROM mcp_servers ORDER BY started`)
+	if err == nil {
+		var gone []int
+		for rows.Next() {
+			var pid int
+			var session string
+			rows.Scan(&pid, &session)
+			if alive(pid) {
+				a.Sessions = append(a.Sessions, session)
+			} else {
+				gone = append(gone, pid)
+			}
+		}
+		rows.Close()
+		for _, pid := range gone { // a server that was killed
+			s.serverEnded(pid)
+		}
+	}
+	rows, err = s.db.Query(`SELECT at, session, tool, item, what FROM mcp_calls WHERE at >= ? ORDER BY rowid DESC`, since.Unix())
+	if err != nil {
+		return a
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c MCPCall
+		var at int64
+		rows.Scan(&at, &c.Session, &c.Tool, &c.Item, &c.What)
+		c.At = time.Unix(at, 0)
+		a.Calls = append(a.Calls, c)
+	}
+	return a
+}
+
+// alive says whether a process runs.
+func alive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }

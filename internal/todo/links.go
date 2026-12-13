@@ -26,6 +26,14 @@ func (t *Compiler) LinkSession(id, session string) {
 	}
 }
 
+// TaskOf is the item a session works on, if it is one of this list's.
+func (t *Compiler) TaskOf(session string) string {
+	if t.store == nil || session == "" {
+		return ""
+	}
+	return t.store.taskOf(session)
+}
+
 // SessionOf is the session that works on the item with the ID, if any.
 func (t *Compiler) SessionOf(id string) string {
 	if t.store == nil || id == "" {
@@ -136,4 +144,12 @@ func findItem(items []*Item, id string) *Item {
 		}
 	}
 	return nil
+}
+
+// MCPActivity is what the Terminus MCP of sessions did with the list since a time.
+func (t *Compiler) MCPActivity(since time.Time) MCPActivity {
+	if t.store == nil {
+		return MCPActivity{}
+	}
+	return t.store.activity(since)
 }

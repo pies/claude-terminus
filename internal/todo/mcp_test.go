@@ -66,6 +66,15 @@ func TestMCP(t *testing.T) {
 	if replies[7]["error"] == nil {
 		t.Error("no error for an unknown method")
 	}
+	a := c.MCPActivity(time.Now().Add(-time.Minute))
+	if len(a.Sessions) != 0 || len(a.Calls) != 4 || a.Calls[0].Tool != "todo_done" || a.Calls[0].Item != task || a.Calls[0].What != "Fix totals" || a.Calls[3].Tool != "todo_update" {
+		t.Errorf("%+v", a)
+	}
+	c.store.serverStarted(os.Getpid(), "sess-2")
+	c.store.serverStarted(999999999, "gone")
+	if a := c.MCPActivity(time.Now()); len(a.Sessions) != 1 || a.Sessions[0] != "sess-2" {
+		t.Errorf("%+v", a.Sessions)
+	}
 	got := c.Text()
 	for _, want := range []string{"  + Fix totals | off by rounding; fix in review ^" + task, "  - Add a receipt printer ^", "- Call the bakery ^"} {
 		if !strings.Contains(got, want) {

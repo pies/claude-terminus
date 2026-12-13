@@ -26,14 +26,9 @@ const appID = "local.pies.ClaudeTerminus"
 var changelog string
 
 func main() {
-	// Started from a Claude Code session, its variables would change how ours behave.
-	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_") {
-			os.Unsetenv(k)
-		}
-	}
 	// "terminus todo …" reads and changes the To Do list, and "terminus mcp" is the Terminus
-	// MCP server the app starts with its sessions; neither needs GTK.
+	// MCP server the app starts with its sessions; neither needs GTK. They
+	// come first: the app's variables (CLAUDE_TERMINUS_…) are for them.
 	if len(os.Args) > 1 && os.Args[1] == "todo" {
 		cwd, _ := os.Getwd()
 		os.Exit(todo.CLI(os.Args[2:], cwd, os.Stdout, os.Stderr))
@@ -45,6 +40,12 @@ func main() {
 			os.Exit(1)
 		}
 		os.Exit(0)
+	}
+	// Started from a Claude Code session, its variables would change how ours behave.
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_") {
+			os.Unsetenv(k)
+		}
 	}
 	ui.Changelog = changelog
 	setUpPlatform()
