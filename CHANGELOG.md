@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: the "Show done" switch is now **Pending | All**: the open items only, or the done ones and those closed in the last 7 days too.
 - **The Terminus MCP**: every session the app starts has the app's own MCP server, `terminus`, with tools for the To Do list of its project: `todo_list`, `todo_add` (under a theme), `todo_update` and `todo_done`. They need no permission, and the list shows changes at once. No rules in CLAUDE.md about which list or file to use are needed any more.
 - To Do: a session started from a task (or a theme) is that task's session. The session knows its task: Claude is asked to keep its details current as the work moves on and to tick it when it is finished. A double click on the task (or its ▶ or "!") goes back to that session, also after a restart, instead of starting another; the box for details still starts a new one. While its session is open, the task shows a dot: blue while Claude works, yellow when it waits for you, grey otherwise. Click it to go there. A theme's session shows one by its heading. When the session ends a turn without changing its task itself, a quick call (Haiku) gives the task new details from what was said: where it stands and what comes next. It never ticks a task.
 - **New Session Here** (and its shortcut) starts the session in the project's folder, not in the folder of the tab you are in; without a project, still in that tab's.

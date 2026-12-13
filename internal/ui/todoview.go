@@ -46,7 +46,7 @@ type todoView struct {
 	updating          *gtk.Stack // refresh, or the spinner in its place
 	undo              *gtk.Button
 	search            *gtk.SearchEntry
-	showDone          *gtk.Switch
+	pending, all      *gtk.ToggleButton // which items show: the open ones, or the done too
 	body, nav         *gtk.Box
 	scroll            *gtk.ScrolledWindow
 	themes            []gtk.Widgetter // what the navigation's buttons go to
@@ -279,7 +279,7 @@ func (w *Window) newTodoView() *todoView {
 		return nil
 	}
 	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
-		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), showDone: gtk.NewSwitch(),
+		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Pending"), all: gtk.NewToggleButtonWithLabel("All"),
 		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
@@ -299,18 +299,22 @@ func (w *Window) newTodoView() *todoView {
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
 
-	v.showDone.SetVAlign(gtk.AlignCenter)
-	v.showDone.SetActive(!list.State.HideDone)
-	v.showDone.SetTooltipText("Show done items, and those closed in the last 7 days")
-	v.showDone.NotifyProperty("active", func() {
-		if hide := !v.showDone.Active(); hide != list.State.HideDone {
+	// Pending | All: the open items only, or the done ones too.
+	shows := hbox(0, "linked", "todo-shows")
+	shows.SetVAlign(gtk.AlignCenter)
+	v.pending.SetTooltipText("Only what is still to do")
+	v.all.SetTooltipText("Done items too, and those closed in the last 7 days")
+	v.all.SetGroup(v.pending)
+	v.pending.SetActive(list.State.HideDone)
+	v.all.SetActive(!list.State.HideDone)
+	v.pending.NotifyProperty("active", func() {
+		if hide := v.pending.Active(); hide != list.State.HideDone {
 			list.State.HideDone = hide
 			idle(list.SaveView)
 		}
 	})
-	doneLabel := label("Show done", "todo-quiet")
-	doneLabel.SetMarginStart(8)
-	doneLabel.SetTooltipText(v.showDone.TooltipText())
+	shows.Append(v.pending)
+	shows.Append(v.all)
 	var showLabel func(on bool) // when there is room: see the breakpoints
 
 	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
@@ -352,7 +356,6 @@ func (w *Window) newTodoView() *todoView {
 		v.search.SetHExpand(what == "search")
 		v.search.SetObjectProperty("max-width-chars", map[string]int{"": rest, "add": 6, "search": -1}[what])
 		space.SetVisible(what == "")
-		doneLabel.SetVisible(labelRoom && what == "")
 	}
 	showLabel = func(on bool) { labelRoom = on; use(using) }
 	// The field has the focus when the tab opens, so it grows when it is clicked or typed in.
@@ -390,7 +393,7 @@ func (w *Window) newTodoView() *todoView {
 	v.updating.AddChild(v.refresh)
 	v.updating.AddChild(v.spinner)
 	bar := hbox(8, "todo-bar")
-	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.updating, more} {
+	for _, w := range []gtk.Widgetter{v.entry, space, v.search, shows, v.updating, more} {
 		bar.Append(w)
 		if w == v.search {
 			bar.Append(v.sortButton())
@@ -559,7 +562,8 @@ func (v *todoView) render() {
 			v.pane.win.showTitle()
 		}
 	}
-	v.showDone.SetActive(!t.State.HideDone)
+	v.pending.SetActive(t.State.HideDone)
+	v.all.SetActive(!t.State.HideDone)
 	items, terms := todo.Parse(text), v.terms()
 	all := len(items)
 	var closed []todo.Entry
