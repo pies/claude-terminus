@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -18,9 +19,10 @@ import (
 
 // What the app tells the server about its session, in its environment.
 const (
-	EnvList    = "CLAUDE_TERMINUS_LIST"    // the list's Target, when the app knows it
-	EnvProject = "CLAUDE_TERMINUS_PROJECT" // the window's project, else the folder decides
-	EnvSession = "CLAUDE_TERMINUS_SESSION" // the session's ID: its task is linked to it
+	EnvList    = "CLAUDE_TERMINUS_LIST"      // the list's Target, when the app knows it
+	EnvProject = "CLAUDE_TERMINUS_PROJECT"   // the window's project, else the folder decides
+	EnvSession = "CLAUDE_TERMINUS_SESSION"   // the session's ID: its task is linked to it
+	envNewer   = "CLAUDE_TERMINUS_MCP_NEWER" // set when the server started again on a newer program
 )
 
 // MCPConfig is the --mcp-config of a session: this program as the "terminus" server.
@@ -58,6 +60,15 @@ func MCP(in io.Reader, out io.Writer, cwd string) error {
 	}
 	r := bufio.NewReader(in)
 	enc := json.NewEncoder(out)
+	// A session keeps its server for as long as it runs. When the app is updated, the
+	// server starts again on the new program (same pipes, same process) and tells Claude
+	// that its tools changed, so that the session gets the new ones.
+	exe, _ := os.Executable()
+	built := modTime(exe)
+	if os.Getenv(envNewer) != "" {
+		os.Unsetenv(envNewer)
+		enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+	}
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
@@ -79,6 +90,11 @@ func MCP(in io.Reader, out io.Writer, cwd string) error {
 				if err := enc.Encode(reply); err != nil {
 					return err
 				}
+			}
+			if now := modTime(exe); r.Buffered() == 0 && !built.IsZero() && now.After(built) {
+				// Only when nothing waits in the buffer: the new program can't see it.
+				syscall.Exec(exe, os.Args, append(os.Environ(), envNewer+"=1"))
+				built = now // it failed: go on as this one
 			}
 		}
 		if err != nil {
@@ -102,7 +118,7 @@ func (s *mcpServer) handle(method string, params json.RawMessage) (any, map[stri
 		}
 		return map[string]any{
 			"protocolVersion": p.ProtocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "terminus", "version": "1"},
 			"instructions":    s.instructions(),
 		}, nil
@@ -127,6 +143,14 @@ func (s *mcpServer) handle(method string, params json.RawMessage) (any, map[stri
 	return nil, map[string]any{"code": -32601, "message": "no method " + method}
 }
 
+// modTime is when the file at path was last written; zero when it can't tell.
+func modTime(path string) time.Time {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.ModTime()
+	}
+	return time.Time{}
+}
+
 const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
 
 var mcpTools = []map[string]any{
@@ -135,7 +159,7 @@ var mcpTools = []map[string]any{
 		"text":  "the task: \"title | details\"",
 		"theme": "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
 	}, []string{"text"}),
-	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text. "+itemFormat, map[string]string{
+	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text. When the task now waits for something (a date, a deploy, a run), also call todo_wait: the details alone don't make the app watch for it. "+itemFormat, map[string]string{
 		"id":      "the item's ID; without one, the task this session was started for",
 		"details": "the new details: status and next step",
 		"text":    "the whole new text, \"title | details\", in place of details",

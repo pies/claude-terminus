@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Terminus MCP: when the app is updated, each session's server starts again on the new program and tells Claude its tools changed, so running sessions get new tools (like `todo_wait`) without a restart. `todo_update` now tells sessions to use `todo_wait` when a task waits for something.
 - To Do: a task can **wait for an event**: a time ("2026-12-16 09:00", "16.12", "09:00"), or something that happens elsewhere, like "odyssey-go 1.10.0 on prod", or both (checked from that time on). **Wait For…** in the task's menu sets it, and sessions do with the Terminus MCP's new `todo_wait`. The task shows what it waits for; a time is watched by the app, the rest is looked into by a hidden session every half hour (**Check If It Happened** checks now). When it happens you get a notification, and the task shows it, highlighted in green, on top of its theme, until you click its ✕. The event and a "not done" check result each take one short line under the task; hover for the details. **Stop Waiting** takes the event away.
 - To Do: a task's Jira tasks and merge requests are in a line under it, after its details, not in a column at its right; the task's text has the whole width.
 - To Do: the line at the top shows the Terminus MCP live: how many sessions have it now, and its calls today with the last one ("MCP: 3 sessions, 12 calls today, last changed “Fix totals” 2 min ago"). Hover it for the sessions and the calls.
