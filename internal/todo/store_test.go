@@ -90,6 +90,9 @@ func TestCLI(t *testing.T) {
 	if _, code := run("edit", "^"+items[0].ID, "call the bakery | about flour"); code != 0 {
 		t.Fatal(code)
 	}
+	if out, code := run("--dir", dir, "list"); code != 0 || !strings.Contains(out, "call the bakery") {
+		t.Errorf("%d %s", code, out)
+	}
 	if out, code := run("done", "zzzz"); code != 1 || !strings.Contains(out, "no item") {
 		t.Errorf("%d %s", code, out)
 	}

@@ -15,20 +15,27 @@ import (
 // not; the app sees the change at once.
 func CLI(args []string, cwd string, out, errs io.Writer) int {
 	usage := func() {
-		fmt.Fprint(errs, `claude-terminus todo [--project NAME] COMMAND
+		fmt.Fprint(errs, `claude-terminus todo [--dir DIR | --project NAME] COMMAND
   list                     the list, with each item's ID (" ^k3f9")
   add [--under THEME] TEXT a task: under a theme, else on top, where the next update puts it
   edit ID TEXT             new text for an item ("title | details", Jira keys, links)
   done ID                  tick an item
-The list is the one of the project whose folder you are in, else the app's.
+The list is the one of the project whose folder DIR (else the current folder) is in, else
+the app's. Sessions pass their working folder as --dir, as the shell may be elsewhere.
 `)
 	}
 	flags := flag.NewFlagSet("todo", flag.ContinueOnError)
 	flags.SetOutput(errs)
 	flags.Usage = usage
 	name := flags.String("project", "", "the project whose list it is")
+	dir := flags.String("dir", "", "the session's folder, to find its project")
 	if flags.Parse(args) != nil {
 		return 2
+	}
+	if *dir != "" {
+		if abs, err := filepath.Abs(*dir); err == nil {
+			cwd = abs
+		}
 	}
 	cfg := listFor(*name, cwd)
 	if cfg == nil || cfg.Target == "" {
