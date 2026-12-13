@@ -381,7 +381,7 @@ func (w *Window) newTodoView() *todoView {
 	bar := hbox(8, "todo-bar")
 	space := hbox(0)
 	space.SetHExpand(true)
-	for _, w := range []gtk.Widgetter{shows, v.add, space, v.sortButton(), v.find, v.updating, more} {
+	for _, w := range []gtk.Widgetter{v.add, v.sortButton(), shows, space, v.find, v.updating, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
