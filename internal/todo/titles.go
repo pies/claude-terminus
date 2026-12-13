@@ -19,7 +19,7 @@ const (
 
 const titlePrompt = `You give the tasks of a to-do list short titles. Each line of the message is one task, after its number. Answer with one line for each, and nothing else:
 L<number> = <title> | <details>
-The title is what is to be done, or what the task is about, in at most 6 words, so it reads at a glance: no numbers, versions, times or reasons. It starts with a small letter, like the tasks do, unless its first word is a name. The details are the status and what matters next, at most about 20 words: keep what matters, drop the log of what happened (times, sizes, counts). Plain and lower-key, in short phrases joined by ";" rather than full sentences. Leave out Jira keys and links: the app keeps them.`
+The title is what is to be done, or what the task is about, in at most 6 words, so it reads at a glance: no numbers, versions, times or reasons. It starts with a capital letter, like a sentence; so do the details. The details are the status and what matters next, at most about 20 words: keep what matters, drop the log of what happened (times, sizes, counts). Plain and lower-key, in short phrases joined by ";" rather than full sentences. Leave out Jira keys and links: the app keeps them.`
 
 // untitled are the long tasks without a title, by line number (from 1).
 func untitled(text string) map[int]string {

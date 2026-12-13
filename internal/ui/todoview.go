@@ -987,16 +987,16 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	text.SetHExpand(true)
 	text.SetVAlign(gtk.AlignStart)
 	l := wrapped("")
-	l.SetMarkup(urlMarkup(bare(title)))
+	l.SetMarkup(urlMarkup(capital(bare(title))))
 	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 	text.Append(l)
 	if details = bare(details); details != "" {
 		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
 		d := wrapped("", "todo-more")
-		d.SetMarkup(urlMarkup(details))
+		d.SetMarkup(urlMarkup(capital(details)))
 		d.SetLines(2)
 		d.SetEllipsize(pango.EllipsizeEnd)
-		d.SetTooltipText(details)
+		d.SetTooltipText(capital(details))
 		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
 		text.Append(d)
 	}
