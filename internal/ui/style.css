@@ -138,3 +138,6 @@ button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_
 .wide-page clamp > box { margin-left: 29px; margin-right: 29px; }  /* half of libadwaita's room at the sides */
 .copied-note { background-color: alpha(black, 0.78); color: white; border-radius: 999px; padding: 4px 12px; font-size: 0.88em; opacity: 0; transition: opacity 180ms ease-out; }
 .copied-note.shown { opacity: 1; transition: opacity 80ms ease-in; }
+.todo-event { opacity: 0.85; }
+.todo-event-happened { color: @accent_color; opacity: 1; font-weight: bold; }
+.todo-row.todo-ready { background: alpha(@accent_bg_color, 0.08); border-radius: 8px; }

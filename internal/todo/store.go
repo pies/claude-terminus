@@ -45,6 +45,17 @@ CREATE TABLE IF NOT EXISTS mcp_calls (
 	tool    TEXT NOT NULL,
 	item    TEXT NOT NULL,  -- the item's ID, if it was about one
 	what    TEXT NOT NULL   -- the item's title, or what was added
+);
+
+-- What a task waits for: a time, or something a check finds out (a deploy).
+CREATE TABLE IF NOT EXISTS events (
+	item     TEXT PRIMARY KEY,
+	at       INTEGER NOT NULL,  -- the time it waits for, Unix seconds; 0: none
+	what     TEXT NOT NULL,     -- what it waits for, for a check ("odyssey-go 1.10.0 on prod")
+	since    INTEGER NOT NULL,  -- when it was set
+	checked  INTEGER NOT NULL,  -- when a check last looked; 0: never
+	happened INTEGER NOT NULL,  -- when it happened; 0: not yet
+	note     TEXT NOT NULL      -- what the last check found
 );`
 
 type store struct {

@@ -50,6 +50,9 @@ func (t *Compiler) SetCheck(session, state, result string) {
 	c.State, c.Result, c.At = state, result, stamp(time.Now())
 	if state == "done" {
 		t.resolved(c)
+		if e, ok := t.eventResult(c); ok && t.OnEvent != nil {
+			t.OnEvent(e)
+		}
 	}
 	for i := range t.State.Answers {
 		if a := &t.State.Answers[i]; a.ID == c.ID && state == "done" {

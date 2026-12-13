@@ -57,7 +57,7 @@ func TestMCP(t *testing.T) {
 	if got := replies[0]["result"].(map[string]any)["instructions"].(string); !strings.Contains(got, "^"+task) || !strings.Contains(got, "Fix totals") {
 		t.Errorf("instructions: %s", got)
 	}
-	if tools := replies[1]["result"].(map[string]any)["tools"].([]any); len(tools) != 4 {
+	if tools := replies[1]["result"].(map[string]any)["tools"].([]any); len(tools) != 5 {
 		t.Errorf("tools: %v", tools)
 	}
 	if !strings.Contains(text(4), "Added on top") || !strings.Contains(text(6), "no item") || replies[6]["result"].(map[string]any)["isError"] != true {

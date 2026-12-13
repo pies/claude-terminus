@@ -1,0 +1,243 @@
+package todo
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// A task can wait for an event: a time, or something that a check finds out, like an app's
+// version on production. A time is the app's to watch; the other is looked into by a hidden
+// session, like the check whether a task is done, every half hour or when asked. When it
+// happens the user is told, and the task shows it on top of its theme until they act on it.
+
+const (
+	eventID    = "event:" // what an event check's ID starts with
+	eventAgain = 30 * time.Minute
+)
+
+// Event is what a task waits for.
+type Event struct {
+	Item                     string
+	At                       time.Time // a time; zero: none
+	What                     string    // something to check; "": none
+	Since, Checked, Happened time.Time
+	Note                     string // what the last check found
+}
+
+// Waiting: it has not happened yet.
+func (e Event) Waiting() bool { return e.Happened.IsZero() }
+
+// Label is what the task shows of it.
+func (e Event) Label() string {
+	when := ""
+	if !e.At.IsZero() {
+		when = e.At.Format("Mon 2 Jan, 15:04")
+		if e.At.Hour() == 0 && e.At.Minute() == 0 {
+			when = e.At.Format("Mon 2 Jan")
+		}
+	}
+	switch {
+	case e.What != "" && when != "":
+		return e.What + " (from " + when + ")"
+	case e.What != "":
+		return e.What
+	}
+	return when
+}
+
+var eventPrompt = `A task on my to-do list waits for something to happen: %q.
+The task: %q.
+Find out whether it has happened, as far as read-only means allow: use the tools you have for it (a changelog or deployment tool, GitLab pipelines and tags, Argo CD or Kubernetes, Jira, logs). Don't change anything.
+Start the Result line with "Happened." when it has, and say when if you can; else with "Not yet." and say what you found.`
+
+func (s *store) setEvent(e Event) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note) VALUES (?, ?, ?, ?, 0, 0, '')`,
+		e.Item, unix(e.At), e.What, time.Now().Unix())
+	return err
+}
+
+func (s *store) clearEvent(item string) { s.db.Exec(`DELETE FROM events WHERE item = ?`, item) }
+
+func (s *store) eventChecked(item, note string, happened bool) {
+	now := time.Now().Unix()
+	if happened {
+		s.db.Exec(`UPDATE events SET checked = ?, happened = ?, note = ? WHERE item = ?`, now, now, note, item)
+	} else {
+		s.db.Exec(`UPDATE events SET checked = ?, note = ? WHERE item = ?`, now, note, item)
+	}
+}
+
+func (s *store) events() map[string]Event {
+	out := map[string]Event{}
+	rows, err := s.db.Query(`SELECT item, at, what, since, checked, happened, note FROM events`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e Event
+		var at, since, checked, happened int64
+		rows.Scan(&e.Item, &at, &e.What, &since, &checked, &happened, &e.Note)
+		e.At, e.Since, e.Checked, e.Happened = fromUnix(at), fromUnix(since), fromUnix(checked), fromUnix(happened)
+		out[e.Item] = e
+	}
+	return out
+}
+
+func unix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func fromUnix(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
+
+// ParseWhen reads a time the user or Claude gives: "2026-12-16 09:00", "2026-12-16", "16.12
+// 9:00", "09:00" (today, else tomorrow), in local time.
+func ParseWhen(text string, now time.Time) (time.Time, error) {
+	text = strings.TrimSpace(text)
+	for _, f := range []string{time.RFC3339, "2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02", "2.1.2006 15:04", "2.1.2006", "2.1 15:04", "2.1"} {
+		if t, err := time.ParseInLocation(f, text, now.Location()); err == nil {
+			if t.Year() == 0 { // no year: the next such day
+				t = t.AddDate(now.Year(), 0, 0)
+				if t.Before(now.Add(-12 * time.Hour)) {
+					t = t.AddDate(1, 0, 0)
+				}
+			}
+			return t, nil
+		}
+	}
+	if t, err := time.ParseInLocation("15:04", text, now.Location()); err == nil {
+		t = time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		if t.Before(now) {
+			t = t.AddDate(0, 0, 1)
+		}
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time: give it as 2026-12-16 09:00", text)
+}
+
+// Events are what the list's tasks wait for, by the tasks' IDs.
+func (t *Compiler) Events() map[string]Event {
+	if t.store == nil {
+		return nil
+	}
+	return t.store.events()
+}
+
+// SetEvent makes a task wait for a time, or for something a check finds out, or both (what is
+// checked from that time on). Neither: it waits for nothing.
+func (t *Compiler) SetEvent(id string, at time.Time, what string) error {
+	if t.store == nil {
+		return errors.New("no list")
+	}
+	what = strings.Join(strings.Fields(what), " ")
+	if at.IsZero() && what == "" {
+		t.store.clearEvent(id)
+	} else if err := t.store.setEvent(Event{Item: id, At: at, What: what}); err != nil {
+		return err
+	}
+	t.version++ // the list sees the change at once
+	t.Changed()
+	return nil
+}
+
+// ClearEvent: the task waits for nothing (or the user saw that it happened).
+func (t *Compiler) ClearEvent(id string) { t.SetEvent(id, time.Time{}, "") }
+
+// DueEvents marks the events whose time has come and that have nothing to check as happened,
+// and gives them, for the user to be told.
+func (t *Compiler) DueEvents(now time.Time) (due []Event) {
+	if t.store == nil {
+		return nil
+	}
+	for _, e := range t.store.events() {
+		if e.Waiting() && e.What == "" && !e.At.IsZero() && !now.Before(e.At) {
+			t.store.eventChecked(e.Item, "", true)
+			due = append(due, e)
+		}
+	}
+	if len(due) > 0 { // this connection's own writes don't change data_version
+		t.version++
+		t.Changed()
+	}
+	return due
+}
+
+// NextEventCheck is the next event that a session should check, as a question for it; false if
+// there is none now. One at a time, each at most every half hour, and a time first has to come.
+func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
+	if t.store == nil || t.paused || t.Other != nil && t.Other() {
+		return Question{}, false
+	}
+	for _, c := range t.State.Checks {
+		if strings.HasPrefix(c.ID, eventID) && !c.Over() {
+			return Question{}, false
+		}
+	}
+	items := Parse(t.Text())
+	var next *Event
+	for _, e := range t.store.events() {
+		if !e.Waiting() || e.What == "" || now.Before(e.At) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
+			continue
+		}
+		if it := findItem(items, e.Item); it == nil || it.Done {
+			continue
+		}
+		if next == nil || e.Checked.Before(next.Checked) {
+			e := e
+			next = &e
+		}
+	}
+	if next == nil {
+		return Question{}, false
+	}
+	return t.EventCheck(findItem(items, next.Item), *next), true
+}
+
+// EventCheck is the question for a session that checks whether a task's event happened.
+func (t *Compiler) EventCheck(it *Item, e Event) Question {
+	title, _ := Split(it.Text)
+	return Question{ID: eventID + it.ID, Kind: "run", About: title, Label: "Check the Event",
+		Text:   "Has it happened: " + e.What + "?",
+		Prompt: fmt.Sprintf(eventPrompt, e.What, it.Text)}
+}
+
+// CheckingEvent: a session checks now whether the task's event happened.
+func (t *Compiler) CheckingEvent(it *Item) bool {
+	for _, c := range t.State.Checks {
+		if c.ID == eventID+it.ID && !c.Over() {
+			return true
+		}
+	}
+	return false
+}
+
+// IsEvent: a check of whether a task's event happened.
+func (c *Check) IsEvent() bool { return strings.HasPrefix(c.ID, eventID) }
+
+var notYetRE = regexp.MustCompile(`(?i)^[\s*_]*(not yet|happened)[\s*_]*[.:,-]?[\s*_]*`)
+
+// eventResult keeps what a check of an event found. It gives the event if it happened.
+func (t *Compiler) eventResult(c *Check) (Event, bool) {
+	id, ok := strings.CutPrefix(c.ID, eventID)
+	if !ok || t.store == nil {
+		return Event{}, false
+	}
+	happened := strings.HasPrefix(strings.ToLower(strings.TrimLeft(c.Result, " *_")), "happened")
+	note := strings.TrimSpace(notYetRE.ReplaceAllString(c.Result, ""))
+	t.store.eventChecked(id, cmp.Or(note, c.Result), happened)
+	t.version++
+	e, ok := t.store.events()[id]
+	return e, ok && happened
+}

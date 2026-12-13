@@ -168,6 +168,7 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 			}
 		}
 	}
+	t.OnEvent = func(e todo.Event) { a.eventHappened(t, e) }
 	t.Scope = func() todo.Scope {
 		s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
 		add := func(p *project.Project, ids []string) {
@@ -462,6 +463,12 @@ func (w *Window) newTodoView() *todoView {
 			if q, ok := list.NextResolve(time.Now()); ok {
 				v.startCheck(q) // a task that may be done: a session checks it
 			}
+			for _, e := range list.DueEvents(time.Now()) { // a time came
+				v.app.eventHappened(list, e)
+			}
+			if q, ok := list.NextEventCheck(time.Now()); ok {
+				v.startCheck(q) // has what a task waits for happened?
+			}
 		}
 		return true
 	})
@@ -550,7 +557,7 @@ func (v *todoView) mcpStatus() (short, long string) {
 		}
 		return session
 	}
-	verb := map[string]string{"todo_list": "read the list", "todo_add": "added", "todo_update": "changed", "todo_done": "ticked"}
+	verb := map[string]string{"todo_list": "read the list", "todo_add": "added", "todo_update": "changed", "todo_done": "ticked", "todo_wait": "set what waits"}
 	plural := func(n int, one string) string {
 		if n == 1 {
 			return "1 " + one
@@ -624,7 +631,7 @@ func (v *todoView) render() {
 		checks = nil
 	}
 	// The app's own checks of whether a task is done show under the task once they are over.
-	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return k.IsResolve() && k.State == "done" })
+	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return (k.IsResolve() || k.IsEvent()) && k.State == "done" })
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms)
 	}
@@ -644,6 +651,7 @@ func (v *todoView) render() {
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
 	}
+	shown += fmt.Sprint(t.Events())
 	for c := range v.app.conversations() { // the sessions of tasks
 		shown += c.S.ID + c.taskShown
 	}
@@ -923,6 +931,10 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			return box
 		}
 	}
+	events := v.list.Events()
+	ready := func(it *todo.Item) bool { e, ok := events[it.ID]; return ok && !e.Waiting() && !it.Done }
+	items = append(slices.DeleteFunc(slices.Clone(items), func(it *todo.Item) bool { return !ready(it) }),
+		slices.DeleteFunc(slices.Clone(items), ready)...) // a task whose event happened: on top
 	for _, i := range items {
 		v.rows(box, i, name, 0)
 	}
@@ -1082,6 +1094,12 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	}
 	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
 		text.Append(linkRow(links))
+	}
+	if e, ok := v.list.Events()[it.ID]; ok && !it.Done {
+		text.Append(v.eventLine(it, e))
+		if !e.Waiting() {
+			row.AddCSSClass("todo-ready")
+		}
 	}
 	if why, at := v.list.NotDoneWhy(it); why != "" {
 		n := wrapped("", "todo-more", "todo-not-done")
@@ -1299,6 +1317,14 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	}
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
+	e, waits := v.list.Events()[it.ID]
+	item("Wait For…", func() { v.askEvent(it, e) })
+	if waits && e.What != "" && !it.Done {
+		item("Check If It Happened", func() { v.startCheck(v.list.EventCheck(it, e)) })
+	}
+	if waits {
+		item("Stop Waiting", func() { v.list.ClearEvent(it.ID) })
+	}
 	if todo.CanResolve(it) {
 		// What the app does by itself for a task once its MRs are merged, now. It runs hidden,
 		// with its card in the list; the task is ticked, or says why it is not done.
@@ -1547,4 +1573,127 @@ func withOthers(items []*todo.Item) []*todo.Item {
 	}
 	others := &todo.Item{Text: "Other tasks", Line: -1, Children: loose}
 	return slices.Insert(out, at, others)
+}
+
+// --- events: what a task waits for ----------------------------------------------------------
+
+// eventLine says what a task waits for, or that it happened (with a button to say it was seen).
+func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
+	line := hbox(4)
+	var text, tip string
+	switch {
+	case !e.Waiting() && e.What == "":
+		text = "⏰ Time: " + e.Label()
+		tip = "The time it waited for came. ✕ when you have seen it."
+	case !e.Waiting():
+		text = "✓ Happened " + e.Happened.Format("Mon 15:04") + ": " + e.Label()
+		if e.Note != "" {
+			text += " · " + e.Note
+		}
+		tip = "What the task waited for happened. ✕ when you have seen it."
+	case e.What != "":
+		text = "🚀 Waits for " + e.Label()
+		switch {
+		case v.list.CheckingEvent(it):
+			text += " · checking…"
+		case !e.Checked.IsZero():
+			text += " · checked " + e.Checked.Format("15:04")
+			if e.Note != "" {
+				text += ": " + e.Note
+			}
+		}
+		tip = "A session checks every half hour whether it happened (the task's menu checks now)."
+	default:
+		text = "⏰ Waits until " + e.Label()
+		tip = "You are told when the time comes."
+	}
+	l := wrapped(text, "todo-more", "todo-event")
+	l.SetTooltipText(tip)
+	l.SetHExpand(true)
+	line.Append(l)
+	if !e.Waiting() {
+		l.AddCSSClass("todo-event-happened")
+		b := iconButton("window-close-symbolic", "Seen: the task no longer shows it", func() { v.later(func() { v.list.ClearEvent(it.ID) }) })
+		b.AddCSSClass("todo-go")
+		b.SetVAlign(gtk.AlignStart)
+		line.Append(b)
+	}
+	return line
+}
+
+// askEvent asks what a task waits for: a time, something to check, or both.
+func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
+	title, _ := todo.Split(it.Text)
+	when, what := gtk.NewEntry(), gtk.NewEntry()
+	when.SetPlaceholderText("A time: 2026-12-16 09:00, 16.12, 09:00")
+	what.SetPlaceholderText("Or something to check: odyssey-go 1.10.0 on prod")
+	if !e.At.IsZero() {
+		when.SetText(e.At.Format("2006-01-02 15:04"))
+	}
+	what.SetText(e.What)
+	for _, f := range []*gtk.Entry{when, what} {
+		f.SetActivatesDefault(true)
+	}
+	fail := wrapped("", "error")
+	fail.SetVisible(false)
+	box := vbox(8)
+	box.Append(when)
+	box.Append(what)
+	box.Append(fail)
+	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app; something to check is looked into every half hour, from that time on if there is one.")
+	d.SetExtraChild(box)
+	d.AddResponse("cancel", "Cancel")
+	d.AddResponse("ok", "Wait")
+	d.SetResponseAppearance("ok", adw.ResponseSuggested)
+	d.SetDefaultResponse("ok")
+	d.SetCloseResponse("cancel")
+	d.SetResponseEnabled("ok", true)
+	d.ConnectResponse(func(r string) {
+		defer v.Focus()
+		if r != "ok" {
+			return
+		}
+		var at time.Time
+		if text := strings.TrimSpace(when.Text()); text != "" {
+			t, err := todo.ParseWhen(text, time.Now())
+			if err != nil {
+				if v.pane != nil {
+					v.pane.win.say("Not a time", err.Error())
+				}
+				return
+			}
+			at = t
+		}
+		v.list.SetEvent(it.ID, at, what.Text())
+	})
+	d.Present(v)
+	when.GrabFocus()
+}
+
+// eventHappened tells the user that what a task waited for happened.
+func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {
+	title := "A task can go on"
+	for _, theme := range todo.Parse(list.Text()) {
+		var find func([]*todo.Item)
+		find = func(items []*todo.Item) {
+			for _, it := range items {
+				if it.ID == e.Item {
+					title, _ = todo.Split(it.Text)
+				}
+				find(it.Children)
+			}
+		}
+		find([]*todo.Item{theme})
+	}
+	n := gio.NewNotification(title)
+	body := "It's time: " + e.Label()
+	if e.What != "" {
+		body = "Happened: " + e.Label()
+		if e.Note != "" {
+			body += "\n" + e.Note
+		}
+	}
+	n.SetBody(body)
+	n.SetPriority(gio.NotificationPriorityHigh)
+	a.SendNotification("todo-event-"+e.Item, n)
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The Terminus MCP: "terminus mcp", a server the app starts with each of its Claude
@@ -139,6 +140,11 @@ var mcpTools = []map[string]any{
 		"details": "the new details: status and next step",
 		"text":    "the whole new text, \"title | details\", in place of details",
 	}, nil),
+	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on. The app tells the user when it happens: a time when it comes, the rest by a check every half hour. Neither until nor for: the task waits for nothing.", map[string]string{
+		"id":    "the task's ID; without one, the task this session was started for",
+		"until": "a local time: \"2026-12-16 09:00\", or a day: \"2026-12-16\"",
+		"for":   "what to wait for, so that a check can tell: the app or thing, the version or state, and where",
+	}, nil),
 	tool("todo_done", "Ticks an item of the To Do list as done, once the work is finished (merged and released where that is the user's way).", map[string]string{
 		"id": "the item's ID; without one, the task this session was started for",
 	}, nil),
@@ -189,7 +195,7 @@ func (s *mcpServer) instructions() string {
 		if it := l.item(id); it != nil && len(it.Children) > 0 {
 			text += fmt.Sprintf(" This session was started for the theme ^%s, %q, and its tasks. As the work moves on, keep each task's details current with todo_update (with its ID): the status and the next step, in a sentence or two. As soon as a task is finished, tick it with todo_done (with its ID) right away, without being asked.", id, it.Text)
 		} else if it != nil {
-			text += fmt.Sprintf(" This session was started for its task ^%s, %q. As the work moves on, keep that task's details current with todo_update (no ID needed): the status and the next step, in a sentence or two. As soon as the task is finished, tick it with todo_done (no ID needed) right away, without being asked; if only part of it is done, update its details instead.", id, it.Text)
+			text += fmt.Sprintf(" This session was started for its task ^%s, %q. As the work moves on, keep that task's details current with todo_update (no ID needed): the status and the next step, in a sentence or two. As soon as the task is finished, tick it with todo_done (no ID needed) right away, without being asked; if only part of it is done, update its details instead. When it can only go on after something happens (a deploy, a merge, a date), say so with todo_wait.", id, it.Text)
 		}
 	}
 	return text
@@ -202,7 +208,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 	}
 	defer l.close()
 	id := strings.TrimPrefix(strings.TrimSpace(args["id"]), "^")
-	if id == "" && (name == "todo_update" || name == "todo_done") {
+	if id == "" && (name == "todo_update" || name == "todo_done" || name == "todo_wait") {
 		if id = s.task(l); id == "" {
 			return "", errors.New("this session was not started for a task: give the item's ID")
 		}
@@ -252,6 +258,27 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		}
 		log(id, title(id))
 		return "Changed ^" + id + ".", nil
+	case "todo_wait":
+		var at time.Time
+		if until := strings.TrimSpace(args["until"]); until != "" {
+			if at, err = ParseWhen(until, time.Now()); err != nil {
+				return "", err
+			}
+		}
+		if l.item(id) == nil {
+			return "", fmt.Errorf("no item has the ID %s", id)
+		}
+		what := strings.Join(strings.Fields(args["for"]), " ")
+		if at.IsZero() && what == "" {
+			l.s.clearEvent(id)
+			log(id, title(id))
+			return "^" + id + " waits for nothing now.", nil
+		}
+		if err := l.s.setEvent(Event{Item: id, At: at, What: what}); err != nil {
+			return "", err
+		}
+		log(id, title(id))
+		return "^" + id + " waits for " + (Event{At: at, What: what}).Label() + ".", nil
 	case "todo_done":
 		if err := l.done(id); err != nil {
 			return "", err

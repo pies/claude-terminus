@@ -115,7 +115,7 @@ func (t *Compiler) Checking(it *Item) bool {
 // IsResolve: a check the app started by itself, to find out whether a task is done.
 func (c *Check) IsResolve() bool { return strings.HasPrefix(c.ID, resolveID) }
 
-var notDoneRE = regexp.MustCompile(`(?i)^[\s*_]*not done[\s*_]*[.:,-]?\s*`)
+var notDoneRE = regexp.MustCompile(`(?i)^[\s*_]*not done[\s*_]*[.:,-]?[\s*_]*`)
 
 // NotDoneWhy is why a task that was checked is not done yet, and when it was checked; "" if it
 // wasn't, or is done.

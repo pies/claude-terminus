@@ -117,7 +117,8 @@ type Compiler struct {
 	Changed func() // show it
 	Scope   func() Scope
 	Account func() string
-	Other   func() bool // whether the other app keeps the list now
+	Other   func() bool   // whether the other app keeps the list now
+	OnEvent func(e Event) // a task's event happened (a check found it)
 	ask     func(message string) (string, error)
 
 	busy, forced, paused, looking, linking, reading, titling bool
