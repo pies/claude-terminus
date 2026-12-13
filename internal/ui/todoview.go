@@ -940,6 +940,22 @@ func column(links []gtk.Widgetter) *gtk.Box {
 	return box
 }
 
+// linkRow puts a task's Jira tasks and merge requests side by side, on more lines if need be.
+func linkRow(links []gtk.Widgetter) *gtk.FlowBox {
+	f := gtk.NewFlowBox()
+	f.SetSelectionMode(gtk.SelectionNone)
+	f.SetHomogeneous(false)
+	f.SetMaxChildrenPerLine(30)
+	f.SetColumnSpacing(2)
+	f.SetRowSpacing(0)
+	f.SetHAlign(gtk.AlignStart)
+	f.AddCSSClass("todo-links")
+	for _, l := range links {
+		f.Append(l)
+	}
+	return f
+}
+
 func tickBox(on bool, tip string, f func()) *gtk.CheckButton {
 	b := gtk.NewCheckButton()
 	b.SetActive(on)
@@ -1064,6 +1080,9 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
 		text.Append(d)
 	}
+	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
+		text.Append(linkRow(links))
+	}
 	if why, at := v.list.NotDoneWhy(it); why != "" {
 		n := wrapped("", "todo-more", "todo-not-done")
 		n.SetText("Checked " + at.Format("2 Jan") + ", not done: " + why)
@@ -1071,9 +1090,6 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		text.Append(n)
 	}
 	row.Append(text)
-	if links := v.links(it.Text); len(links) > 0 {
-		row.Append(column(links))
-	}
 	full := it.Text
 	if theme != "" {
 		full = theme + ": " + it.Text

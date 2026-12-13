@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a task's Jira tasks and merge requests are in a line under it, after its details, not in a column at its right; the task's text has the whole width.
 - To Do: the line at the top shows the Terminus MCP live: how many sessions have it now, and its calls today with the last one ("MCP: 3 sessions, 12 calls today, last changed “Fix totals” 2 min ago"). Hover it for the sessions and the calls.
 - To Do: the "Show done" switch is now **Open | All**: the open items only, or the done ones and those closed in the last 7 days too.
 - To Do: the bar has ＋ (add a task), the sort and Open | All at the left, and the search and the menu at the right. **Update Now** is in the menu; while the list updates, a spinner shows at the start of the line under the bar. Adding a task and the search are small buttons, each opening its field in a popover below it, so the bar has room. The sort is a dropdown that shows the order chosen (Newest, Oldest, Smallest, Biggest). ＋, the sort and Open | All look alike: small grey buttons. Enter adds the task; the search stays on when its popover closes, and its button is highlighted until Esc ends it. Ctrl+F opens it.
