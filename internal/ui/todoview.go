@@ -784,7 +784,12 @@ func (v *todoView) showPlace() {
 func (v *todoView) heading(name, note string, folded bool, count int, click func()) (*gtk.Box, *gtk.Button) {
 	titles := vbox(0)
 	titles.SetHExpand(true)
-	titles.Append(wrapped(capital(name), "todo-name"))
+	// One line at most; all of it on hover.
+	title := label(capital(name), "todo-name")
+	title.SetXAlign(0)
+	title.SetEllipsize(pango.EllipsizeEnd)
+	title.SetTooltipText(capital(name))
+	titles.Append(title)
 	if note != "" {
 		titles.Append(wrapped(note, "todo-quiet"))
 	}
