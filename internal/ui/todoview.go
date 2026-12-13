@@ -46,6 +46,7 @@ type todoView struct {
 	updating          *gtk.Stack // refresh, or the spinner in its place
 	undo              *gtk.Button
 	search            *gtk.SearchEntry
+	add, find         *gtk.MenuButton   // they open the field to add a task, and the search
 	pending, all      *gtk.ToggleButton // which items show: the open ones, or the done too
 	body, nav         *gtk.Box
 	scroll            *gtk.ScrolledWindow
@@ -279,27 +280,59 @@ func (w *Window) newTodoView() *todoView {
 		return nil
 	}
 	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
-		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Pending"), all: gtk.NewToggleButtonWithLabel("All"),
+		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Current"), all: gtk.NewToggleButtonWithLabel("All"),
 		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
 
+	// Adding a task and the search are buttons, each with its field in a popover below it.
 	v.entry.SetPlaceholderText("Add a task")
 	v.entry.AddCSSClass("todo-add")
-	v.entry.SetIconFromIconName(gtk.EntryIconPrimary, "ct-add-symbolic")
-	v.entry.SetIconActivatable(gtk.EntryIconPrimary, false)
+	v.entry.SetWidthChars(34)
 	v.entry.SetTooltipText("Enter adds it; Claude then puts it where it belongs")
+	addPop := gtk.NewPopover()
+	addPop.SetChild(v.entry)
 	v.entry.ConnectActivate(func() {
-		text := v.entry.Text()
+		text := strings.TrimSpace(v.entry.Text())
 		v.entry.SetText("")
-		list.Add(text)
+		if text != "" {
+			list.Add(text)
+		}
+		addPop.Popdown()
 	})
+	v.add = gtk.NewMenuButton()
+	v.add.SetIconName("ct-add-symbolic")
+	v.add.SetTooltipText("Add a task")
+	v.add.SetPopover(addPop)
 	v.search.SetPlaceholderText("Search")
-	v.search.SetObjectProperty("width-chars", 5)
-	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
-	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
+	v.search.SetObjectProperty("width-chars", 28)
+	searchPop := gtk.NewPopover()
+	searchPop.SetChild(v.search)
+	v.find = gtk.NewMenuButton()
+	v.find.SetIconName("system-search-symbolic")
+	v.find.SetPopover(searchPop)
+	searched := func() { // the button shows a search that is on, also once its popover is closed
+		if q := strings.TrimSpace(v.search.Text()); q != "" {
+			v.find.AddCSSClass("todo-searching")
+			v.find.SetTooltipText("Searching for “" + q + "”: click to change it, Esc in the field ends it")
+		} else {
+			v.find.RemoveCSSClass("todo-searching")
+			v.find.SetTooltipText("Search (Ctrl+F)")
+		}
+	}
+	searched()
+	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render(); searched() })
+	v.search.ConnectActivate(searchPop.Popdown)
+	v.search.ConnectStopSearch(func() { v.search.SetText(""); searchPop.Popdown(); v.Focus() })
+	for _, p := range []*gtk.Popover{addPop, searchPop} {
+		p.SetHAlign(gtk.AlignStart) // to the right of the button: it is at the left edge
+	}
+	for _, b := range []*gtk.MenuButton{v.add, v.find} {
+		b.AddCSSClass("flat")
+		b.SetVAlign(gtk.AlignCenter)
+	}
 
-	// Pending | All: the open items only, or the done ones too.
+	// Current | All: the open items only, or the done ones too.
 	shows := hbox(0, "linked", "todo-shows")
 	shows.SetVAlign(gtk.AlignCenter)
 	v.pending.SetTooltipText("Only what is still to do")
@@ -315,7 +348,6 @@ func (w *Window) newTodoView() *todoView {
 	})
 	shows.Append(v.pending)
 	shows.Append(v.all)
-	var showLabel func(on bool) // when there is room: see the breakpoints
 
 	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
 	v.spinner.SetVisible(false)
@@ -339,51 +371,6 @@ func (w *Window) newTodoView() *todoView {
 	more.SetVAlign(gtk.AlignCenter)
 	more.SetPopover(pop)
 
-	// The field to add a task and the search are small. The one in use takes the room, and the
-	// other one and the switch's label make way.
-	space := hbox(0)
-	space.SetHExpand(true)
-	labelRoom := false // room for the label (see the breakpoints)
-	using := ""        // "add", "search" or ""
-	use := func(what string) {
-		using = what
-		v.entry.SetHExpand(what == "add")
-		rest := 14 // at rest; less where there is no room for the switch's label either
-		if !labelRoom {
-			rest = 8
-		}
-		v.entry.SetWidthChars(map[bool]int{true: 6, false: rest}[what == "search"])
-		v.search.SetHExpand(what == "search")
-		v.search.SetObjectProperty("max-width-chars", map[string]int{"": rest, "add": 6, "search": -1}[what])
-		space.SetVisible(what == "")
-	}
-	showLabel = func(on bool) { labelRoom = on; use(using) }
-	// The field has the focus when the tab opens, so it grows when it is clicked or typed in.
-	click := gtk.NewGestureClick()
-	click.SetPropagationPhase(gtk.PhaseCapture)
-	click.ConnectPressed(func(int, float64, float64) { use("add") })
-	v.entry.AddController(click)
-	v.entry.ConnectChanged(func() {
-		if v.entry.Text() != "" {
-			use("add")
-		}
-	})
-	left := func(field interface{ Text() string }, what string) func() {
-		return func() {
-			if using == what && field.Text() == "" {
-				use("")
-			}
-		}
-	}
-	focus := gtk.NewEventControllerFocus()
-	focus.ConnectLeave(left(v.entry, "add"))
-	v.entry.AddController(focus)
-	searchFocus := gtk.NewEventControllerFocus()
-	searchFocus.ConnectEnter(func() { use("search") })
-	searchFocus.ConnectLeave(left(v.search, "search"))
-	v.search.AddController(searchFocus)
-	use("")
-
 	// The button and its spinner share one place of the button's size, so nothing moves when
 	// one takes the other's place.
 	v.spinner.SetVisible(true)
@@ -393,11 +380,10 @@ func (w *Window) newTodoView() *todoView {
 	v.updating.AddChild(v.refresh)
 	v.updating.AddChild(v.spinner)
 	bar := hbox(8, "todo-bar")
-	for _, w := range []gtk.Widgetter{v.entry, space, v.search, shows, v.updating, more} {
+	space := hbox(0)
+	space.SetHExpand(true)
+	for _, w := range []gtk.Widgetter{v.add, v.find, v.sortButton(), space, shows, v.updating, more} {
 		bar.Append(w)
-		if w == v.search {
-			bar.Append(v.sortButton())
-		}
 	}
 	page := vbox(8, "todo-list")
 	page.SetMarginTop(16)
@@ -438,17 +424,11 @@ func (w *Window) newTodoView() *todoView {
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
 	bin.SetChild(column)
-	// One breakpoint applies at a time, the last that fits: roomy has room for the label of
-	// the switch, wide also for the navigation.
-	roomy := adw.NewBreakpoint(adw.BreakpointConditionParse("min-width: 520px"))
-	roomy.ConnectApply(func() { showLabel(true) })
-	roomy.ConnectUnapply(func() { showLabel(false) })
-	bin.AddBreakpoint(roomy)
+	// Where there is room, the navigation.
 	wide := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("min-width: %dpx", navFrom)))
 	set := func(on bool) func() {
 		return func() {
 			nav.SetVisible(on)
-			showLabel(on)
 			clamp.SetMarginStart(0)
 			if on {
 				clamp.SetMarginStart(navWidth)
@@ -488,12 +468,12 @@ func (w *Window) newTodoView() *todoView {
 	return v
 }
 
-func (v *todoView) Focus()           { v.entry.GrabFocus() }
+func (v *todoView) Focus()           { v.add.GrabFocus() }
 func (v *todoView) folder() string   { return v.list.Folder }
 func (v *todoView) in() *pane        { return v.pane }
 func (v *todoView) leave()           { v.pane = nil }
 func (v *todoView) state() tabState  { return tabState{Todo: true} }
-func (v *todoView) startSearch()     { v.search.GrabFocus() }
+func (v *todoView) startSearch()     { v.find.Popup() }
 func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
 func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
