@@ -159,3 +159,12 @@ func TestEditsKeepThemes(t *testing.T) {
 		t.Errorf("%v\n%s", err, got)
 	}
 }
+
+func TestEditsKeepTasksInThemes(t *testing.T) {
+	old := "- Podcasts ^aaaa\n  - try artwork ^bbbb\n\n- Photos ^dddd\n  - sort them ^eeee\n"
+	got, err := applyEdits(old, "L2 + - Try the stats tab | not looked at yet\nL5 + - Delete the old folder")
+	want := "- Podcasts ^aaaa\n  - try artwork ^bbbb\n  - Try the stats tab | not looked at yet\n\n- Photos ^dddd\n  - sort them ^eeee\n  - Delete the old folder\n"
+	if err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+}

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a task Claude adds after a theme's last task goes in that theme, not under "Other tasks", and each update moves tasks from "Other tasks" into the theme of their project or work.
 - To Do: the spinner that takes the update button's place while the list updates is as wide as the button, so the search and the switch next to it no longer move.
 - **Reload Session** in a tab's menu (right click) starts Claude again for the session, which goes on where it was, with its settings, MCP servers, skills and CLAUDE.md files read again.
 - To Do keeps Claude's list in a database (SQLite) of its own, not in the Markdown file notes-claude.md, so it can keep more about each task later. At the first start the app takes the tasks from the file and renames it to notes-claude.md.imported. Other sessions change the list with `claude-terminus todo` (`list`, `add [--under THEME] TEXT`, `edit ID TEXT`, `done ID`); it picks the list of the project whose folder the session gives with `--dir` (else the current folder).

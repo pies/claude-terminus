@@ -382,16 +382,31 @@ func applyEdits(old, edits string) (string, error) {
 		if !drop[n] {
 			keep(l)
 		}
-		for _, a := range add[n] {
+		for k, a := range add[n] {
 			// A new line without an indent between a theme and its tasks would take them from
 			// it: it goes in among them.
 			if !strings.HasPrefix(a, " ") {
 				a = nextIndent(all, n, set, drop) + a
 			}
+			// One after a theme's last task, that reads as a task and not a theme, is its last
+			// task: else it would stand alone, under "Other tasks". One with new tasks under it is a theme.
+			parent := k+1 < len(add[n]) && strings.HasPrefix(add[n][k+1], " ")
+			if !strings.HasPrefix(a, " ") && len(out) > 0 && strings.HasPrefix(out[len(out)-1], " ") && !parent && !themeLike(a) {
+				a = "  " + a
+			}
 			keep(a)
 		}
 	}
 	return strings.Join(out, "\n") + "\n", nil
+}
+
+// themeLike says whether a top-level line reads as a theme: a short name, without details.
+func themeLike(line string) bool {
+	m := lineRE.FindStringSubmatch(tidy(line))
+	if m == nil {
+		return true
+	}
+	return !strings.Contains(m[3], " | ") && len(strings.Fields(m[3])) <= 3
 }
 
 // nextIndent is the indent of the line that stays after line n.
