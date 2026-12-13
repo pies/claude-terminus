@@ -27,6 +27,7 @@ Name=New Window
 Exec="$here/claude-terminus" -new-window
 DESKTOP
 ln -sfn "$here/claude-terminus" "$HOME/.local/bin/claude-terminus"
+ln -sfn "$here/claude-terminus" "$HOME/.local/bin/terminus" # "terminus todo …" and "terminus mcp"
 gtk-update-icon-cache -f -t -q "$data/icons/hicolor" 2>/dev/null || true
 update-desktop-database -q "$data/applications" 2>/dev/null || true
 echo "Installed. Start Claude Terminus from the app grid, or with claude-terminus."

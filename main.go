@@ -32,10 +32,19 @@ func main() {
 			os.Unsetenv(k)
 		}
 	}
-	// "claude-terminus todo …" reads and changes the To Do list, without GTK.
+	// "terminus todo …" reads and changes the To Do list, and "terminus mcp" is the Terminus
+	// MCP server the app starts with its sessions; neither needs GTK.
 	if len(os.Args) > 1 && os.Args[1] == "todo" {
 		cwd, _ := os.Getwd()
 		os.Exit(todo.CLI(os.Args[2:], cwd, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		cwd, _ := os.Getwd()
+		if err := todo.MCP(os.Stdin, os.Stdout, cwd); err != nil {
+			fmt.Fprintln(os.Stderr, "terminus mcp:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	ui.Changelog = changelog
 	setUpPlatform()

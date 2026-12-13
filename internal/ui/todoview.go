@@ -598,6 +598,9 @@ func (v *todoView) render() {
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
 	}
+	for c := range v.app.conversations() { // the sessions of tasks
+		shown += c.S.ID + c.taskShown
+	}
 	if shown == v.shown {
 		return
 	}
@@ -850,7 +853,7 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			if now := time.Now(); v.headClicked == name && now.Sub(v.headAt) < doubleClick() {
 				v.headClicked = ""
 				theme := it
-				v.later(func() { v.app.startWork(v, v.brief(theme, "")+"\n\nWhat should I do first?"); v.render() })
+				v.later(func() { v.app.startWork(v, theme, v.brief(theme, "")+"\n\nWhat should I do first?", false); v.render() })
 			} else {
 				v.headClicked, v.headAt = name, now
 			}
@@ -1027,7 +1030,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	}
 	startNow := func() {
 		v.composing = ""
-		v.later(func() { v.app.startWork(v, v.brief(it, theme)+"\n\nWhat should I do next?"); v.render() })
+		v.later(func() { v.app.startWork(v, it, v.brief(it, theme)+"\n\nWhat should I do next?", false); v.render() })
 	}
 	compose := func() {
 		if v.composing == full {
@@ -1037,6 +1040,16 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 			v.composer = nil
 		}
 		v.redraw()
+	}
+	if c := v.app.session(v.list.SessionOf(it.ID)); c != nil {
+		// The task's session is open: a dot shows whether Claude works on it or waits for you.
+		st := c.taskState()
+		tip := map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}[st]
+		b := iconButton("media-record-symbolic", tip+"\nClick to go there", func() { v.app.focus(c) })
+		b.AddCSSClass("todo-session")
+		b.AddCSSClass("todo-session-" + st)
+		b.SetVAlign(gtk.AlignStart)
+		row.Append(b)
 	}
 	if todo.CanResolve(it) {
 		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
@@ -1086,7 +1099,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	row.AddController(menu)
 	box.Append(row)
 	if v.composing == full {
-		box.Append(v.composerBox(full, v.brief(it, theme), 24*level))
+		box.Append(v.composerBox(it, full, v.brief(it, theme), 24*level))
 	}
 	for _, c := range it.Children {
 		v.rows(box, c, full, level+1)
@@ -1173,14 +1186,14 @@ func (v *todoView) draft(key, hint string, css string, f func(text string)) *gtk
 	return e
 }
 
-func (v *todoView) composerBox(full, brief string, margin int) *gtk.Box {
+func (v *todoView) composerBox(it *todo.Item, full, brief string, margin int) *gtk.Box {
 	start := func(details string) {
 		delete(v.drafts, full)
 		v.composing = ""
 		if details != "" {
 			brief += "\n\n" + details
 		}
-		v.app.startWork(v, brief+"\n\nWhat should I do next?")
+		v.app.startWork(v, it, brief+"\n\nWhat should I do next?", true)
 		v.redraw()
 	}
 	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
@@ -1361,8 +1374,9 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 	return box
 }
 
-// startWork opens a session that works on a task, in the window of the list's project.
-func (a *App) startWork(from *todoView, text string) {
+// startWork opens a session that works on a task (or a theme), in the window of the list's
+// project. The task keeps it: unless fresh, its session goes on if it has one.
+func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) {
 	w := a.workWindow(from.list)
 	if w == nil && from.pane != nil {
 		w = from.pane.win
@@ -1370,16 +1384,37 @@ func (a *App) startWork(from *todoView, text string) {
 	if w == nil {
 		return
 	}
+	w.Present()
+	place := workPlace(from, w)
+	if id := from.list.SessionOf(it.ID); id != "" && !fresh {
+		if c := a.session(id); c != nil {
+			a.focus(c)
+			return
+		}
+		if path := claude.FindTranscript(id); path != "" {
+			if i, err := claude.ReadInfo(path); err == nil && claude.IsDir(i.Cwd) {
+				w.openSession(i, w.Account(), "", func(c *Conversation) {
+					c.todoList = from.list.Target
+					place(c)
+				})
+				return
+			}
+		}
+	}
 	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
+	c.todoList = from.list.Target
+	from.list.LinkSession(it.ID, c.S.ID)
 	c.first = text
 	c.entry.set(text, true)
-	w.Present()
-	// Not over the list: in another pane of the window (the one used last), else in a new one
-	// next to it.
+	place(c)
+}
+
+// workPlace puts a task's session not over the list: in another pane of the window (the one
+// used last), else in a new one next to it.
+func workPlace(from *todoView, w *Window) placer {
 	here := from.pane
 	if here == nil || here.gone || here.win != w {
-		w.inTab(c)
-		return
+		return w.inTab
 	}
 	var other *pane
 	for _, p := range w.layout.panes() {
@@ -1388,11 +1423,12 @@ func (a *App) startWork(from *todoView, text string) {
 		}
 	}
 	if other == nil {
-		w.inSplit(here, gtk.OrientationHorizontal, false)(c)
-		return
+		return w.inSplit(here, gtk.OrientationHorizontal, false)
 	}
-	other.view.SetSelectedPage(other.add(c, true))
-	w.activate(other)
+	return func(c *Conversation) {
+		other.view.SetSelectedPage(other.add(c, true))
+		w.activate(other)
+	}
 }
 
 // capital starts a theme with a capital letter, unless its first word is not a plain lowercase

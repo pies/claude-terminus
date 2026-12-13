@@ -1,0 +1,238 @@
+package todo
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// The Terminus MCP: "terminus mcp", a server the app starts with each of its Claude
+// sessions (see MCPConfig), over stdio. Its tools read and change the To Do list of the
+// session's project, and know the task the session was started for.
+
+// What the app tells the server about its session, in its environment.
+const (
+	EnvList    = "CLAUDE_TERMINUS_LIST"    // the list's Target, when the app knows it
+	EnvProject = "CLAUDE_TERMINUS_PROJECT" // the window's project, else the folder decides
+	EnvSession = "CLAUDE_TERMINUS_SESSION" // the session's ID: its task is linked to it
+)
+
+// MCPConfig is the --mcp-config of a session: this program as the "terminus" server.
+func MCPConfig(exe, list, project, session string) string {
+	env := map[string]string{EnvSession: session}
+	if list != "" {
+		env[EnvList] = list
+	}
+	if project != "" {
+		env[EnvProject] = project
+	}
+	data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"terminus": map[string]any{"type": "stdio", "command": exe, "args": []string{"mcp"}, "env": env},
+	}})
+	return string(data)
+}
+
+type mcpServer struct {
+	list, project, session, cwd string
+}
+
+// MCP serves the Terminus MCP on in and out until in ends.
+func MCP(in io.Reader, out io.Writer, cwd string) error {
+	s := &mcpServer{os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd}
+	r := bufio.NewReader(in)
+	enc := json.NewEncoder(out)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(strings.TrimSpace(string(line))) > 0 {
+			var req struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if json.Unmarshal(line, &req) != nil {
+				enc.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error"}})
+			} else if len(req.ID) > 0 && string(req.ID) != "null" { // notifications get no answer
+				result, rpcErr := s.handle(req.Method, req.Params)
+				reply := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+				if rpcErr != nil {
+					reply["error"] = rpcErr
+				} else {
+					reply["result"] = result
+				}
+				if err := enc.Encode(reply); err != nil {
+					return err
+				}
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+func (s *mcpServer) handle(method string, params json.RawMessage) (any, map[string]any) {
+	switch method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		json.Unmarshal(params, &p)
+		if p.ProtocolVersion == "" {
+			p.ProtocolVersion = "2025-06-18"
+		}
+		return map[string]any{
+			"protocolVersion": p.ProtocolVersion,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "terminus", "version": "1"},
+			"instructions":    s.instructions(),
+		}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		return map[string]any{"tools": mcpTools}, nil
+	case "tools/call":
+		var p struct {
+			Name      string            `json:"name"`
+			Arguments map[string]string `json:"arguments"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, map[string]any{"code": -32602, "message": err.Error()}
+		}
+		text, err := s.call(p.Name, p.Arguments)
+		if err != nil {
+			text = err.Error()
+		}
+		return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "isError": err != nil}, nil
+	}
+	return nil, map[string]any{"code": -32601, "message": "no method " + method}
+}
+
+const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
+
+var mcpTools = []map[string]any{
+	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\").", nil, nil),
+	tool("todo_add", "Adds a task to the user's To Do list, under a theme. "+itemFormat, map[string]string{
+		"text":  "the task: \"title | details\"",
+		"theme": "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
+	}, []string{"text"}),
+	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text. "+itemFormat, map[string]string{
+		"id":      "the item's ID; without one, the task this session was started for",
+		"details": "the new details: status and next step",
+		"text":    "the whole new text, \"title | details\", in place of details",
+	}, nil),
+	tool("todo_done", "Ticks an item of the To Do list as done, once the work is finished (merged and released where that is the user's way).", map[string]string{
+		"id": "the item's ID; without one, the task this session was started for",
+	}, nil),
+}
+
+func tool(name, about string, args map[string]string, required []string) map[string]any {
+	props := map[string]any{}
+	for k, v := range args {
+		props[k] = map[string]any{"type": "string", "description": v}
+	}
+	schema := map[string]any{"type": "object", "properties": props}
+	if required != nil {
+		schema["required"] = required
+	}
+	return map[string]any{"name": name, "description": about, "inputSchema": schema}
+}
+
+func (s *mcpServer) open() (*listDB, error) {
+	var cfg *Config
+	if s.list != "" {
+		cfg = listOf(s.list)
+	}
+	if cfg == nil {
+		cfg = listFor(s.project, s.cwd)
+	}
+	if cfg == nil {
+		cfg = listFor("", s.cwd)
+	}
+	return openList(cfg)
+}
+
+// task is the ID of the session's task, if it was started for one.
+func (s *mcpServer) task(l *listDB) string {
+	if s.session == "" {
+		return ""
+	}
+	return l.s.taskOf(s.session)
+}
+
+func (s *mcpServer) instructions() string {
+	text := "These tools read and change the user's To Do list in the Claude Terminus app, the one of this project. Use them, not files, for that list."
+	l, err := s.open()
+	if err != nil {
+		return text
+	}
+	defer l.close()
+	if id := s.task(l); id != "" {
+		if it := l.item(id); it != nil {
+			text += fmt.Sprintf(" This session was started for its task ^%s, %q. As the work moves on, keep that task's details current with todo_update (no ID needed): the status and the next step, in a sentence or two. Tick it with todo_done once it is finished.", id, it.Text)
+		}
+	}
+	return text
+}
+
+func (s *mcpServer) call(name string, args map[string]string) (string, error) {
+	l, err := s.open()
+	if err != nil {
+		return "", err
+	}
+	defer l.close()
+	id := strings.TrimPrefix(strings.TrimSpace(args["id"]), "^")
+	if id == "" && (name == "todo_update" || name == "todo_done") {
+		if id = s.task(l); id == "" {
+			return "", errors.New("this session was not started for a task: give the item's ID")
+		}
+	}
+	switch name {
+	case "todo_list":
+		text, err := l.text()
+		if err != nil {
+			return "", err
+		}
+		if t := s.task(l); t != "" {
+			text = "(This session's task is ^" + t + ".)\n\n" + text
+		}
+		if strings.TrimSpace(text) == "" {
+			text = "The list is empty."
+		}
+		return text, nil
+	case "todo_add":
+		newID, found, err := l.add(args["theme"], args["text"])
+		if err != nil {
+			return "", err
+		}
+		if args["theme"] != "" && !found {
+			return "Added on top, as ^" + newID + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
+		}
+		return "Added, as ^" + newID + ".", nil
+	case "todo_update":
+		if text := args["text"]; text != "" {
+			err = l.edit(id, text)
+		} else if details, ok := args["details"]; ok {
+			err = l.note(id, details)
+		} else {
+			return "", errors.New("give details or text")
+		}
+		if err != nil {
+			return "", err
+		}
+		return "Changed ^" + id + ".", nil
+	case "todo_done":
+		if err := l.done(id); err != nil {
+			return "", err
+		}
+		return "Ticked ^" + id + ".", nil
+	}
+	return "", errors.New("no tool " + name)
+}

@@ -25,6 +25,8 @@ type Options struct {
 	Dirs      []string // Claude can use these too
 	// A new session that goes on from another one, after the message At or else its end.
 	Fork, At string
+	// MCP is an --mcp-config of the app's own (the Terminus MCP), whose tools it allows.
+	MCP string
 }
 
 // keptModes can be asked for at the start. Bypass permissions needs a flag of its own.
@@ -57,6 +59,9 @@ func (o Options) args() []string {
 	}
 	if KeptMode(o.Mode) {
 		args = append(args, "--permission-mode", o.Mode)
+	}
+	if o.MCP != "" { // with "=": both options take several values
+		args = append(args, "--mcp-config="+o.MCP, "--allowedTools=mcp__terminus")
 	}
 	return args
 }

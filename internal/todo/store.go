@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS items (
 	pos    INTEGER NOT NULL,  -- its place among those under the same item
 	done   INTEGER NOT NULL,
 	text   TEXT NOT NULL      -- "title | details", Jira keys and links
+);
+
+-- The session that works on an item: the last one started for it from the list.
+CREATE TABLE IF NOT EXISTS sessions (
+	item    TEXT PRIMARY KEY,
+	session TEXT NOT NULL,
+	at      INTEGER NOT NULL  -- when it started, Unix seconds
 );`
 
 type store struct {
@@ -138,7 +145,7 @@ func (s *store) save(text string) error {
 
 func (s *store) close() { s.db.Close() }
 
-// version changes when another process (a session's "claude-terminus todo") changes the list.
+// version changes when another process ("terminus todo", or a session's Terminus MCP) changes the list.
 func (s *store) version() (int64, error) {
 	var v int64
 	err := s.db.QueryRow(`PRAGMA data_version`).Scan(&v)
@@ -153,4 +160,25 @@ func (s *store) changed() bool {
 	}
 	s.seen = v
 	return true
+}
+
+// link makes session the one that works on item.
+func (s *store) link(item, session string, at int64) error {
+	_, err := s.db.Exec(`INSERT INTO sessions (item, session, at) VALUES (?, ?, ?)
+		ON CONFLICT (item) DO UPDATE SET session = excluded.session, at = excluded.at`, item, session, at)
+	return err
+}
+
+// sessionOf is the session that works on item, if any.
+func (s *store) sessionOf(item string) string {
+	var id string
+	s.db.QueryRow(`SELECT session FROM sessions WHERE item = ?`, item).Scan(&id)
+	return id
+}
+
+// taskOf is the item a session works on, if any.
+func (s *store) taskOf(session string) string {
+	var id string
+	s.db.QueryRow(`SELECT item FROM sessions WHERE session = ? ORDER BY at DESC LIMIT 1`, session).Scan(&id)
+	return id
 }

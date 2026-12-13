@@ -1,21 +1,23 @@
 package todo
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"claude-terminus/internal/claude"
 )
 
-// CLI is "claude-terminus todo …": how sessions read the list and change it, now that it is
-// kept in a database and not in a file. It works on the database itself, the app running or
-// not; the app sees the change at once.
+// CLI is "terminus todo …": how you, scripts and sessions outside the app read the list
+// and change it (sessions in the app have the Terminus MCP for it). It works on the database
+// itself, the app running or not; the app sees the change at once.
 func CLI(args []string, cwd string, out, errs io.Writer) int {
 	usage := func() {
-		fmt.Fprint(errs, `claude-terminus todo [--dir DIR | --project NAME] COMMAND
+		fmt.Fprint(errs, `terminus todo [--dir DIR | --project NAME] COMMAND
   list                     the list, with each item's ID (" ^k3f9")
   add [--under THEME] TEXT a task: under a theme, else on top, where the next update puts it
   edit ID TEXT             new text for an item ("title | details", Jira keys, links)
@@ -37,31 +39,26 @@ the app's. Sessions pass their working folder as --dir, as the shell may be else
 			cwd = abs
 		}
 	}
-	cfg := listFor(*name, cwd)
-	if cfg == nil || cfg.Target == "" {
-		fmt.Fprintln(errs, "claude-terminus todo: there is no to-do list here")
+	fail := func(err error) int {
+		fmt.Fprintln(errs, "terminus todo:", err)
 		return 1
 	}
-	t := &Compiler{Config: cfg}
-	s, err := openStore(filepath.Join(t.dir(), "todo.db"))
+	l, err := openList(listFor(*name, cwd))
 	if err != nil {
-		fmt.Fprintln(errs, "claude-terminus todo:", err)
-		return 1
+		return fail(err)
 	}
-	defer s.close()
-	text, err := s.load()
-	if err != nil {
-		fmt.Fprintln(errs, "claude-terminus todo:", err)
-		return 1
-	}
+	defer l.close()
 	rest := flags.Args()
 	if len(rest) == 0 {
 		usage()
 		return 2
 	}
-	var changed string
 	switch cmd := rest[0]; {
 	case cmd == "list" && len(rest) == 1:
+		text, err := l.text()
+		if err != nil {
+			return fail(err)
+		}
 		fmt.Fprint(out, text)
 		return 0
 	case cmd == "add":
@@ -72,58 +69,154 @@ the app's. Sessions pass their working folder as --dir, as the shell may be else
 			usage()
 			return 2
 		}
-		changed = addTo(text, *under, strings.Join(f.Args(), " "))
-	case (cmd == "edit" && len(rest) >= 3) || (cmd == "done" && len(rest) == 2):
-		id := strings.TrimPrefix(rest[1], "^")
-		var ok bool
-		changed, ok = changeItem(text, id, func(mark, line string) (string, string) {
-			if cmd == "done" {
-				return "+", line
-			}
-			return mark, strings.Join(strings.Fields(strings.Join(rest[2:], " ")), " ")
-		})
-		if !ok {
-			fmt.Fprintln(errs, "claude-terminus todo: no item has the ID", id)
-			return 1
-		}
+		_, _, err = l.add(*under, strings.Join(f.Args(), " "))
+	case cmd == "edit" && len(rest) >= 3:
+		err = l.edit(rest[1], strings.Join(rest[2:], " "))
+	case cmd == "done" && len(rest) == 2:
+		err = l.done(rest[1])
 	default:
 		usage()
 		return 2
 	}
-	changed, _ = withIDs(changed, newID)
-	if err := s.save(changed); err != nil {
-		fmt.Fprintln(errs, "claude-terminus todo:", err)
-		return 1
+	if err != nil {
+		return fail(err)
 	}
 	return 0
 }
 
-// listFor is the list of the named project, else of the project whose folder cwd is in, else
-// the app's.
-func listFor(name, cwd string) *Config {
-	c := LoadConfig()
+// --- a list's database, for the command and the MCP server ----------------------------------
+
+type listDB struct {
+	cfg *Config
+	s   *store
+}
+
+var errNoList = errors.New("there is no to-do list here")
+
+func openList(cfg *Config) (*listDB, error) {
+	if cfg == nil || cfg.Target == "" {
+		return nil, errNoList
+	}
+	s, err := openStore(filepath.Join((&Compiler{Config: cfg}).dir(), "todo.db"))
+	if err != nil {
+		return nil, err
+	}
+	return &listDB{cfg, s}, nil
+}
+
+func (l *listDB) close()                { l.s.close() }
+func (l *listDB) text() (string, error) { return l.s.load() }
+
+func (l *listDB) change(f func(text string) (string, error)) error {
+	text, err := l.s.load()
+	if err != nil {
+		return err
+	}
+	if text, err = f(text); err != nil {
+		return err
+	}
+	text, _ = withIDs(text, newID)
+	return l.s.save(text)
+}
+
+// add puts a task under a theme (found by its name), else on top; it gives the task's ID, and
+// whether it found the theme.
+func (l *listDB) add(theme, task string) (string, bool, error) {
+	task = strings.Join(strings.Fields(task), " ")
+	if task == "" {
+		return "", false, errors.New("the task has no text")
+	}
+	id, found := newID(), false
+	err := l.change(func(text string) (string, error) {
+		var changed string
+		changed, found = addTo(text, theme, task+idTail(id))
+		return changed, nil
+	})
+	return id, found, err
+}
+
+func (l *listDB) edit(id, text string) error {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return errors.New("no text")
+	}
+	return l.changeItem(id, func(mark, _ string) (string, string) { return mark, text })
+}
+
+// note gives an item new details, after " | ", keeping its title.
+func (l *listDB) note(id, details string) error {
+	details = strings.Join(strings.Fields(details), " ")
+	return l.changeItem(id, func(mark, line string) (string, string) {
+		title, _ := Split(line)
+		if details == "" {
+			return mark, title
+		}
+		return mark, title + " | " + details
+	})
+}
+
+func (l *listDB) done(id string) error {
+	return l.changeItem(id, func(_, line string) (string, string) { return "+", line })
+}
+
+func (l *listDB) changeItem(id string, f func(mark, text string) (string, string)) error {
+	id = strings.TrimPrefix(strings.TrimSpace(id), "^")
+	return l.change(func(text string) (string, error) {
+		changed, ok := changeItem(text, id, f)
+		if !ok {
+			return "", fmt.Errorf("no item has the ID %s", id)
+		}
+		return changed, nil
+	})
+}
+
+// item is the item with the ID, if the list has it.
+func (l *listDB) item(id string) *Item {
+	text, _ := l.text()
+	var find func(items []*Item) *Item
+	find = func(items []*Item) *Item {
+		for _, it := range items {
+			if it.ID == id {
+				return it
+			}
+			if f := find(it.Children); f != nil {
+				return f
+			}
+		}
+		return nil
+	}
+	return find(Parse(text))
+}
+
+type project struct{ Name, Folder, Todo string }
+
+// projects are the projects of the app's windows, open and closed.
+func projects() []*project {
 	var st struct {
 		Windows []struct {
-			Project *struct{ Name, Folder, Todo string } `json:"project"`
+			Project *project `json:"project"`
 		} `json:"windows"`
 		Closed []struct {
-			Project *struct{ Name, Folder, Todo string } `json:"project"`
+			Project *project `json:"project"`
 		} `json:"closed"`
 	}
 	claude.ReadJSON(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), &st)
-	type proj = struct{ Name, Folder, Todo string }
-	var all []*proj
+	var all []*project
 	for _, w := range st.Windows {
 		all = append(all, w.Project)
 	}
 	for _, w := range st.Closed {
 		all = append(all, w.Project)
 	}
-	var best *proj
-	for _, p := range all {
-		if p == nil || p.Todo == "" {
-			continue
-		}
+	return slices.DeleteFunc(all, func(p *project) bool { return p == nil || p.Todo == "" })
+}
+
+// listFor is the list of the named project, else of the project whose folder cwd is in, else
+// the app's.
+func listFor(name, cwd string) *Config {
+	c := LoadConfig()
+	var best *project
+	for _, p := range projects() {
 		if name != "" {
 			if strings.EqualFold(p.Name, name) {
 				best = p
@@ -143,8 +236,22 @@ func listFor(name, cwd string) *Config {
 	return c
 }
 
+// listOf is the list kept in target (a Config's Target), the app's or a project's.
+func listOf(target string) *Config {
+	c := LoadConfig()
+	if c.Target == target {
+		return c
+	}
+	for _, p := range projects() {
+		if _, t := Files(p.Todo); t == target {
+			return c.ForProject(p.Name, p.Folder, p.Todo)
+		}
+	}
+	return nil
+}
+
 // addTo puts a task under a theme (found by its name), or on top of the list.
-func addTo(text, theme, task string) string {
+func addTo(text, theme, task string) (string, bool) {
 	task = strings.Join(strings.Fields(task), " ")
 	all := lines(text)
 	if theme != "" {
@@ -164,10 +271,10 @@ func addTo(text, theme, task string) string {
 				end++
 			}
 			out := append(append(append([]string{}, all[:end]...), "  - "+task), all[end:]...)
-			return strings.Join(out, "\n") + "\n"
+			return strings.Join(out, "\n") + "\n", true
 		}
 	}
-	return "- " + task + "\n\n" + text
+	return "- " + task + "\n\n" + text, false
 }
 
 // changeItem changes the line of an item, by its ID: f gets its mark and text, and gives them

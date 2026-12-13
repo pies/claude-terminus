@@ -89,6 +89,9 @@ button.todo-go { padding: 0; min-width: 22px; min-height: 22px; opacity: 0.3; -g
 .todo-row:hover button.todo-go { opacity: 0.7; }
 .todo-row button.todo-go:hover { opacity: 1; color: @accent_color; }
 button.todo-not-done-go { opacity: 0.8; color: @warning_color; }
+button.todo-session { padding: 0; min-width: 22px; min-height: 22px; -gtk-icon-size: 8px; opacity: 0.45; }
+button.todo-session-working { color: @accent_color; opacity: 1; }
+button.todo-session-waiting { color: @warning_color; opacity: 1; }
 spinner.todo-checking { min-width: 14px; min-height: 14px; margin: 4px; opacity: 0.6; }
 entry.todo-details { min-height: 30px; font-size: 0.95em; }
 .todo-row check { border-radius: 99px; min-width: 13px; min-height: 13px; padding: 1px; margin: 2px 0 0 1px;

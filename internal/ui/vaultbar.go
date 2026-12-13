@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
 
@@ -96,6 +98,19 @@ func (c *Conversation) env() []string {
 		env = append(env, theApp.vaults.Env(c.vault)...)
 	}
 	return env
+}
+
+// terminusMCP is the Terminus MCP of the session: the To Do list of its project, and its task.
+func (c *Conversation) terminusMCP() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	project := ""
+	if c.pane != nil && c.pane.win.project != nil {
+		project = c.pane.win.project.Name
+	}
+	return todo.MCPConfig(exe, c.todoList, project, c.S.ID)
 }
 
 // --- the user --------------------------------------------------------------------------

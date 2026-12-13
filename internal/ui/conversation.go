@@ -61,6 +61,8 @@ type Conversation struct {
 	list       *gtk.ListBox
 	scroll     *gtk.ScrolledWindow
 	first      string // sent once claude has started (until then it is in the prompt)
+	todoList   string // the To Do list (its Target) of the task it was started for, if any
+	taskShown  string // its taskState as the To Do lists last heard it
 	stick      bool   // stay at the bottom as messages come
 	unseen     bool   // something came below what is in view
 	down       *gtk.Button
@@ -273,6 +275,17 @@ func (c *Conversation) Focus() {
 // Working is whether something would be stopped by closing the conversation.
 func (c *Conversation) Working() bool { return c.S.Busy || c.running != nil }
 
+// taskState is how the To Do list shows it by the task it works on.
+func (c *Conversation) taskState() string {
+	switch {
+	case c.S.WaitingText() != "":
+		return "waiting"
+	case c.Working():
+		return "working"
+	}
+	return "open"
+}
+
 // --- process -------------------------------------------------------------------------
 
 // Open shows the conversation so far and starts claude, the first time it is called.
@@ -425,7 +438,7 @@ func (c *Conversation) start() {
 	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
-		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at},
+		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at, MCP: c.terminusMCP()},
 		func(m *claude.Message) {
 			c.later(func() {
 				if c.proc == proc {
@@ -805,6 +818,12 @@ func (c *Conversation) Changed() {
 	c.bar.update()
 	c.OnChange()
 	c.watched()
+	if st := c.taskState(); st != c.taskShown && theApp != nil {
+		c.taskShown = st // a task it works on shows it
+		for _, v := range theApp.todoViews() {
+			v.redraw()
+		}
+	}
 	if c.stale {
 		c.later(c.renew)
 	}
