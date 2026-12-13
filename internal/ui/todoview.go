@@ -1102,9 +1102,10 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 	}
 	if why, at := v.list.NotDoneWhy(it); why != "" {
-		n := wrapped("", "todo-more", "todo-not-done")
-		n.SetText("Checked " + at.Format("2 Jan") + ", not done: " + why)
-		n.SetTooltipText("A session checked whether this is done. It checks again after a day.")
+		n := label("✗ "+why, "todo-more", "todo-not-done")
+		n.SetEllipsize(pango.EllipsizeEnd)
+		n.SetXAlign(0)
+		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nA session checks again after a day.")
 		text.Append(n)
 	}
 	row.Append(text)
@@ -1583,31 +1584,34 @@ func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
 	var text, tip string
 	switch {
 	case !e.Waiting() && e.What == "":
-		text = "⏰ Time: " + e.Label()
+		text = "⏰ " + e.Label()
 		tip = "The time it waited for came. ✕ when you have seen it."
 	case !e.Waiting():
-		text = "✓ Happened " + e.Happened.Format("Mon 15:04") + ": " + e.Label()
+		text = "✓ " + e.Label()
+		tip = "Happened (found " + e.Happened.Format("Mon 15:04") + ")"
 		if e.Note != "" {
-			text += " · " + e.Note
+			tip += ": " + e.Note
 		}
-		tip = "What the task waited for happened. ✕ when you have seen it."
+		tip += "\n✕ when you have seen it."
 	case e.What != "":
-		text = "🚀 Waits for " + e.Label()
+		text = "🚀 " + e.Label()
+		tip = "Waits for it: a session checks every half hour (the task's menu checks now)."
 		switch {
 		case v.list.CheckingEvent(it):
 			text += " · checking…"
 		case !e.Checked.IsZero():
-			text += " · checked " + e.Checked.Format("15:04")
+			tip += "\nChecked " + e.Checked.Format("Mon 15:04")
 			if e.Note != "" {
-				text += ": " + e.Note
+				tip += ": " + e.Note
 			}
 		}
-		tip = "A session checks every half hour whether it happened (the task's menu checks now)."
 	default:
-		text = "⏰ Waits until " + e.Label()
-		tip = "You are told when the time comes."
+		text = "⏰ " + e.Label()
+		tip = "Waits for this time: you are told when it comes."
 	}
-	l := wrapped(text, "todo-more", "todo-event")
+	l := label(text, "todo-more", "todo-event")
+	l.SetEllipsize(pango.EllipsizeEnd)
+	l.SetXAlign(0)
 	l.SetTooltipText(tip)
 	l.SetHExpand(true)
 	line.Append(l)

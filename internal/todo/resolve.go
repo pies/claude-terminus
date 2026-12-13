@@ -26,7 +26,7 @@ It names %s. Find out whether it is really done:
 2. Their change is deployed to production: use the tools you have for it (a changelog or deployment tool, GitLab pipelines and tags, Argo CD or Kubernetes) and check that the last production deployment has the merge commits.
 3. It works there: test it as far as read-only means allow (logs, metrics, a request that changes nothing). Don't send anything that would change data or place an order.
 4. The Jira task is in a done state: done, closed, resolved or released, or handed to the tester.
-Start the Result line with "Done." only when all four hold, else with "Not done." and say what is missing.`
+Start the Result line with "Done." only when all four hold, else with "Not done.", then what is missing in at most 10 words.`
 
 // NextResolve is the next task that a session should check is done, as a question for it; false
 // if there is none now.

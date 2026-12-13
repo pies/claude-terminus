@@ -35,7 +35,7 @@ func (e Event) Waiting() bool { return e.Happened.IsZero() }
 func (e Event) Label() string {
 	when := ""
 	if !e.At.IsZero() {
-		when = e.At.Format("Mon 2 Jan, 15:04")
+		when = e.At.Format("Mon 2 Jan 15:04")
 		if e.At.Hour() == 0 && e.At.Minute() == 0 {
 			when = e.At.Format("Mon 2 Jan")
 		}
@@ -52,7 +52,7 @@ func (e Event) Label() string {
 var eventPrompt = `A task on my to-do list waits for something to happen: %q.
 The task: %q.
 Find out whether it has happened, as far as read-only means allow: use the tools you have for it (a changelog or deployment tool, GitLab pipelines and tags, Argo CD or Kubernetes, Jira, logs). Don't change anything.
-Start the Result line with "Happened." when it has, and say when if you can; else with "Not yet." and say what you found.`
+Start the Result line with "Happened." when it has, else with "Not yet.", then what you found in at most 10 words (when it happened, or where it stands).`
 
 func (s *store) setEvent(e Event) error {
 	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note) VALUES (?, ?, ?, ?, 0, 0, '')`,
