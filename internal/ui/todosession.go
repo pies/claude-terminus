@@ -29,45 +29,31 @@ func sortOf(s string) string {
 	return ""
 }
 
-// sortButton chooses how the list is sorted.
-func (v *todoView) sortButton() *gtk.MenuButton {
+// sortButton chooses how the list is sorted: a dropdown that shows the order chosen.
+func (v *todoView) sortButton() *gtk.DropDown {
 	s := &v.list.State
-	b := gtk.NewMenuButton()
-	b.AddCSSClass("flat")
-	b.SetVAlign(gtk.AlignCenter)
-	b.SetIconName("view-sort-descending-symbolic")
-	box := vbox(4, "todo-session")
-	var first *gtk.CheckButton
-	show := func() {
-		for _, o := range todoSorts {
-			if o.sort == sortOf(s.Sort) {
-				b.SetTooltipText("Sort: " + o.text)
-			}
+	names := make([]string, len(todoSorts))
+	at := 0
+	for i, o := range todoSorts {
+		names[i] = o.text
+		if o.sort == sortOf(s.Sort) {
+			at = i
 		}
 	}
-	for _, o := range todoSorts {
-		r := gtk.NewCheckButtonWithLabel(o.text)
-		r.SetTooltipText(o.tip)
-		if first == nil {
-			first = r
-		} else {
-			r.SetGroup(first)
+	d := gtk.NewDropDownFromStrings(names)
+	d.AddCSSClass("todo-sort")
+	d.SetVAlign(gtk.AlignCenter)
+	d.SetSelected(uint(at))
+	tip := func() { d.SetTooltipText("Sort: " + todoSorts[d.Selected()].tip) }
+	tip()
+	d.NotifyProperty("selected", func() {
+		if o := todoSorts[d.Selected()]; o.sort != sortOf(s.Sort) {
+			s.Sort = o.sort
+			tip()
+			idle(v.list.SaveView)
 		}
-		r.SetActive(o.sort == sortOf(s.Sort))
-		r.ConnectToggled(func() {
-			if r.Active() && sortOf(s.Sort) != o.sort {
-				s.Sort = o.sort
-				show()
-				idle(v.list.SaveView)
-			}
-		})
-		box.Append(r)
-	}
-	pop := gtk.NewPopover()
-	pop.SetChild(box)
-	b.SetPopover(pop)
-	show()
-	return b
+	})
+	return d
 }
 
 // sorted is the list in the order chosen, a copy.

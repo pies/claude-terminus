@@ -280,7 +280,7 @@ func (w *Window) newTodoView() *todoView {
 		return nil
 	}
 	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
-		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Current"), all: gtk.NewToggleButtonWithLabel("All"),
+		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Open"), all: gtk.NewToggleButtonWithLabel("All"),
 		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
@@ -324,15 +324,14 @@ func (w *Window) newTodoView() *todoView {
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render(); searched() })
 	v.search.ConnectActivate(searchPop.Popdown)
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); searchPop.Popdown(); v.Focus() })
-	for _, p := range []*gtk.Popover{addPop, searchPop} {
-		p.SetHAlign(gtk.AlignStart) // to the right of the button: it is at the left edge
-	}
+	addPop.SetHAlign(gtk.AlignStart)  // it is near the left edge: it opens to the right
+	searchPop.SetHAlign(gtk.AlignEnd) // near the right one: to the left
 	for _, b := range []*gtk.MenuButton{v.add, v.find} {
 		b.AddCSSClass("flat")
 		b.SetVAlign(gtk.AlignCenter)
 	}
 
-	// Current | All: the open items only, or the done ones too.
+	// Open | All: the open items only, or the done ones too.
 	shows := hbox(0, "linked", "todo-shows")
 	shows.SetVAlign(gtk.AlignCenter)
 	v.pending.SetTooltipText("Only what is still to do")
@@ -382,7 +381,7 @@ func (w *Window) newTodoView() *todoView {
 	bar := hbox(8, "todo-bar")
 	space := hbox(0)
 	space.SetHExpand(true)
-	for _, w := range []gtk.Widgetter{v.add, v.find, v.sortButton(), space, shows, v.updating, more} {
+	for _, w := range []gtk.Widgetter{shows, v.add, space, v.sortButton(), v.find, v.updating, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")

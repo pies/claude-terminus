@@ -43,9 +43,10 @@ func (t *Compiler) SessionOf(id string) string {
 }
 
 // When a task's session finishes a turn without changing the task itself, a quick call gives
-// the task new details from what was said: the status and the next step. It never ticks it.
+// the task new details from what was said: the status and the next step; and ticks it when
+// what was said shows it is finished.
 
-const taskPrompt = `You keep one task of a to-do list up to date. The message has the task, as "title | details", then what was said since its details were last written, in the Claude Code session that works on it. Answer with one line and nothing else: the task's new details, or SAME when what was said doesn't change them. The details are the status and what matters next, at most about 20 words, plain and lower-key, in short phrases joined by ";", starting with a capital letter. Leave out Jira keys and links: the app keeps them.`
+const taskPrompt = `You keep one task of a to-do list up to date. The message has the task, as "title | details", then what was said since its details were last written, in the Claude Code session that works on it. Answer with one line and nothing else: the task's new details; or SAME when what was said doesn't change them; or DONE: and the final details, only when what was said shows the whole task is finished, with nothing left to do for it (not when one step of it is done, or it waits for a review, a merge or a release). The details are the status and what matters next, at most about 20 words, plain and lower-key, in short phrases joined by ";", starting with a capital letter. Leave out Jira keys and links: the app keeps them.`
 
 // taskTalk is how far a task's session was read, and the task's text then, by session.
 type taskTalk struct {
@@ -72,7 +73,7 @@ func (t *Compiler) TaskSessionIdle(session string) {
 		return
 	}
 	it := findItem(Parse(t.Text()), id)
-	if it == nil || it.Done {
+	if it == nil || it.Done || len(it.Children) > 0 { // a theme's session: its tasks are its own
 		return
 	}
 	t.talks[session] = taskTalk{end, it.Text}
@@ -107,24 +108,34 @@ func (t *Compiler) TaskSessionIdle(session string) {
 // setDetails puts new details into a task, if it is as it was when they were asked for.
 func (t *Compiler) setDetails(session, id, was, said string) {
 	details := strings.TrimSpace(strings.Trim(strings.TrimSpace(said), `"`))
-	if details == "" || strings.EqualFold(details, "same") || strings.Contains(details, "\n") {
+	done := false
+	if rest, ok := strings.CutPrefix(details, "DONE:"); ok {
+		details, done = strings.TrimSpace(rest), true
+	} else if details == "DONE" {
+		details, done = "", true
+	}
+	if details == "" && !done || strings.EqualFold(details, "same") || strings.Contains(details, "\n") {
 		return
 	}
 	text := t.Text()
 	if it := findItem(Parse(text), id); it == nil || it.Text != was || t.busy {
 		return // changed meanwhile, or an update is on: that one has the news
 	}
-	title, old := Split(was)
-	var refs []string
-	for _, k := range Key.FindAllString(old, -1) {
-		refs = append(refs, k)
+	line := was // DONE alone: it is only ticked
+	if details != "" {
+		title, old := Split(was)
+		refs := append(Key.FindAllString(old, -1), MR.FindAllString(old, -1)...)
+		line = title + " | " + details
+		if len(refs) > 0 {
+			line += " - " + strings.Join(refs, " ")
+		}
 	}
-	refs = append(refs, MR.FindAllString(old, -1)...)
-	line := title + " | " + details
-	if len(refs) > 0 {
-		line += " - " + strings.Join(refs, " ")
-	}
-	changed, ok := changeItem(text, id, func(mark, _ string) (string, string) { return mark, line })
+	changed, ok := changeItem(text, id, func(mark, _ string) (string, string) {
+		if done {
+			mark = "+"
+		}
+		return mark, line
+	})
 	if !ok {
 		return
 	}

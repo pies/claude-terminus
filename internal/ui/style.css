@@ -90,6 +90,9 @@ button.todo-go { padding: 0; min-width: 22px; min-height: 22px; opacity: 0.3; -g
 .todo-row button.todo-go:hover { opacity: 1; color: @accent_color; }
 button.todo-not-done-go { opacity: 0.8; color: @warning_color; }
 .todo-searching > button { color: @accent_color; background: alpha(@accent_bg_color, 0.15); }
+.todo-sort > button { background: none; box-shadow: none; padding: 2px 8px; }
+.todo-sort > button label { font-weight: normal; }
+.todo-sort > button:hover { background: alpha(currentColor, 0.07); }
 .todo-shows button { min-height: 24px; padding: 0 10px; font-size: 0.9em; }
 button.todo-session { padding: 0; min-width: 22px; min-height: 22px; -gtk-icon-size: 8px; opacity: 0.45; }
 button.todo-session-working { color: @accent_color; opacity: 1; }

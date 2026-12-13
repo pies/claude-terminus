@@ -77,4 +77,12 @@ func TestTaskSessionIdle(t *testing.T) {
 	if len(asked) != 2 || !strings.Contains(c.Text(), "ordered 5 kg") {
 		t.Errorf("%q\n%s", asked, c.Text())
 	}
+	// Finished: ticked, with its last details.
+	say(true, "they delivered it")
+	say(false, "Great, all done.")
+	answer = "DONE: Delivered on Monday"
+	idle()
+	if got := c.Text(); !strings.Contains(got, "  + Call the bakery | Delivered on Monday - ABC-7 ^"+task) {
+		t.Errorf("%s", got)
+	}
 }

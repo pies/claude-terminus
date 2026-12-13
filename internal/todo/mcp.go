@@ -186,8 +186,10 @@ func (s *mcpServer) instructions() string {
 	}
 	defer l.close()
 	if id := s.task(l); id != "" {
-		if it := l.item(id); it != nil {
-			text += fmt.Sprintf(" This session was started for its task ^%s, %q. As the work moves on, keep that task's details current with todo_update (no ID needed): the status and the next step, in a sentence or two. Tick it with todo_done once it is finished.", id, it.Text)
+		if it := l.item(id); it != nil && len(it.Children) > 0 {
+			text += fmt.Sprintf(" This session was started for the theme ^%s, %q, and its tasks. As the work moves on, keep each task's details current with todo_update (with its ID): the status and the next step, in a sentence or two. As soon as a task is finished, tick it with todo_done (with its ID) right away, without being asked.", id, it.Text)
+		} else if it != nil {
+			text += fmt.Sprintf(" This session was started for its task ^%s, %q. As the work moves on, keep that task's details current with todo_update (no ID needed): the status and the next step, in a sentence or two. As soon as the task is finished, tick it with todo_done (no ID needed) right away, without being asked; if only part of it is done, update its details instead.", id, it.Text)
 		}
 	}
 	return text
