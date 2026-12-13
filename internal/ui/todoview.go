@@ -43,6 +43,7 @@ type todoView struct {
 	status, errorText *gtk.Label
 	spinner           *adw.Spinner
 	refresh           *gtk.Button
+	updating          *gtk.Stack // refresh, or the spinner in its place
 	undo              *gtk.Button
 	search            *gtk.SearchEntry
 	showDone          *gtk.Switch
@@ -380,8 +381,16 @@ func (w *Window) newTodoView() *todoView {
 	v.search.AddController(searchFocus)
 	use("")
 
+	// The button and its spinner share one place of the button's size, so nothing moves when
+	// one takes the other's place.
+	v.spinner.SetVisible(true)
+	v.spinner.SetHAlign(gtk.AlignCenter)
+	v.spinner.SetVAlign(gtk.AlignCenter)
+	v.updating = gtk.NewStack()
+	v.updating.AddChild(v.refresh)
+	v.updating.AddChild(v.spinner)
 	bar := hbox(8, "todo-bar")
-	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.refresh, v.spinner, more} {
+	for _, w := range []gtk.Widgetter{v.entry, space, v.search, doneLabel, v.showDone, v.updating, more} {
 		bar.Append(w)
 		if w == v.search {
 			bar.Append(v.sortButton())
@@ -530,8 +539,11 @@ func (v *todoView) showStatus() {
 		parts = append(parts, "not updated yet")
 	}
 	v.status.SetText(strings.Join(parts, " · "))
-	v.spinner.SetVisible(t.Busy())
-	v.refresh.SetVisible(!t.Busy())
+	if t.Busy() {
+		v.updating.SetVisibleChild(v.spinner)
+	} else {
+		v.updating.SetVisibleChild(v.refresh)
+	}
 	v.refresh.SetSensitive(!t.Paused())
 	v.errorText.SetVisible(t.Error != "")
 	v.errorText.SetText("Could not update the list: " + t.Error)
