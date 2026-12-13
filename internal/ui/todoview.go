@@ -575,7 +575,7 @@ func (v *todoView) render() {
 	if t.State.HideDone {
 		items = openOnly(items)
 	}
-	items = v.sorted(items)
+	items = v.sorted(withOthers(items))
 	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
 		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, t.State.NotDone)
 	for _, it := range items {
@@ -1404,4 +1404,25 @@ func doubleClick() time.Duration {
 		}
 	}
 	return 400 * time.Millisecond
+}
+
+// withOthers puts the top-level tasks that have no theme together, in a theme of their own.
+func withOthers(items []*todo.Item) []*todo.Item {
+	var out, loose []*todo.Item
+	at := -1
+	for _, it := range items {
+		if len(it.Children) > 0 {
+			out = append(out, it)
+			continue
+		}
+		if at < 0 {
+			at = len(out)
+		}
+		loose = append(loose, it)
+	}
+	if len(loose) == 0 {
+		return items
+	}
+	others := &todo.Item{Text: "Other tasks", Line: -1, Children: loose}
+	return slices.Insert(out, at, others)
 }
