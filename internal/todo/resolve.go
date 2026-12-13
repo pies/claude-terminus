@@ -106,6 +106,12 @@ func (t *Compiler) resolvable(it *Item, now time.Time) bool {
 	return !ok || now.Sub(time.Unix(int64(at), 0)) >= resolveAgain
 }
 
+// Checking: a session checks now whether the task is done (or waits for the user).
+func (t *Compiler) Checking(it *Item) bool {
+	id := resolveID + KeyOf(it)
+	return slices.ContainsFunc(t.State.Checks, func(c Check) bool { return c.ID == id && !c.Over() })
+}
+
 // IsResolve: a check the app started by itself, to find out whether a task is done.
 func (c *Check) IsResolve() bool { return strings.HasPrefix(c.ID, resolveID) }
 

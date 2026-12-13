@@ -1009,11 +1009,31 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	}
 	if todo.CanResolve(it) {
 		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
-		// tasks have none (the menu starts a session for any).
-		start := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
-			func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
-		start.AddCSSClass("todo-go")
-		start.SetVAlign(gtk.AlignStart)
+		// tasks have none (the menu starts a session for any). While it checks, a spinner; when
+		// it found the task not done, a button that starts a session for it.
+		why, _ := v.list.NotDoneWhy(it)
+		var start gtk.Widgetter
+		switch {
+		case v.list.Checking(it):
+			s := gtk.NewSpinner()
+			s.Start()
+			s.SetTooltipText("Checking whether this is done…")
+			s.AddCSSClass("todo-checking")
+			s.SetVAlign(gtk.AlignStart)
+			start = s
+		case why != "":
+			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to start a session for it", compose)
+			b.AddCSSClass("todo-go")
+			b.AddCSSClass("todo-not-done-go")
+			b.SetVAlign(gtk.AlignStart)
+			start = b
+		default:
+			b := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
+				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
+			b.AddCSSClass("todo-go")
+			b.SetVAlign(gtk.AlignStart)
+			start = b
+		}
 		row.Append(start)
 	}
 	menu := gtk.NewGestureClick()
@@ -1068,6 +1088,9 @@ func (v *todoView) brief(it *todo.Item, theme string) string {
 	if len(it.Children) > 0 {
 		out = append(out, "Its subitems:")
 		subs(it, 0)
+	}
+	if why, at := v.list.NotDoneWhy(it); why != "" {
+		out = append(out, "A check on "+at.Format("2 Jan")+" found it not done yet: "+why)
 	}
 	for _, key := range todo.Key.FindAllString(it.Text, -1) {
 		if i := v.issue(key); i != nil {
@@ -1288,8 +1311,26 @@ func (a *App) startWork(from *todoView, text string) {
 	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
 	c.first = text
 	c.entry.set(text, true)
-	w.inTab(c)
 	w.Present()
+	// Not over the list: in another pane of the window (the one used last), else in a new one
+	// next to it.
+	here := from.pane
+	if here == nil || here.gone || here.win != w {
+		w.inTab(c)
+		return
+	}
+	var other *pane
+	for _, p := range w.layout.panes() {
+		if p != here && !p.gone && (other == nil || p == w.active) {
+			other = p
+		}
+	}
+	if other == nil {
+		w.inSplit(here, gtk.OrientationHorizontal, false)(c)
+		return
+	}
+	other.view.SetSelectedPage(other.add(c, true))
+	w.activate(other)
 }
 
 // capital starts a theme with a capital letter, unless its first word is not a plain lowercase
