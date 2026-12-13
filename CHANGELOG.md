@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: double-click a task to start a session for it at once, without the box for details; the "!" of a task a check found not done does the same. Double-click a theme's heading to start one session for all its tasks. The session is asked "What should I do next?" ("…first?" for a theme).
 - After you switch to another project with the selector at the top left, the window you left keeps its focus where it was (in the prompt), not on the selector.
 - A session started from a To Do task opens in another pane of the window, or in a new one next to the list, not over it.
 - The app tells GNOME which of its windows is which as soon as a window is on the screen, so the Claude Terminal extension puts it back on its screen after a restart (it opened where the pointer was).

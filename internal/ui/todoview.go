@@ -51,12 +51,14 @@ type todoView struct {
 	themes            []gtk.Widgetter // what the navigation's buttons go to
 	here              []*gtk.Button
 
-	drafts     map[string]string // texts being typed, by question or task
-	composing  string            // the task (with its theme) a session is being started for
-	composer   *gtk.Entry
-	openClosed bool
-	shown      string // what is on the screen, to draw it again only when that changed
-	dating     bool   // the items' times are read from the history
+	drafts      map[string]string // texts being typed, by question or task
+	composing   string            // the task (with its theme) a session is being started for
+	composer    *gtk.Entry
+	openClosed  bool
+	shown       string // what is on the screen, to draw it again only when that changed
+	dating      bool   // the items' times are read from the history
+	headClicked string // the theme whose heading was clicked last, and when: two clicks soon are a double click
+	headAt      time.Time
 }
 
 // --- the lists -------------------------------------------------------------------------
@@ -827,6 +829,15 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			}
 		}
 		top, _ := v.heading(name, note, folded, open, func() {
+			// A double click (which folds it and opens it again) starts a session for all its
+			// tasks. The button takes the clicks, and the list is drawn anew after each.
+			if now := time.Now(); v.headClicked == name && now.Sub(v.headAt) < doubleClick() {
+				v.headClicked = ""
+				theme := it
+				v.later(func() { v.app.startWork(v, v.brief(theme, "")+"\n\nWhat should I do first?"); v.render() })
+			} else {
+				v.headClicked, v.headAt = name, now
+			}
 			list := &v.list.State.Collapsed
 			if i := slices.Index(*list, name); i >= 0 {
 				*list = slices.Delete(*list, i, i+1)
@@ -998,6 +1009,10 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	if theme != "" {
 		full = theme + ": " + it.Text
 	}
+	startNow := func() {
+		v.composing = ""
+		v.later(func() { v.app.startWork(v, v.brief(it, theme)+"\n\nWhat should I do next?"); v.render() })
+	}
 	compose := func() {
 		if v.composing == full {
 			v.composing = ""
@@ -1022,7 +1037,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 			s.SetVAlign(gtk.AlignStart)
 			start = s
 		case why != "":
-			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to start a session for it", compose)
+			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to start a session for it", startNow)
 			b.AddCSSClass("todo-go")
 			b.AddCSSClass("todo-not-done-go")
 			b.SetVAlign(gtk.AlignStart)
@@ -1036,6 +1051,16 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 		row.Append(start)
 	}
+	// A double click starts a session for it at once, without asking for details.
+	twice := gtk.NewGestureClick()
+	twice.SetButton(1)
+	twice.ConnectPressed(func(n int, _, _ float64) {
+		if n == 2 {
+			twice.SetState(gtk.EventSequenceClaimed)
+			startNow()
+		}
+	})
+	row.AddController(twice)
 	menu := gtk.NewGestureClick()
 	menu.SetButton(3)
 	menu.ConnectPressed(func(_ int, x, y float64) {
@@ -1054,10 +1079,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 
 // brief is what a session started for a task is told.
 func (v *todoView) brief(it *todo.Item, theme string) string {
-	out := []string{"Work on this task from my to-do list: " + it.Text}
-	if theme != "" {
-		out = append(out, "It is under: "+theme)
-	}
+	var out []string
 	var subs func(it *todo.Item, depth int)
 	subs = func(it *todo.Item, depth int) {
 		for _, c := range it.Children {
@@ -1085,14 +1107,38 @@ func (v *todoView) brief(it *todo.Item, theme string) string {
 	if whole := find(todo.Parse(v.list.Text())); whole != nil {
 		it = whole
 	}
-	if len(it.Children) > 0 {
-		out = append(out, "Its subitems:")
+	whole := theme == "" && it.Depth == 0 && len(it.Children) > 0 // a theme, with all its tasks
+	switch {
+	case whole:
+		out = append(out, "Work on the tasks of this theme from my to-do list: "+it.Text, "Its tasks:")
 		subs(it, 0)
+	default:
+		out = append(out, "Work on this task from my to-do list: "+it.Text)
+		if theme != "" {
+			out = append(out, "It is under: "+theme)
+		}
+		if len(it.Children) > 0 {
+			out = append(out, "Its subitems:")
+			subs(it, 0)
+		}
 	}
 	if why, at := v.list.NotDoneWhy(it); why != "" {
 		out = append(out, "A check on "+at.Format("2 Jan")+" found it not done yet: "+why)
 	}
-	for _, key := range todo.Key.FindAllString(it.Text, -1) {
+	text := it.Text
+	if whole {
+		var all []string // the Jira tasks of all of them
+		var walk func([]*todo.Item)
+		walk = func(items []*todo.Item) {
+			for _, c := range items {
+				all = append(all, c.Text)
+				walk(c.Children)
+			}
+		}
+		walk([]*todo.Item{it})
+		text = strings.Join(all, "\n")
+	}
+	for _, key := range slices.Compact(slices.Sorted(slices.Values(todo.Key.FindAllString(text, -1)))) {
 		if i := v.issue(key); i != nil {
 			out = append(out, fmt.Sprintf("Jira %s: %s (%s)", key, i.Summary, i.URL))
 		}
@@ -1118,7 +1164,7 @@ func (v *todoView) composerBox(full, brief string, margin int) *gtk.Box {
 		if details != "" {
 			brief += "\n\n" + details
 		}
-		v.app.startWork(v, brief)
+		v.app.startWork(v, brief+"\n\nWhat should I do next?")
 		v.redraw()
 	}
 	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
@@ -1343,4 +1389,14 @@ func capital(name string) string {
 	}
 	r, n := utf8.DecodeRuneInString(name)
 	return string(unicode.ToUpper(r)) + name[n:]
+}
+
+// doubleClick is how soon a second click makes a double click.
+func doubleClick() time.Duration {
+	if s := gtk.SettingsGetDefault(); s != nil {
+		if ms, ok := s.ObjectProperty("gtk-double-click-time").(int); ok && ms > 0 {
+			return time.Duration(ms) * time.Millisecond
+		}
+	}
+	return 400 * time.Millisecond
 }
