@@ -36,7 +36,7 @@ The list is the one of the project whose folder you are in, else the app's.
 		return 1
 	}
 	t := &Compiler{Config: cfg}
-	s, err := openStore(filepath.Join(t.dir(), "list.db"))
+	s, err := openStore(filepath.Join(t.dir(), "todo.db"))
 	if err != nil {
 		fmt.Fprintln(errs, "claude-terminus todo:", err)
 		return 1

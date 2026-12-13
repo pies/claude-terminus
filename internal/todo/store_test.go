@@ -9,7 +9,7 @@ import (
 )
 
 func TestStore(t *testing.T) {
-	s, err := openStore(filepath.Join(t.TempDir(), "list.db"))
+	s, err := openStore(filepath.Join(t.TempDir(), "todo.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

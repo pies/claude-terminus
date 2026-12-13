@@ -170,7 +170,7 @@ func (t *Compiler) history() []string {
 // open reads the list from its database. The first time, it takes the list from the Markdown
 // file it was kept in before, which then stays only as a copy (".imported").
 func (t *Compiler) open() {
-	s, err := openStore(filepath.Join(t.dir(), "list.db"))
+	s, err := openStore(filepath.Join(t.dir(), "todo.db"))
 	if err != nil {
 		t.Error = "the list could not be opened: " + err.Error()
 		return
