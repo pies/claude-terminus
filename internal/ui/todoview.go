@@ -1137,13 +1137,9 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
 	if todo.CanResolve(it) {
-		// What the app does by itself for a task once its MRs are merged, now, in a tab.
-		item("Check If It's Done", func() {
-			v.startCheck(v.list.ResolveNow(it, time.Now()))
-			if k := v.list.State.Checks; len(k) > 0 {
-				v.showCheck(k[len(k)-1])
-			}
-		})
+		// What the app does by itself for a task once its MRs are merged, now. It runs hidden,
+		// with its card in the list; the task is ticked, or says why it is not done.
+		item("Check If It's Done", func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
 	}
 	first := true
 	for _, w := range v.app.windows {
