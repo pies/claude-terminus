@@ -129,7 +129,7 @@ func (w *Window) todoFileRow(title, what string, files func() (source, target st
 			row.SetSubtitle(what)
 			return
 		}
-		row.SetSubtitle(claude.ShortPath(source) + "\nClaude's version: " + filepath.Base(target))
+		row.SetSubtitle(claude.ShortPath(source)) // Claude's list is in the app's own database
 	}
 	none = iconButton("edit-clear-symbolic", "No file", func() { set(""); show() })
 	choose := iconButton("document-open-symbolic", "Choose a file", func() {
@@ -324,7 +324,6 @@ func (w *Window) newTodoView() *todoView {
 		return b
 	}
 	item("Open My Notes", func() { openPath(list.Source, 0, v) })
-	item("Open Claude's List", func() { openPath(list.Target, 0, v) })
 	items.Append(separator())
 	v.undo = item("Undo Last Update", list.Undo)
 	pop.SetChild(items)
@@ -453,14 +452,14 @@ func (w *Window) newTodoView() *todoView {
 	adj.ConnectValueChanged(v.showPlace)
 	adj.ConnectChanged(func() { idle(v.showPlace) }) // where they are is known after the layout
 
-	open, seen := true, ""
+	open, seen := true, -1
 	ticks := 0
 	v.ConnectDestroy(func() { open = false })
 	after(1000, func() bool {
 		if !open || v.pane == nil && ticks > 5 {
 			return false // the tab was closed
 		}
-		if now := statText(list.Target); now != seen { // also when a session changed it
+		if now := list.Version(); now != seen {
 			seen = now
 			v.render()
 		}

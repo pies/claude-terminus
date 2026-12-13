@@ -122,6 +122,9 @@ type Compiler struct {
 
 	busy, forced, paused, looking, linking, reading, titling bool
 	titlesAt                                                 time.Time // when long tasks were last given titles
+	store                                                    *store    // where the list is kept
+	text                                                     string    // the list, as kept
+	version                                                  int       // one more at each change of it
 	jiraAt, linksAt, retryAt, triedAt, pokedAt               time.Time
 }
 
@@ -130,6 +133,7 @@ func NewCompiler(c *Config) *Compiler {
 	t.ask = t.askClaude
 	t.moveOld()
 	claude.ReadJSON(t.stateFile(), &t.State)
+	t.open()
 	t.takeOver()
 	t.endChecks()
 	if t.State.Offsets == nil {
@@ -163,10 +167,37 @@ func (t *Compiler) history() []string {
 	return files // by time
 }
 
-// takeOver goes on from the other app's state, if that is newer.
+// open reads the list from its database. The first time, it takes the list from the Markdown
+// file it was kept in before, which then stays only as a copy (".imported").
+func (t *Compiler) open() {
+	s, err := openStore(filepath.Join(t.dir(), "list.db"))
+	if err != nil {
+		t.Error = "the list could not be opened: " + err.Error()
+		return
+	}
+	t.store = s
+	if t.text, err = s.load(); err != nil {
+		t.Error = "the list could not be read: " + err.Error()
+		return
+	}
+	if t.text == "" && t.Target != "" {
+		if old := read(t.Target); strings.TrimSpace(old) != "" {
+			if err := t.keep(old); err != nil {
+				t.Error = err.Error()
+			} else {
+				os.Rename(t.Target, t.Target+".imported")
+			}
+		}
+	}
+}
+
+// takeOver goes on from the other app's state, if that is newer, and from the list it kept.
 func (t *Compiler) takeOver() {
 	var other State
 	if t.Import != "" && claude.ReadJSON(t.Import, &other) && other.Compiled > t.State.Compiled {
+		if file := read(t.PausedTarget); strings.TrimSpace(file) != "" && t.store != nil {
+			t.keep(file)
+		}
 		other.Checks = t.State.Checks
 		other.Sort = t.State.Sort
 		other.Collapsed, other.HideDone = t.State.Collapsed, t.State.HideDone || t.State.Compiled == 0 && other.HideDone
@@ -195,8 +226,19 @@ func (t *Compiler) save() {
 
 func (t *Compiler) SaveView() { t.save(); t.Changed() }
 
-// Text is the list as it is now.
-func (t *Compiler) Text() string { return read(t.Target) }
+// Text is the list as it is now, also when another process changed it.
+func (t *Compiler) Text() string {
+	if t.store != nil && t.store.changed() {
+		if text, err := t.store.load(); err == nil {
+			t.text = text
+			t.version++
+		}
+	}
+	return t.text
+}
+
+// Version changes whenever the list does.
+func (t *Compiler) Version() int { t.Text(); return t.version }
 func (t *Compiler) Busy() bool   { return t.busy || t.forced }
 func (t *Compiler) Paused() bool { return t.paused }
 
@@ -281,11 +323,6 @@ func (t *Compiler) Look() {
 	if now.Sub(t.linksAt) > notesEvery && !t.busy {
 		t.checkLinks()
 	}
-	if text := t.Text(); !t.busy && !t.check() && text != "" {
-		if withID, changed := withIDs(text, newID); changed { // lines another session added
-			t.write(withID)
-		}
-	}
 	if now.Sub(t.titlesAt) > 10*time.Minute && !t.busy {
 		t.giveTitles()
 	}
@@ -339,8 +376,7 @@ func (t *Compiler) Refresh() {
 }
 
 func (t *Compiler) write(text string) {
-	text, _ = withIDs(text, newID)
-	if err := claude.WriteFile(t.Target, []byte(text), 0o644); err != nil {
+	if err := t.keep(text); err != nil {
 		t.Error = err.Error()
 	}
 	t.Changed()
@@ -581,8 +617,7 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	s.Changes = nil
 	if file != old {
 		t.backup(old)
-		file, _ = withIDs(file, newID)
-		if err := claude.WriteFile(t.Target, []byte(file), 0o644); err != nil {
+		if err := t.keep(file); err != nil {
 			return false, err
 		}
 		changes, _ := part(said, "changes")
@@ -679,7 +714,7 @@ func (t *Compiler) message(notes, old string) string {
 		old = "(empty: make it)"
 	}
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
-		"## notes-claude.md, the current file, its lines numbered for the edits\n\n" + numbered(old),
+		"## The file as it is now, its lines numbered for the edits\n\n" + numbered(old),
 		"## notes.md, the user's own list\n\n" + notes}
 	if s.Notes != nil {
 		changes := changedLines(*s.Notes, notes)
@@ -769,4 +804,22 @@ func (t *Compiler) runClaude(model, system, message string, timeout time.Duratio
 		text = "claude gave no answer"
 	}
 	return "", fmt.Errorf("%.300s", text)
+}
+
+// keep saves the list, every line with an ID, and takes it as it is now.
+func (t *Compiler) keep(text string) error {
+	if t.store == nil {
+		return fmt.Errorf("the list has no database")
+	}
+	text, _ = withIDs(text, newID)
+	if err := t.store.save(text); err != nil {
+		return fmt.Errorf("the list could not be saved: %w", err)
+	}
+	kept, err := t.store.load() // as it is kept: the same, tidied
+	if err != nil {
+		return err
+	}
+	t.text = kept
+	t.version++
+	return nil
 }

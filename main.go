@@ -16,6 +16,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/todo"
 	"claude-terminus/internal/ui"
 )
 
@@ -30,6 +31,11 @@ func main() {
 		if k, _, _ := strings.Cut(kv, "="); k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_") {
 			os.Unsetenv(k)
 		}
+	}
+	// "claude-terminus todo …" reads and changes the To Do list, without GTK.
+	if len(os.Args) > 1 && os.Args[1] == "todo" {
+		cwd, _ := os.Getwd()
+		os.Exit(todo.CLI(os.Args[2:], cwd, os.Stdout, os.Stderr))
 	}
 	ui.Changelog = changelog
 	setUpPlatform()

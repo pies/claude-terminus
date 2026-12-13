@@ -434,17 +434,24 @@ func withIDs(text string, random func() string) (string, bool) {
 			have[m[4]] = true
 		}
 	}
-	changed := false
+	changed, used := false, map[string]bool{}
 	for n, l := range all {
 		m := lineRE.FindStringSubmatch(tidy(l))
-		if m == nil || m[4] != "" {
+		if m == nil {
 			continue
 		}
-		id := random()
+		if m[4] != "" && !used[m[4]] {
+			used[m[4]] = true
+			continue
+		}
+		id := random() // none yet, or the one of a line before (copied with it)
 		for have[id] {
 			id = random()
 		}
-		have[id], changed = true, true
+		have[id], used[id], changed = true, true, true
+		if m[4] != "" {
+			l = strings.TrimSuffix(strings.TrimRight(l, " "), idTail(m[4]))
+		}
 		all[n] = strings.TrimRight(l, " ") + idTail(id)
 	}
 	if !changed {
