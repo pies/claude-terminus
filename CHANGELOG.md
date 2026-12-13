@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a task Claude adds between a theme and its tasks without an indent goes in among them; it no longer splits the theme and takes its tasks.
 - To Do: tasks without a theme are together under "Other tasks", sorted like a theme.
 - To Do: a theme's heading takes one line at most; a longer one ends in "…", with all of it on hover. Claude names themes in at most 3 words, and shortens the longer ones there are.
 - To Do: double-click a task to start a session for it at once, without the box for details; the "!" of a task a check found not done does the same. Double-click a theme's heading to start one session for all its tasks. The session is asked "What should I do next?" ("…first?" for a theme).

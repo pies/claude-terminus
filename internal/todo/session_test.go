@@ -150,3 +150,12 @@ func TestStampByID(t *testing.T) {
 		t.Errorf("lost ID: %v", s.Seen)
 	}
 }
+
+func TestEditsKeepThemes(t *testing.T) {
+	old := "- Podcasts ^aaaa\n  - try artwork ^bbbb\n  - get a key ^cccc\n\n- Photos ^dddd\n  - sort them ^eeee\n"
+	got, err := applyEdits(old, "L1 + - Android Auto | on the phone\nL3 + - Shop\nL5 + - Garden\nL6 + - Books")
+	want := "- Podcasts ^aaaa\n  - Android Auto | on the phone\n  - try artwork ^bbbb\n  - get a key ^cccc\n\n- Shop\n\n- Photos ^dddd\n  - Garden\n  - sort them ^eeee\n\n- Books\n"
+	if err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+}

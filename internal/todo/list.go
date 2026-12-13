@@ -383,10 +383,30 @@ func applyEdits(old, edits string) (string, error) {
 			keep(l)
 		}
 		for _, a := range add[n] {
+			// A new line without an indent between a theme and its tasks would take them from
+			// it: it goes in among them.
+			if !strings.HasPrefix(a, " ") {
+				a = nextIndent(all, n, set, drop) + a
+			}
 			keep(a)
 		}
 	}
 	return strings.Join(out, "\n") + "\n", nil
+}
+
+// nextIndent is the indent of the line that stays after line n.
+func nextIndent(all []string, n int, set map[int]string, drop map[int]bool) string {
+	for j := n + 1; j <= len(all); j++ {
+		l := all[j-1]
+		if drop[j] || strings.TrimSpace(l) == "" {
+			continue
+		}
+		if text, ok := set[j]; ok && strings.HasPrefix(text, " ") {
+			l = text
+		}
+		return l[:len(l)-len(strings.TrimLeft(l, " "))]
+	}
+	return ""
 }
 
 // --- IDs ---------------------------------------------------------------------------------
