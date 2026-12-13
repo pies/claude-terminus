@@ -314,6 +314,7 @@ func (w *Window) actions() {
 			f.startSearch()
 		}
 	})
+	withTab("reload-session", (*Conversation).reload)
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)

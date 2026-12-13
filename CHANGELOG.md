@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- **Reload Session** in a tab's menu (right click) starts Claude again for the session, which goes on where it was, with its settings, MCP servers, skills and CLAUDE.md files read again.
 - To Do keeps Claude's list in a database (SQLite) of its own, not in the Markdown file notes-claude.md, so it can keep more about each task later. At the first start the app takes the tasks from the file and renames it to notes-claude.md.imported. Other sessions change the list with `claude-terminus todo` (`list`, `add [--under THEME] TEXT`, `edit ID TEXT`, `done ID`); it picks the list of the project whose folder the session gives with `--dir` (else the current folder).
 - To Do: tasks and their details start with a capital letter, as a sentence does (names like "iPhone" and file names stay as they are). Claude writes them so too.
 - To Do: a task Claude adds between a theme and its tasks without an indent goes in among them; it no longer splits the theme and takes its tasks.

@@ -46,7 +46,7 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
 		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
-		{{"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
+		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()

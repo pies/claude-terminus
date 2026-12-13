@@ -532,6 +532,17 @@ func (c *Conversation) moveTo(dir string) {
 	}
 }
 
+// reload starts claude again for this conversation, which goes on where it was: it reads its
+// settings, MCP servers, skills and CLAUDE.md files again.
+func (c *Conversation) reload() {
+	if c.proc != nil {
+		c.restart()
+		return
+	}
+	c.resume = c.Resumable()
+	c.start()
+}
+
 func (c *Conversation) restart() {
 	p := c.proc
 	c.stale, c.proc = false, nil
