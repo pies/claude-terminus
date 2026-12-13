@@ -408,17 +408,16 @@ func (w *Window) openSession(i *claude.SessionInfo, account, model string, place
 	place(c)
 }
 
-// newHere starts a session at once, in the folder of the current tab, with the project's
-// account or else the tab's.
+// newHere starts a session at once, in the project's folder (without a project, the current
+// tab's), with the project's account or else the tab's.
 func (w *Window) newHere() {
 	cwd, account := claude.Home, w.Account()
-	if f := w.projectFolder(); f != "" {
-		cwd = f
-	}
 	if c := w.current(); c != nil && w.project == nil {
 		account = c.Account
 	}
-	if t := w.tab(); t != nil && claude.IsDir(t.folder()) {
+	if f := w.projectFolder(); f != "" {
+		cwd = f
+	} else if t := w.tab(); t != nil && claude.IsDir(t.folder()) {
 		cwd = t.folder()
 	}
 	w.OpenNew(cwd, account, "")

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- **New Session Here** (and its shortcut) starts the session in the project's folder, not in the folder of the tab you are in; without a project, still in that tab's.
 - To Do: a task Claude adds after a theme's last task goes in that theme, not under "Other tasks", and each update moves tasks from "Other tasks" into the theme of their project or work.
 - To Do: the spinner that takes the update button's place while the list updates is as wide as the button, so the search and the switch next to it no longer move.
 - **Reload Session** in a tab's menu (right click) starts Claude again for the session, which goes on where it was, with its settings, MCP servers, skills and CLAUDE.md files read again.
