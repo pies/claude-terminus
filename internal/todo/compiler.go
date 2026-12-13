@@ -126,11 +126,16 @@ type Compiler struct {
 	text                                                     string    // the list, as kept
 	version                                                  int       // one more at each change of it
 	jiraAt, linksAt, retryAt, triedAt, pokedAt               time.Time
+	talks                                                    map[string]taskTalk // tasks' sessions, by ID
+	quick                                                    func(system, message string) (string, error)
 }
 
 func NewCompiler(c *Config) *Compiler {
 	t := &Compiler{Config: c}
 	t.ask = t.askClaude
+	t.quick = func(system, message string) (string, error) {
+		return t.runClaude("haiku", system, message, 2*time.Minute)
+	}
 	t.moveOld()
 	claude.ReadJSON(t.stateFile(), &t.State)
 	t.open()

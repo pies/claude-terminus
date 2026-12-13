@@ -868,6 +868,10 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 		if len(links) > 0 {
 			top.Append(column(links))
 		}
+		if dot := v.sessionDot(it); dot != nil {
+			dot.SetVAlign(gtk.AlignCenter)
+			top.Append(dot)
+		}
 		box.Append(top)
 		if folded {
 			return box
@@ -1041,15 +1045,9 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 		v.redraw()
 	}
-	if c := v.app.session(v.list.SessionOf(it.ID)); c != nil {
-		// The task's session is open: a dot shows whether Claude works on it or waits for you.
-		st := c.taskState()
-		tip := map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}[st]
-		b := iconButton("media-record-symbolic", tip+"\nClick to go there", func() { v.app.focus(c) })
-		b.AddCSSClass("todo-session")
-		b.AddCSSClass("todo-session-" + st)
-		b.SetVAlign(gtk.AlignStart)
-		row.Append(b)
+	if dot := v.sessionDot(it); dot != nil {
+		dot.SetVAlign(gtk.AlignStart)
+		row.Append(dot)
 	}
 	if todo.CanResolve(it) {
 		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
@@ -1372,6 +1370,21 @@ func (v *todoView) question(q todo.Question) *gtk.Box {
 	e.SetWidthChars(16)
 	buttons.Append(e)
 	return box
+}
+
+// sessionDot shows that the session of a task (or a theme) is open: whether Claude works on it
+// or waits for you. A click goes there. nil without one.
+func (v *todoView) sessionDot(it *todo.Item) *gtk.Button {
+	c := v.app.session(v.list.SessionOf(it.ID))
+	if c == nil {
+		return nil
+	}
+	st := c.taskState()
+	tip := map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}[st]
+	b := iconButton("media-record-symbolic", tip+"\nClick to go there", func() { v.app.focus(c) })
+	b.AddCSSClass("todo-session")
+	b.AddCSSClass("todo-session-" + st)
+	return b
 }
 
 // startWork opens a session that works on a task (or a theme), in the window of the list's

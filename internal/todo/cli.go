@@ -173,19 +173,7 @@ func (l *listDB) changeItem(id string, f func(mark, text string) (string, string
 // item is the item with the ID, if the list has it.
 func (l *listDB) item(id string) *Item {
 	text, _ := l.text()
-	var find func(items []*Item) *Item
-	find = func(items []*Item) *Item {
-		for _, it := range items {
-			if it.ID == id {
-				return it
-			}
-			if f := find(it.Children); f != nil {
-				return f
-			}
-		}
-		return nil
-	}
-	return find(Parse(text))
+	return findItem(Parse(text), id)
 }
 
 type project struct{ Name, Folder, Todo string }

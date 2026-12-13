@@ -1,14 +1,28 @@
 package todo
 
-import "time"
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"claude-terminus/internal/claude"
+)
 
 // A task's session: the last one started for it from the list. The Terminus MCP gives that
 // session the task's tools, and the list opens it again for the task.
 
 // LinkSession makes session the one that works on the item with the ID.
 func (t *Compiler) LinkSession(id, session string) {
-	if t.store != nil && id != "" {
-		t.store.link(id, session, time.Now().Unix())
+	if t.store == nil || id == "" {
+		return
+	}
+	t.store.link(id, session, time.Now().Unix())
+	if it := findItem(Parse(t.Text()), id); it != nil { // read from its start
+		if t.talks == nil {
+			t.talks = map[string]taskTalk{}
+		}
+		t.talks[session] = taskTalk{0, it.Text}
 	}
 }
 
@@ -18,4 +32,108 @@ func (t *Compiler) SessionOf(id string) string {
 		return ""
 	}
 	return t.store.sessionOf(id)
+}
+
+// When a task's session finishes a turn without changing the task itself, a quick call gives
+// the task new details from what was said: the status and the next step. It never ticks it.
+
+const taskPrompt = `You keep one task of a to-do list up to date. The message has the task, as "title | details", then what was said since its details were last written, in the Claude Code session that works on it. Answer with one line and nothing else: the task's new details, or SAME when what was said doesn't change them. The details are the status and what matters next, at most about 20 words, plain and lower-key, in short phrases joined by ";", starting with a capital letter. Leave out Jira keys and links: the app keeps them.`
+
+// taskTalk is how far a task's session was read, and the task's text then, by session.
+type taskTalk struct {
+	offset int64
+	text   string
+}
+
+// TaskSessionIdle is called when a session has finished a turn.
+func (t *Compiler) TaskSessionIdle(session string) {
+	if t.store == nil || t.check() {
+		return
+	}
+	id := t.store.taskOf(session)
+	path := claude.FindTranscript(session)
+	if id == "" || path == "" {
+		return
+	}
+	if t.talks == nil {
+		t.talks = map[string]taskTalk{}
+	}
+	last := t.talks[session]
+	said, end, err := claude.Talk(path, last.offset)
+	if err != nil {
+		return
+	}
+	it := findItem(Parse(t.Text()), id)
+	if it == nil || it.Done {
+		return
+	}
+	t.talks[session] = taskTalk{end, it.Text}
+	if last.text != "" && last.text != it.Text || len(said) == 0 {
+		return // the session (or an update) wrote the task itself
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Task: %s\n\n", it.Text)
+	for _, s := range said {
+		who := "Claude"
+		if s.User {
+			who = "User"
+		}
+		fmt.Fprintf(&b, "%s: %s\n", who, clip(s.Text, 1500))
+	}
+	message := b.String()
+	if r := []rune(message); len(r) > perSession {
+		message = "Task: " + it.Text + "\n\n[…] " + string(r[len(r)-perSession:])
+	}
+	go func() {
+		said, err := t.quick(taskPrompt, message)
+		t.Post(func() {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "claude-terminus: To Do task update:", err)
+				return
+			}
+			t.setDetails(session, id, it.Text, said)
+		})
+	}()
+}
+
+// setDetails puts new details into a task, if it is as it was when they were asked for.
+func (t *Compiler) setDetails(session, id, was, said string) {
+	details := strings.TrimSpace(strings.Trim(strings.TrimSpace(said), `"`))
+	if details == "" || strings.EqualFold(details, "same") || strings.Contains(details, "\n") {
+		return
+	}
+	text := t.Text()
+	if it := findItem(Parse(text), id); it == nil || it.Text != was || t.busy {
+		return // changed meanwhile, or an update is on: that one has the news
+	}
+	title, old := Split(was)
+	var refs []string
+	for _, k := range Key.FindAllString(old, -1) {
+		refs = append(refs, k)
+	}
+	refs = append(refs, MR.FindAllString(old, -1)...)
+	line := title + " | " + details
+	if len(refs) > 0 {
+		line += " - " + strings.Join(refs, " ")
+	}
+	changed, ok := changeItem(text, id, func(mark, _ string) (string, string) { return mark, line })
+	if !ok {
+		return
+	}
+	t.backup(text)
+	t.write(changed)
+	t.talks[session] = taskTalk{t.talks[session].offset, line}
+}
+
+// findItem is the item with the ID, among items and theirs.
+func findItem(items []*Item, id string) *Item {
+	for _, it := range items {
+		if it.ID == id {
+			return it
+		}
+		if f := findItem(it.Children, id); f != nil {
+			return f
+		}
+	}
+	return nil
 }

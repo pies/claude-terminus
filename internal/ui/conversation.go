@@ -23,6 +23,7 @@ import (
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/markdown"
+	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
 
@@ -819,9 +820,15 @@ func (c *Conversation) Changed() {
 	c.OnChange()
 	c.watched()
 	if st := c.taskState(); st != c.taskShown && theApp != nil {
+		was := c.taskShown
 		c.taskShown = st // a task it works on shows it
+		seen := map[*todo.Compiler]bool{}
 		for _, v := range theApp.todoViews() {
 			v.redraw()
+			if was == "working" && st == "open" && !seen[v.list] { // a turn is over: its task may move on
+				seen[v.list] = true
+				v.list.TaskSessionIdle(c.S.ID)
+			}
 		}
 	}
 	if c.stale {
