@@ -323,10 +323,11 @@ func (w *Window) newTodoView() *todoView {
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render(); searched() })
 	v.search.ConnectActivate(searchPop.Popdown)
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); searchPop.Popdown(); v.Focus() })
-	addPop.SetHAlign(gtk.AlignStart)  // it is near the left edge: it opens to the right
-	searchPop.SetHAlign(gtk.AlignEnd) // near the right one: to the left
+	addPop.SetHAlign(gtk.AlignStart)     // it is near the left edge: it opens to the right
+	searchPop.SetHAlign(gtk.AlignEnd)    // near the right one: to the left
+	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All, the search a flat one
+	v.find.AddCSSClass("flat")
 	for _, b := range []*gtk.MenuButton{v.add, v.find} {
-		b.AddCSSClass("flat")
 		b.SetVAlign(gtk.AlignCenter)
 	}
 
