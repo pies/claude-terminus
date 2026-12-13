@@ -42,8 +42,7 @@ type todoView struct {
 
 	status, errorText *gtk.Label
 	spinner           *adw.Spinner
-	refresh           *gtk.Button
-	updating          *gtk.Stack // refresh, or the spinner in its place
+	refresh           *gtk.Button // Update Now, in the menu
 	undo              *gtk.Button
 	search            *gtk.SearchEntry
 	add, find         *gtk.MenuButton   // they open the field to add a task, and the search
@@ -348,8 +347,6 @@ func (w *Window) newTodoView() *todoView {
 	shows.Append(v.pending)
 	shows.Append(v.all)
 
-	v.refresh = iconButton("view-refresh-symbolic", "Update now: read Jira, the notes and the sessions again", list.Refresh)
-	v.spinner.SetVisible(false)
 	pop, items := gtk.NewPopover(), vbox(0, "split-menu")
 	item := func(text string, f func()) *gtk.Button {
 		b := gtk.NewButton()
@@ -359,29 +356,33 @@ func (w *Window) newTodoView() *todoView {
 		items.Append(b)
 		return b
 	}
+	v.refresh = item("Update Now", list.Refresh)
+	v.refresh.SetTooltipText("Read Jira, the notes and the sessions again")
 	item("Open My Notes", func() { openPath(list.Source, 0, v) })
 	items.Append(separator())
 	v.undo = item("Undo Last Update", list.Undo)
 	pop.SetChild(items)
-	pop.ConnectShow(func() { v.undo.SetSensitive(list.CanUndo()) })
+	pop.ConnectShow(func() {
+		v.undo.SetSensitive(list.CanUndo())
+		v.refresh.SetSensitive(!list.Paused() && !list.Busy())
+	})
 	more := gtk.NewMenuButton()
 	more.SetIconName("view-more-symbolic")
 	more.AddCSSClass("flat")
 	more.SetVAlign(gtk.AlignCenter)
 	more.SetPopover(pop)
 
-	// The button and its spinner share one place of the button's size, so nothing moves when
-	// one takes the other's place.
-	v.spinner.SetVisible(true)
-	v.spinner.SetHAlign(gtk.AlignCenter)
+	// While the list updates, a spinner at the start of the line that says so.
+	v.spinner.SetVisible(false)
 	v.spinner.SetVAlign(gtk.AlignCenter)
-	v.updating = gtk.NewStack()
-	v.updating.AddChild(v.refresh)
-	v.updating.AddChild(v.spinner)
+	v.spinner.SetSizeRequest(12, 12)
+	statusRow := hbox(6)
+	statusRow.Append(v.spinner)
+	statusRow.Append(v.status)
 	bar := hbox(8, "todo-bar")
 	space := hbox(0)
 	space.SetHExpand(true)
-	for _, w := range []gtk.Widgetter{v.add, v.sortButton(), shows, space, v.find, v.updating, more} {
+	for _, w := range []gtk.Widgetter{v.add, v.sortButton(), shows, space, v.find, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -389,7 +390,7 @@ func (w *Window) newTodoView() *todoView {
 	page.SetMarginBottom(48)
 	page.SetMarginStart(20)
 	page.SetMarginEnd(20)
-	page.Append(v.status)
+	page.Append(statusRow)
 	page.Append(v.errorText)
 	page.Append(v.body)
 	clamp := adw.NewClamp()
@@ -526,12 +527,7 @@ func (v *todoView) showStatus() {
 	}
 	v.status.SetText(strings.Join(parts, " · "))
 	v.status.SetTooltipText(tip)
-	if t.Busy() {
-		v.updating.SetVisibleChild(v.spinner)
-	} else {
-		v.updating.SetVisibleChild(v.refresh)
-	}
-	v.refresh.SetSensitive(!t.Paused())
+	v.spinner.SetVisible(t.Busy())
 	v.errorText.SetVisible(t.Error != "")
 	v.errorText.SetText("Could not update the list: " + t.Error)
 }
