@@ -1007,15 +1007,15 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 		v.redraw()
 	}
-	start := iconButton("media-playback-start-symbolic", "Start a session for this (you can add details)", compose)
 	if todo.CanResolve(it) {
-		// A task with a Jira task or an MR: a hidden session checks whether it is done.
-		start = iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
+		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
+		// tasks have none (the menu starts a session for any).
+		start := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
 			func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
+		start.AddCSSClass("todo-go")
+		start.SetVAlign(gtk.AlignStart)
+		row.Append(start)
 	}
-	start.AddCSSClass("todo-go")
-	start.SetVAlign(gtk.AlignStart)
-	row.Append(start)
 	menu := gtk.NewGestureClick()
 	menu.SetButton(3)
 	menu.ConnectPressed(func(_ int, x, y float64) {
