@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- After you switch to another project with the selector at the top left, the window you left keeps its focus where it was (in the prompt), not on the selector.
 - A session started from a To Do task opens in another pane of the window, or in a new one next to the list, not over it.
 - The app tells GNOME which of its windows is which as soon as a window is on the screen, so the Claude Terminal extension puts it back on its screen after a restart (it opened where the pointer was).
 - To Do checks by itself whether a task is done when it names a Jira task and merge requests. Once its merge requests are merged and its Jira task has moved past you (or left your list), a session finds out, without asking and only by looking, whether the change is on production, works there, and is done in Jira. The task is ticked when it is. One task at a time, each at most once a day; a task that isn't done yet gets a line under it that says why ("Checked 12 Dec, not done: …"). A check shows as a card only while it runs or when it needs you. **Check If It's Done** in a task's menu (right click) runs that check on it now, in the background, for any task that names a Jira task or an MR. The ▶ button of such a task does the same; other tasks have none (the menu still starts a session for any task). While a check runs, a spinner takes its place; when it found the task not done, a "!" that starts a session for it, told what the check found.

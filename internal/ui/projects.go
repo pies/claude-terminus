@@ -140,10 +140,12 @@ func (w *Window) showProject() {
 func (w *Window) projectMenu() *gtk.Popover {
 	box, pop := vbox(0, "split-menu"), gtk.NewPopover()
 	pop.SetHAlign(gtk.AlignStart) // under the button, not out of the window to its left
-	run := w.refocus
+	run := func() {}
 	pop.ConnectClosed(func() {
 		// Later, when this window has the focus again: the shell gives it to a new one only then.
-		after(100, func() bool { run(); return false })
+		// This window gets its focus back in any case, also when the choice went to another
+		// one: when it is used again, the focus is where it was, not on this button.
+		after(100, func() bool { run(); w.refocus(); return false })
 	})
 	item := func(child gtk.Widgetter, f func()) {
 		b := gtk.NewButton()
