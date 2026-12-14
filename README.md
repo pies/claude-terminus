@@ -118,7 +118,7 @@ The list is updated while its tab is open, by a Claude without any tools. What i
 | `todo_list` | the list: themes, their tasks, each with its ID (`^k3f9`), and who it is from |
 | `todo_add` | adds a task, `text` ("title \| details"), under a `theme`; `from` (who asked for it), `via` (Slack, email, a meeting) and `link` (to the message) |
 | `todo_update` | new `details` or a whole new `text`, and `from`, `via` and `link` (`""` takes one away); `id` can be left out for the session's own task |
-| `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both; you get a notification when it happens |
+| `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both, or for another task to be done first (`after`, its ID); you get a notification when it happens |
 | `todo_done` | ticks a task |
 
 When the app is updated, running sessions get the new tools without a restart. Outside the app, `terminus todo --dir <folder>` reads and changes the list of that folder's project: `list`, `add`, `edit`, `done` (`terminus todo` with no command shows how).

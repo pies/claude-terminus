@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS events (
 	since    INTEGER NOT NULL,  -- when it was set
 	checked  INTEGER NOT NULL,  -- when a check last looked; 0: never
 	happened INTEGER NOT NULL,  -- when it happened; 0: not yet
-	note     TEXT NOT NULL      -- what the last check found
+	note     TEXT NOT NULL,     -- what the last check found
+	after    TEXT NOT NULL DEFAULT ''  -- the ID of a task that has to be done first; "": none
 );
 
 -- Where a task came from: who asked for it, and how ("from Marek via Slack").
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS origins (
 // What older databases need to be like the schema; each fails harmlessly once it was done.
 var storeMigrations = []string{
 	`ALTER TABLE origins ADD COLUMN link TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE events ADD COLUMN after TEXT NOT NULL DEFAULT ''`,
 }
 
 type store struct {

@@ -1630,6 +1630,9 @@ func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
 	line := hbox(4)
 	var text, tip string
 	switch {
+	case !e.Waiting() && e.What == "" && e.At.IsZero():
+		text = "✓ " + e.Label()
+		tip = "The task it waited for is done. ✕ when you have seen it."
 	case !e.Waiting() && e.What == "":
 		text = "⏰ " + e.Label()
 		tip = "The time it waited for came. ✕ when you have seen it."
@@ -1652,6 +1655,9 @@ func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
 				tip += ": " + e.Note
 			}
 		}
+	case e.At.IsZero():
+		text = "⏳ " + e.Label()
+		tip = "Waits for that task: you are told when it is ticked."
 	default:
 		text = "⏰ " + e.Label()
 		tip = "Waits for this time: you are told when it comes."
@@ -1687,11 +1693,37 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 	}
 	fail := wrapped("", "error")
 	fail.SetVisible(false)
+	// Or another task, to be done first: the open ones, by their titles.
+	ids, names := []string{""}, []string{"No other task first"}
+	var walk func(items []*todo.Item, theme string)
+	walk = func(items []*todo.Item, theme string) {
+		for _, o := range items {
+			if !o.Done && o.ID != "" && o.ID != it.ID && len(o.Children) == 0 {
+				t, _ := todo.Split(o.Text)
+				if theme != "" {
+					t = theme + ": " + t
+				}
+				ids, names = append(ids, o.ID), append(names, "After: "+bare(t))
+			}
+			name := theme
+			if len(o.Children) > 0 && o.Depth == 0 {
+				name, _ = todo.Split(o.Text)
+			}
+			walk(o.Children, name)
+		}
+	}
+	walk(todo.Parse(v.list.Text()), "")
+	after := gtk.NewDropDownFromStrings(names)
+	if i := slices.Index(ids, e.After); i > 0 {
+		after.SetSelected(uint(i))
+	}
+	after.SetTooltipText("A task to be done first: you are told when it is ticked")
 	box := vbox(8)
 	box.Append(when)
 	box.Append(what)
+	box.Append(after)
 	box.Append(fail)
-	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app; something to check is looked into every half hour, from that time on if there is one.")
+	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app, and so is a task to be done first; something to check is looked into every half hour, from then on.")
 	d.SetExtraChild(box)
 	d.AddResponse("cancel", "Cancel")
 	d.AddResponse("ok", "Wait")
@@ -1715,7 +1747,7 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 			}
 			at = t
 		}
-		v.list.SetEvent(it.ID, at, what.Text())
+		v.list.SetEvent(it.ID, at, what.Text(), ids[after.Selected()])
 	})
 	d.Present(v)
 	when.GrabFocus()
@@ -1738,6 +1770,9 @@ func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {
 	}
 	n := gio.NewNotification(title)
 	body := "It's time: " + e.Label()
+	if e.What == "" && e.At.IsZero() {
+		body = "Its turn: " + e.Label()
+	}
 	if e.What != "" {
 		body = "Happened: " + e.Label()
 		if e.Note != "" {

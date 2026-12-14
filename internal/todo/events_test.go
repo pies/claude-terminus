@@ -41,8 +41,8 @@ func TestEvents(t *testing.T) {
 	tasks := Parse(c.Text())[0].Children
 	release, bakery := tasks[0].ID, tasks[1].ID
 	now := time.Now()
-	c.SetEvent(bakery, now.Add(time.Hour), "")
-	c.SetEvent(release, time.Time{}, "shop 1.2 on production")
+	c.SetEvent(bakery, now.Add(time.Hour), "", "")
+	c.SetEvent(release, time.Time{}, "shop 1.2 on production", "")
 
 	if due := c.DueEvents(now); len(due) != 0 {
 		t.Errorf("due early: %v", due)
@@ -81,5 +81,31 @@ func TestEvents(t *testing.T) {
 	c.ClearEvent(release)
 	if len(c.Events()) != 1 {
 		t.Errorf("%v", c.Events())
+	}
+}
+
+func TestEventAfter(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(target, []byte("- Shop\n  - Release the shop | 1.2 on stage - ABC-1\n  - Tell the shop people\n"), 0o644)
+	c := NewCompiler(&Config{Target: target})
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	tasks := Parse(c.Text())[0].Children
+	release, tell := tasks[0], tasks[1]
+	c.SetEvent(tell.ID, time.Time{}, "", release.ID)
+	e := c.Events()[tell.ID]
+	if e.Label() != "after “Release the shop”" || e.AfterDone {
+		t.Fatalf("%q %+v", e.Label(), e)
+	}
+	if due := c.DueEvents(time.Now()); len(due) != 0 {
+		t.Fatal(due)
+	}
+	c.Toggle(release, "Shop")
+	if due := c.DueEvents(time.Now()); len(due) != 1 || due[0].Item != tell.ID {
+		t.Fatalf("%+v", due)
+	}
+	if e := c.Events()[tell.ID]; e.Waiting() {
+		t.Error("still waiting")
 	}
 }

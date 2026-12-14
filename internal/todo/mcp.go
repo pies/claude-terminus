@@ -176,10 +176,11 @@ var mcpTools = []map[string]any{
 		"via":     viaArg + "; \"\" takes it away",
 		"link":    linkArg + "; \"\" takes it away",
 	}, nil),
-	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on. The app tells the user when it happens: a time when it comes, the rest by a check every half hour. Neither until nor for: the task waits for nothing.", map[string]string{
+	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on; or another task to be done first (after), alone or with the others. The app tells the user when it happens: a time when it comes, a task when it is ticked, the rest by a check every half hour. None of them: the task waits for nothing.", map[string]string{
 		"id":    "the task's ID; without one, the task this session was started for",
 		"until": "a local time: \"2026-12-16 09:00\", or a day: \"2026-12-16\"",
 		"for":   "what to wait for, so that a check can tell: the app or thing, the version or state, and where",
+		"after": "the ID of another task (^k3f9) that has to be done first: the app tells the user when it is ticked",
 	}, nil),
 	tool("todo_done", "Ticks an item of the To Do list as done, once the work is finished (merged and released where that is the user's way).", map[string]string{
 		"id": "the item's ID; without one, the task this session was started for",
@@ -329,16 +330,25 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 			return "", fmt.Errorf("no item has the ID %s", id)
 		}
 		what := strings.Join(strings.Fields(args["for"]), " ")
-		if at.IsZero() && what == "" {
+		after := strings.TrimPrefix(strings.TrimSpace(args["after"]), "^")
+		if after != "" {
+			if after == id {
+				return "", errors.New("a task can't wait for itself")
+			}
+			if a := l.item(after); a == nil {
+				return "", fmt.Errorf("no item has the ID %s", after)
+			}
+		}
+		if at.IsZero() && what == "" && after == "" {
 			l.s.clearEvent(id)
 			log(id, title(id))
 			return "^" + id + " waits for nothing now.", nil
 		}
-		if err := l.s.setEvent(Event{Item: id, At: at, What: what}); err != nil {
+		if err := l.s.setEvent(Event{Item: id, At: at, What: what, After: after}); err != nil {
 			return "", err
 		}
 		log(id, title(id))
-		return "^" + id + " waits for " + (Event{At: at, What: what}).Label() + ".", nil
+		return "^" + id + " waits for " + l.s.events()[id].Label() + ".", nil
 	case "todo_done":
 		if err := l.done(id); err != nil {
 			return "", err

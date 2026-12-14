@@ -26,6 +26,14 @@ type Event struct {
 	What                     string    // something to check; "": none
 	Since, Checked, Happened time.Time
 	Note                     string // what the last check found
+	After                    string // the ID of a task that has to be done first; "": none
+	AfterText                string // that task's text; "" when it is no longer on the list
+	AfterDone                bool   // that task is done, or no longer on the list
+}
+
+// ready: its time came, and the task it waits for is done.
+func (e Event) ready(now time.Time) bool {
+	return !now.Before(e.At) && (e.After == "" || e.AfterDone)
 }
 
 // Waiting: it has not happened yet.
@@ -40,13 +48,28 @@ func (e Event) Label() string {
 			when = e.At.Format("Mon 2 Jan")
 		}
 	}
+	var label string
 	switch {
 	case e.What != "" && when != "":
-		return e.What + " (from " + when + ")"
+		label = e.What + " (from " + when + ")"
 	case e.What != "":
-		return e.What
+		label = e.What
+	default:
+		label = when
 	}
-	return when
+	if e.After != "" {
+		after := "another task"
+		if e.AfterText != "" {
+			after, _ = Split(e.AfterText)
+			after = strings.TrimSpace(Key.ReplaceAllString(MR.ReplaceAllString(after, ""), ""))
+		}
+		after = "after “" + after + "”"
+		if label == "" {
+			return after
+		}
+		return label + ", " + after
+	}
+	return label
 }
 
 var eventPrompt = `A task on my to-do list waits for something to happen: %q.
@@ -55,8 +78,8 @@ Find out whether it has happened, as far as read-only means allow: use the tools
 Start the Result line with "Happened." when it has, else with "Not yet.", then what you found in at most 10 words (when it happened, or where it stands).`
 
 func (s *store) setEvent(e Event) error {
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note) VALUES (?, ?, ?, ?, 0, 0, '')`,
-		e.Item, unix(e.At), e.What, time.Now().Unix())
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note, after) VALUES (?, ?, ?, ?, 0, 0, '', ?)`,
+		e.Item, unix(e.At), e.What, time.Now().Unix(), e.After)
 	return err
 }
 
@@ -73,7 +96,8 @@ func (s *store) eventChecked(item, note string, happened bool) {
 
 func (s *store) events() map[string]Event {
 	out := map[string]Event{}
-	rows, err := s.db.Query(`SELECT item, at, what, since, checked, happened, note FROM events`)
+	rows, err := s.db.Query(`SELECT e.item, e.at, e.what, e.since, e.checked, e.happened, e.note, e.after, COALESCE(i.text, ''), COALESCE(i.done, 1)
+		FROM events e LEFT JOIN items i ON i.id = e.after AND e.after != ''`)
 	if err != nil {
 		return out
 	}
@@ -81,7 +105,7 @@ func (s *store) events() map[string]Event {
 	for rows.Next() {
 		var e Event
 		var at, since, checked, happened int64
-		rows.Scan(&e.Item, &at, &e.What, &since, &checked, &happened, &e.Note)
+		rows.Scan(&e.Item, &at, &e.What, &since, &checked, &happened, &e.Note, &e.After, &e.AfterText, &e.AfterDone)
 		e.At, e.Since, e.Checked, e.Happened = fromUnix(at), fromUnix(since), fromUnix(checked), fromUnix(happened)
 		out[e.Item] = e
 	}
@@ -137,14 +161,14 @@ func (t *Compiler) Events() map[string]Event {
 
 // SetEvent makes a task wait for a time, or for something a check finds out, or both (what is
 // checked from that time on). Neither: it waits for nothing.
-func (t *Compiler) SetEvent(id string, at time.Time, what string) error {
+func (t *Compiler) SetEvent(id string, at time.Time, what, after string) error {
 	if t.store == nil {
 		return errors.New("no list")
 	}
 	what = strings.Join(strings.Fields(what), " ")
-	if at.IsZero() && what == "" {
+	if at.IsZero() && what == "" && after == "" {
 		t.store.clearEvent(id)
-	} else if err := t.store.setEvent(Event{Item: id, At: at, What: what}); err != nil {
+	} else if err := t.store.setEvent(Event{Item: id, At: at, What: what, After: after}); err != nil {
 		return err
 	}
 	t.version++ // the list sees the change at once
@@ -153,7 +177,7 @@ func (t *Compiler) SetEvent(id string, at time.Time, what string) error {
 }
 
 // ClearEvent: the task waits for nothing (or the user saw that it happened).
-func (t *Compiler) ClearEvent(id string) { t.SetEvent(id, time.Time{}, "") }
+func (t *Compiler) ClearEvent(id string) { t.SetEvent(id, time.Time{}, "", "") }
 
 // DueEvents marks the events whose time has come and that have nothing to check as happened,
 // and gives them, for the user to be told.
@@ -162,7 +186,7 @@ func (t *Compiler) DueEvents(now time.Time) (due []Event) {
 		return nil
 	}
 	for _, e := range t.store.events() {
-		if e.Waiting() && e.What == "" && !e.At.IsZero() && !now.Before(e.At) {
+		if e.Waiting() && e.What == "" && (!e.At.IsZero() || e.After != "") && e.ready(now) {
 			t.store.eventChecked(e.Item, "", true)
 			due = append(due, e)
 		}
@@ -188,7 +212,7 @@ func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
 	items := Parse(t.Text())
 	var next *Event
 	for _, e := range t.store.events() {
-		if !e.Waiting() || e.What == "" || now.Before(e.At) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
+		if !e.Waiting() || e.What == "" || !e.ready(now) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
 			continue
 		}
 		if it := findItem(items, e.Item); it == nil || it.Done {
