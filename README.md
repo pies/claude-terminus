@@ -111,6 +111,18 @@ The open items of your projects' `TODO.md` files are in the list too: those in `
 
 The list is updated while its tab is open, by a Claude without any tools. What is in these sources is sent to it.
 
+**The Terminus MCP**: each session the app starts gets the `terminus` MCP server (`terminus mcp`), with tools for the To Do list of its project. A session started for a task (from the list) knows that task: it keeps its details current and ticks it when the work is done.
+
+| Tool | |
+|---|---|
+| `todo_list` | the list: themes, their tasks, each with its ID (`^k3f9`), and who it is from |
+| `todo_add` | adds a task, `text` ("title \| details"), under a `theme`; `from` (who asked for it) and `via` (Slack, email, a meeting) |
+| `todo_update` | new `details` or a whole new `text`, and `from` and `via` (`""` takes one away); `id` can be left out for the session's own task |
+| `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both; you get a notification when it happens |
+| `todo_done` | ticks a task |
+
+When the app is updated, running sessions get the new tools without a restart. Outside the app, `terminus todo --dir <folder>` reads and changes the list of that folder's project: `list`, `add`, `edit`, `done` (`terminus todo` with no command shows how).
+
 ## Where things are
 
 | | |
