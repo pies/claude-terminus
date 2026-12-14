@@ -1217,13 +1217,21 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	}
 }
 
+// idOf is " ^k3f9", the item's ID as the Terminus MCP's tools know it; "" if it has none.
+func idOf(it *todo.Item) string {
+	if it.ID == "" {
+		return ""
+	}
+	return " ^" + it.ID
+}
+
 // brief is what a session started for a task is told.
 func (v *todoView) brief(it *todo.Item, theme string) string {
 	var out []string
 	var subs func(it *todo.Item, depth int)
 	subs = func(it *todo.Item, depth int) {
 		for _, c := range it.Children {
-			line := strings.Repeat("  ", depth) + "- " + c.Text
+			line := strings.Repeat("  ", depth) + "- " + c.Text + idOf(c)
 			if c.Done {
 				line += " (done)"
 			}
@@ -1250,10 +1258,10 @@ func (v *todoView) brief(it *todo.Item, theme string) string {
 	whole := theme == "" && it.Depth == 0 && len(it.Children) > 0 // a theme, with all its tasks
 	switch {
 	case whole:
-		out = append(out, "Work on the tasks of this theme from my to-do list: "+it.Text, "Its tasks:")
+		out = append(out, "Work on the tasks of the theme"+idOf(it)+" from my to-do list: "+it.Text, "Its tasks:")
 		subs(it, 0)
 	default:
-		out = append(out, "Work on this task from my to-do list: "+it.Text)
+		out = append(out, "Work on the task"+idOf(it)+" from my to-do list: "+it.Text)
 		if theme != "" {
 			out = append(out, "It is under: "+theme)
 		}

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a session started for a task, or a task sent to a session, is told its ID ("Work on the task ^k3f9 …"), and its subitems' IDs, for the Terminus MCP's tools.
 - To Do: a click on a task's "not done" line, or on its ! button, checks again whether it is done (the ! button started a session; a double click on the task still does).
 - To Do: a theme clicked in the side list is the one it marks, also near the end of the list, where the page can't bring it to the top (it marked the theme at the top).
 - README: the Terminus MCP and its tools.
