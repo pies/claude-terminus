@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: tasks and themes can have a priority, P1 (the most urgent) to P5, shown as a coloured chip. Set it in a task's menu, by a right click on a theme's heading, in the Edit dialog, or through the Terminus MCP (`priority`). With any sort, what has a priority comes first, P1 before P2; a theme counts by its own priority, else its most urgent open task's.
 - To Do: when the sidebar is too narrow for its list of themes, a button first in its bar shows them in a popover; a click goes to one.
 - To Do is a sidebar now, not a tab: the ☑ button in the header (Ctrl+Shift+K) shows and hides it, its ⋮ menu moves it to the left or right and hides it, and you can drag it wider. A window keeps its side, width, and whether it shows. A To Do tab from before opens the sidebar, and a pane that only had that tab doesn't come back empty. Should a pane be left without tabs, it has a Close Pane button.
 - To Do: what the app keeps about each task (when it was first seen, when it was last checked, why it is not done) is in the list's database now, not in `state.json`. It moves there by itself.

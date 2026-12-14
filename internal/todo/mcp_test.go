@@ -157,3 +157,36 @@ func TestHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorities(t *testing.T) {
+	for in, want := range map[string]int{"P1": 1, "p3": 3, "5": 5, "": 0, "none": 0} {
+		if got, err := ParsePriority(in); err != nil || got != want {
+			t.Errorf("%q: %d %v", in, got, err)
+		}
+	}
+	if _, err := ParsePriority("P7"); err == nil {
+		t.Error("P7 is a priority")
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
+	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n"), 0o644)
+	c := NewCompiler(LoadConfig())
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	task := Parse(c.Text())[0].Children[0]
+	t.Setenv(EnvList, target)
+	t.Setenv(EnvSession, "")
+	var out strings.Builder
+	MCP(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"`+task.ID+`","priority":"P2"}}}`+"\n"+
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_list","arguments":{}}}`+"\n"), &out, dir)
+	if c.Priorities()[task.ID] != 2 || !strings.Contains(out.String(), `Fix totals [P2] ^`+task.ID) {
+		t.Errorf("%v %s", c.Priorities(), out.String())
+	}
+	c.SetPriority(task.ID, 0)
+	if _, ok := c.Priorities()[task.ID]; ok {
+		t.Error("not taken away")
+	}
+}

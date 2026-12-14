@@ -56,8 +56,42 @@ func (v *todoView) sortButton() *gtk.DropDown {
 	return d
 }
 
-// sorted is the list in the order chosen, a copy.
+// sorted is the list in the order chosen, a copy; with any order, what has a priority comes first.
 func (v *todoView) sorted(items []*todo.Item) []*todo.Item {
+	return prioritized(v.ordered(items), v.list.Priorities())
+}
+
+// prioritized puts the items with a priority first, P1 before P2 and so on, and keeps the order
+// of the rest, at each level. A theme goes by its own priority, else by its most urgent open task's.
+func prioritized(items []*todo.Item, prio map[string]int) []*todo.Item {
+	if len(prio) == 0 {
+		return items
+	}
+	var of func(it *todo.Item) int
+	of = func(it *todo.Item) int {
+		if p := prio[it.ID]; p > 0 {
+			return p
+		}
+		best := 6 // none
+		for _, c := range it.Children {
+			if !c.Done {
+				best = min(best, of(c))
+			}
+		}
+		return best
+	}
+	out := slices.Clone(items)
+	for _, it := range out {
+		if len(it.Children) > 0 {
+			it.Children = prioritized(it.Children, prio)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *todo.Item) int { return of(a) - of(b) })
+	return out
+}
+
+// ordered is the list in the order chosen, a copy.
+func (v *todoView) ordered(items []*todo.Item) []*todo.Item {
 	s := &v.list.State
 	switch sort := sortOf(s.Sort); sort {
 	case "smallest", "biggest":

@@ -37,3 +37,19 @@ func TestRank(t *testing.T) {
 		t.Error("the list itself was changed")
 	}
 }
+
+func TestPrioritized(t *testing.T) {
+	items := todo.Parse("- Shop ^aaaa\n  - Totals ^bbbb\n  - Search ^cccc\n\n- Home ^dddd\n  - Plants ^eeee\n\n- Garden ^ffff\n  - Weeds ^gggg\n")
+	got := prioritized(items, map[string]int{"cccc": 3, "eeee": 1, "ffff": 2})
+	var order []string
+	for _, it := range got {
+		order = append(order, it.ID)
+		for _, c := range it.Children {
+			order = append(order, " "+c.ID)
+		}
+	}
+	// Home (its task is P1), Garden (P2 itself), Shop (its task P3), with Search before Totals
+	if want := "dddd, eeee,ffff, gggg,aaaa, cccc, bbbb"; strings.Join(order, ",") != want {
+		t.Errorf("%s", strings.Join(order, ","))
+	}
+}

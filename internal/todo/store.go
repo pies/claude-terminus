@@ -81,6 +81,12 @@ CREATE TABLE IF NOT EXISTS history (
 );
 CREATE INDEX IF NOT EXISTS history_item ON history (item, at);
 
+-- An item's priority: 1 (P1, the most urgent) to 5. Most have none.
+CREATE TABLE IF NOT EXISTS priorities (
+	item TEXT PRIMARY KEY,
+	p    INTEGER NOT NULL
+);
+
 -- What the app keeps about each task besides its text, by its key ("^" and its ID); see tasks.go.
 CREATE TABLE IF NOT EXISTS tasks (
 	key         TEXT PRIMARY KEY,

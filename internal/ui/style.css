@@ -152,3 +152,14 @@ button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_
 button.todo-shown { background-color: alpha(currentColor, 0.12); }
 button.todo-attention { color: @accent_color; }
 .todo-side { background-color: @view_bg_color; }
+/* Priorities: P1 the most urgent. */
+.todo-prio { font-size: 0.75em; font-weight: bold; padding: 0 5px; border-radius: 4px; margin-top: 2px; }
+.todo-p1 { background-color: @error_bg_color; color: @error_fg_color; }
+.todo-p2 { background-color: @warning_bg_color; color: @warning_fg_color; }
+.todo-p3 { background-color: alpha(@warning_bg_color, 0.45); }
+.todo-p4 { background-color: alpha(@accent_bg_color, 0.3); }
+.todo-p5 { background-color: alpha(currentColor, 0.12); }
+.todo-prio-row { margin: 2px 6px; }
+.todo-prio-row button { min-width: 0; padding: 2px 7px; font-weight: normal; }
+.todo-prio-row button.todo-prio-now { background-color: alpha(@accent_bg_color, 0.35); font-weight: bold; }
+.todo-prio-head { margin-top: 0; margin-right: 6px; }

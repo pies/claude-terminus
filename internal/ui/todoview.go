@@ -673,7 +673,7 @@ func (v *todoView) render() {
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
 	}
-	shown += fmt.Sprint(t.Events(), t.Origins())
+	shown += fmt.Sprint(t.Events(), t.Origins(), t.Priorities())
 	for c := range v.app.conversations() { // the sessions of tasks
 		shown += c.S.ID + c.taskShown
 	}
@@ -964,6 +964,27 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			dot.SetVAlign(gtk.AlignCenter)
 			top.Append(dot)
 		}
+		if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
+			chip.SetVAlign(gtk.AlignCenter)
+			chip.AddCSSClass("todo-prio-head")
+			top.Prepend(chip)
+		}
+		theme := it
+		menu := gtk.NewGestureClick() // a right click: its priority
+		menu.SetButton(3)
+		menu.ConnectPressed(func(_ int, x, y float64) {
+			pop, items := gtk.NewPopover(), vbox(0, "split-menu")
+			pop.SetHasArrow(false)
+			items.Append(label("Priority", "dim-label", "caption-heading", "menu-heading"))
+			items.Append(v.priorityRow(theme, pop.Popdown))
+			pop.SetChild(items)
+			pop.SetParent(top)
+			at := gdk.NewRectangle(int(x), int(y), 1, 1)
+			pop.SetPointingTo(&at)
+			pop.ConnectClosed(func() { idle(pop.Unparent) })
+			pop.Popup()
+		})
+		top.AddController(menu)
 		box.Append(top)
 		if folded {
 			return box
@@ -1119,7 +1140,16 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	l := wrapped("")
 	l.SetMarkup(urlMarkup(capital(bare(title))))
 	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
-	text.Append(l)
+	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
+		line := hbox(6)
+		chip.SetVAlign(gtk.AlignStart)
+		l.SetHExpand(true)
+		line.Append(chip)
+		line.Append(l)
+		text.Append(line)
+	} else {
+		text.Append(l)
+	}
 	if details = bare(details); details != "" {
 		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
 		d := wrapped("", "todo-more")
@@ -1385,6 +1415,8 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 		b.ConnectClicked(func() { pop.Popdown(); f() })
 		box.Append(b)
 	}
+	box.Append(v.priorityRow(it, pop.Popdown))
+	box.Append(separator())
 	item("Edit…", func() { v.askEdit(it, theme) })
 	item("History…", func() { v.showHistory(it) })
 	item("Copy", func() { copyText(v, it.Text) })
@@ -1758,6 +1790,44 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 	when.GrabFocus()
 }
 
+// priorityChip is a small coloured "P2" for an item's priority; nil for none.
+func priorityChip(p int) *gtk.Label {
+	if p < 1 || p > 5 {
+		return nil
+	}
+	l := label(fmt.Sprintf("P%d", p), "todo-prio", fmt.Sprintf("todo-p%d", p))
+	l.SetTooltipText(fmt.Sprintf("Priority %d of 5 (P1 is the most urgent)", p))
+	return l
+}
+
+// priorityRow sets an item's priority: P1 to P5, or none (–), the one it has marked.
+func (v *todoView) priorityRow(it *todo.Item, done func()) *gtk.Box {
+	row := hbox(2, "todo-prio-row")
+	now := v.list.Priorities()[it.ID]
+	for p := 1; p <= 6; p++ {
+		text, set := fmt.Sprintf("P%d", p), p
+		if p == 6 {
+			text, set = "–", 0
+		}
+		b := gtk.NewButtonWithLabel(text)
+		b.AddCSSClass("flat")
+		if set == now {
+			b.AddCSSClass("todo-prio-now")
+		}
+		if set == 0 {
+			b.SetTooltipText("No priority")
+		} else {
+			b.SetTooltipText(fmt.Sprintf("Priority %d of 5 (P1 is the most urgent)", set))
+		}
+		b.ConnectClicked(func() {
+			done()
+			v.later(func() { v.list.SetPriority(it.ID, set) })
+		})
+		row.Append(b)
+	}
+	return row
+}
+
 // showHistory shows what happened to a task, and who did it, the newest first.
 func (v *todoView) showHistory(it *todo.Item) {
 	title, _ := todo.Split(it.Text)
@@ -1842,11 +1912,16 @@ func (v *todoView) askEdit(it *todo.Item, theme string) {
 			at = len(names) - 1
 		}
 	}
+	prioF := adw.NewComboRow()
+	prioF.SetTitle("Priority")
+	prioF.SetModel(gtk.NewStringList([]string{"None", "P1 (the most urgent)", "P2", "P3", "P4", "P5"}))
+	prioF.SetSelected(uint(v.list.Priorities()[it.ID]))
 	themeF := adw.NewComboRow()
 	themeF.SetTitle("Theme")
 	themeF.SetModel(gtk.NewStringList(names))
 	themeF.SetSelected(uint(at))
 	rows.Append(themeF)
+	rows.Append(prioF)
 	whoF := field("From: who asked for it", o.Who)
 	viaF := field("Via: Slack, email, a meeting", o.Via)
 	linkF := field("Link: the message it came in", o.Link)
@@ -1875,6 +1950,9 @@ func (v *todoView) askEdit(it *todo.Item, theme string) {
 			was = ""
 		}
 		err := v.list.EditItem(it.ID, text, was, to, todo.Origin{Who: whoF.Text(), Via: viaF.Text(), Link: linkF.Text()})
+		if err == nil {
+			err = v.list.SetPriority(it.ID, int(prioF.Selected()))
+		}
 		if err != nil && v.win != nil {
 			v.win.say("Not saved", err.Error())
 		}

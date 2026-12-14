@@ -153,29 +153,32 @@ func modTime(path string) time.Time {
 }
 
 const (
-	fromArg = "who the task is from: the person who asked for it, by name (\"Marek\"), when it came from someone"
-	viaArg  = "how it came: \"Slack\", \"email\", \"Jira\", \"a meeting\", \"a call\""
-	linkArg = "a link to where it came from, when there is one: the Slack message, the email, the Jira comment"
+	fromArg     = "who the task is from: the person who asked for it, by name (\"Marek\"), when it came from someone"
+	viaArg      = "how it came: \"Slack\", \"email\", \"Jira\", \"a meeting\", \"a call\""
+	linkArg     = "a link to where it came from, when there is one: the Slack message, the email, the Jira comment"
+	priorityArg = "its priority, P1 (the most urgent) to P5, when the user gave one or it is clear (an outage, a deadline today); else leave it out"
 )
 
 const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
 
 var mcpTools = []map[string]any{
-	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\").", nil, nil),
+	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\"), and its priority, if it has one (\"[P2]\", P1 the most urgent).", nil, nil),
 	tool("todo_add", "Adds a task to the user's To Do list, under a theme. When someone asked for it, say who (from), how (via) and where (link), not in the text. "+itemFormat, map[string]string{
-		"text":  "the task: \"title | details\"",
-		"theme": "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
-		"from":  fromArg,
-		"via":   viaArg,
-		"link":  linkArg,
+		"text":     "the task: \"title | details\"",
+		"theme":    "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
+		"from":     fromArg,
+		"via":      viaArg,
+		"link":     linkArg,
+		"priority": priorityArg,
 	}, []string{"text"}),
 	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text, or who it is from and how it came. When the task now waits for something (a date, a deploy, a run), also call todo_wait: the details alone don't make the app watch for it. "+itemFormat, map[string]string{
-		"id":      "the item's ID; without one, the task this session was started for",
-		"details": "the new details: status and next step",
-		"text":    "the whole new text, \"title | details\", in place of details",
-		"from":    fromArg + "; \"\" takes it away",
-		"via":     viaArg + "; \"\" takes it away",
-		"link":    linkArg + "; \"\" takes it away",
+		"id":       "the item's ID; without one, the task this session was started for",
+		"details":  "the new details: status and next step",
+		"text":     "the whole new text, \"title | details\", in place of details",
+		"from":     fromArg + "; \"\" takes it away",
+		"via":      viaArg + "; \"\" takes it away",
+		"link":     linkArg + "; \"\" takes it away",
+		"priority": priorityArg + "; \"\" takes it away",
 	}, nil),
 	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on; or another task to be done first (after), alone or with the others. The app tells the user when it happens: a time when it comes, a task when it is ticked, the rest by a check every half hour. None of them: the task waits for nothing.", map[string]string{
 		"id":    "the task's ID; without one, the task this session was started for",
@@ -270,7 +273,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		text = withOrigins(text, l.s.origins())
+		text = withPriorities(withOrigins(text, l.s.origins()), l.s.priorities())
 		if t := s.task(l); t != "" {
 			text = "(This session's task is ^" + t + ".)\n\n" + text
 		}
@@ -282,6 +285,9 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		newID, found, err := l.add(args["theme"], args["text"])
 		if err != nil {
 			return "", err
+		}
+		if p, err := ParsePriority(args["priority"]); err == nil && p > 0 {
+			l.s.setPriority(newID, p)
 		}
 		if o := (Origin{clean(args["from"]), clean(args["via"]), clean(args["link"])}); o.Label() != "" {
 			l.s.setOrigin(newID, o)
@@ -295,17 +301,27 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		who, newWho := args["from"]
 		via, newVia := args["via"]
 		link, newLink := args["link"]
+		prio, newPrio := args["priority"]
 		if text := args["text"]; text != "" {
 			err = l.edit(id, text)
 		} else if details, ok := args["details"]; ok {
 			err = l.note(id, details)
-		} else if !newWho && !newVia && !newLink {
-			return "", errors.New("give details, text, from, via or link")
+		} else if !newWho && !newVia && !newLink && !newPrio {
+			return "", errors.New("give details, text, from, via, link or priority")
 		} else if l.item(id) == nil {
 			return "", fmt.Errorf("no item has the ID %s", id)
 		}
 		if err != nil {
 			return "", err
+		}
+		if newPrio {
+			p, err := ParsePriority(prio)
+			if err != nil {
+				return "", err
+			}
+			if err := l.s.setPriority(id, p); err != nil {
+				return "", err
+			}
 		}
 		if newWho || newVia || newLink {
 			o := l.s.origins()[id]
@@ -432,6 +448,9 @@ func (l *listDB) about(id string) (string, error) {
 		}
 		walk(it.Children, 0)
 	}
+	if p := l.s.priorities()[id]; p > 0 {
+		fmt.Fprintf(&b, "Priority: P%d\n", p)
+	}
 	if o, ok := l.s.origins()[id]; ok {
 		fmt.Fprintf(&b, "Where it came from: %s", o.Label())
 		if o.Link != "" {
@@ -457,4 +476,20 @@ func (l *listDB) about(id string) (string, error) {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// withPriorities puts each item's priority before its ID, on the list's lines: " [P2] ^k3f9".
+func withPriorities(text string, priorities map[string]int) string {
+	if len(priorities) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if at := strings.LastIndex(line, " ^"); at >= 0 {
+			if p := priorities[strings.TrimSpace(line[at+2:])]; p > 0 {
+				lines[i] = line[:at] + fmt.Sprintf(" [P%d]", p) + line[at:]
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
