@@ -140,6 +140,9 @@ func NewCompiler(c *Config) *Compiler {
 	t.moveOld()
 	claude.ReadJSON(t.stateFile(), &t.State)
 	t.open()
+	if t.store != nil && !t.store.loadTasks(&t.State) {
+		t.store.saveTasks(&t.State) // the first time: from state.json, which keeps it until its next save
+	}
 	t.takeOver()
 	t.endChecks()
 	if t.State.Offsets == nil {
@@ -221,7 +224,15 @@ func (t *Compiler) save() {
 		*list = slices.DeleteFunc(*list, func(e Entry) bool { return e.At < old })
 	}
 	s.Answers = slices.DeleteFunc(s.Answers, func(a answer) bool { return a.At < old })
-	data, err := json.Marshal(s)
+	kept := *s // what state.json has: the tasks' own data is in the database
+	if t.store != nil {
+		if err := t.store.saveTasks(s); err != nil {
+			t.Error = "its state could not be saved: " + err.Error()
+			return
+		}
+		kept.Seen, kept.SeenText, kept.Resolving, kept.NotDone = nil, nil, nil, nil
+	}
+	data, err := json.Marshal(kept)
 	if err == nil {
 		err = claude.WriteFile(t.stateFile(), data, 0o600)
 	}

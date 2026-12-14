@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: what the app keeps about each task (when it was first seen, when it was last checked, why it is not done) is in the list's database now, not in `state.json`. It moves there by itself.
 - To Do: each task has a history: what changed, when, and who did it (you, a session, the list's update, a check). **History…** in its menu shows it, and the Terminus MCP's new `todo_get` gives a session all there is about one task, its history too.
 - To Do: **Edit…** in a task's menu changes its title and details, moves it to another theme, and sets who it is from, how it came and the link to it.
 - To Do: a task can wait for another task to be done first: **Wait For…** has a list of the open tasks, and the Terminus MCP's `todo_wait` takes `after` (a task's ID). When that task is ticked, you are told, and the waiting task comes up in green.

@@ -79,7 +79,17 @@ CREATE TABLE IF NOT EXISTS history (
 	who  TEXT NOT NULL,
 	what TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS history_item ON history (item, at);`
+CREATE INDEX IF NOT EXISTS history_item ON history (item, at);
+
+-- What the app keeps about each task besides its text, by its key ("^" and its ID); see tasks.go.
+CREATE TABLE IF NOT EXISTS tasks (
+	key         TEXT PRIMARY KEY,
+	seen        REAL NOT NULL DEFAULT 0,   -- when it was first seen, Unix seconds
+	seen_text   TEXT NOT NULL DEFAULT '',  -- its text then
+	resolving   REAL NOT NULL DEFAULT 0,   -- when a session last checked whether it is done
+	not_done    TEXT NOT NULL DEFAULT '',  -- why that check found it not done
+	not_done_at REAL NOT NULL DEFAULT 0
+);`
 
 // What older databases need to be like the schema; each fails harmlessly once it was done.
 var storeMigrations = []string{
