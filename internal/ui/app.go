@@ -89,6 +89,9 @@ type windowState struct {
 	Height    int              `json:"height"`
 	Maximized bool             `json:"maximized,omitempty"`
 	Layout    *layoutState     `json:"layout,omitempty"`
+	TodoOpen  bool             `json:"todo_open,omitempty"`  // the To Do sidebar shows
+	TodoRight bool             `json:"todo_right,omitempty"` // it is at the right
+	TodoWidth int              `json:"todo_width,omitempty"`
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`
 	Tabs     []tabState `json:"tabs,omitempty"`

@@ -17,7 +17,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
 - **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). Nothing waits for it to start. The app asks for your YubiKey or passphrase in a strip under the header, when Claude needs it and you are there.
 - **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
-- **To Do** (optional): a list that Claude keeps up to date from your own notes, your sessions, and optionally Jira and GitLab.
+- **To Do** (optional): a sidebar with a list that Claude keeps up to date from your own notes, your sessions, and optionally Jira and GitLab.
 
 ![Project settings, Preferences, a permission request, usage limits and the project menu](docs/features.png)
 
@@ -109,7 +109,7 @@ The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. O
 
 The open items of your projects' `TODO.md` files are in the list too: those in `folder`, up to two levels below it, and where you had sessions in the last week. They are only read.
 
-The list is updated while its tab is open, by a Claude without any tools. What is in these sources is sent to it.
+To Do is a sidebar: the ☑ button in the header (Ctrl+Shift+K) shows and hides it, and its ⋮ menu moves it to the left or right. The list is updated once it was opened, also while it is hidden, by a Claude without any tools. What is in these sources is sent to it.
 
 **The Terminus MCP**: each session the app starts gets the `terminus` MCP server (`terminus mcp`), with tools for the To Do list of its project. A session started for a task (from the list) knows that task: it keeps its details current and ticks it when the work is done.
 

@@ -9,7 +9,7 @@ import (
 	"claude-terminus/internal/todo"
 )
 
-// The To Do tab sorts the list by when items came, or by the themes' sizes.
+// The To Do sidebar sorts the list by when items came, or by the themes' sizes.
 
 var todoSorts = []struct{ sort, text, tip string }{
 	{"", "Newest", "The items that came last on top"},

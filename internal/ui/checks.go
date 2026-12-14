@@ -33,8 +33,8 @@ func (a *App) endHidden(c *Conversation) {
 func (v *todoView) startCheck(q todo.Question) {
 	a, list := v.app, v.list
 	w := a.workWindow(list)
-	if w == nil && v.pane != nil {
-		w = v.pane.win
+	if w == nil {
+		w = v.win
 	}
 	if w == nil {
 		return
@@ -58,8 +58,8 @@ func (a *App) watchCheck(list *todo.Compiler, c *Conversation) {
 	id, s := c.S.ID, c.S
 	mark := func() {
 		for _, v := range a.todoViews() {
-			if p := v.pane; v.list == list && p != nil && !(p.win.IsActive() && p.tab() == tab(v)) {
-				p.view.Page(v).SetNeedsAttention(true)
+			if w := v.win; v.list == list && w != nil && !w.todoSeen() {
+				w.todoBtn.AddCSSClass("todo-attention")
 			}
 		}
 	}
@@ -119,8 +119,8 @@ func (a *App) checkSession(id string) *Conversation {
 // showCheck puts a check's session in a tab, or goes there.
 func (v *todoView) showCheck(k todo.Check) {
 	w := v.app.workWindow(v.list)
-	if v.pane != nil {
-		w = v.pane.win
+	if v.win != nil {
+		w = v.win
 	}
 	if w == nil {
 		return

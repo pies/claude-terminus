@@ -39,6 +39,15 @@ type Window struct {
 	closing    bool
 	force      bool
 	closeWaits bool // closes once nothing runs
+	// The To Do sidebar (todoside.go)
+	todo       *todoView // nil until it is first shown
+	side       *gtk.Paned
+	todoBox    *gtk.Box
+	mainBox    gtk.Widgetter
+	todoRight  bool // at the right, else the left
+	todoWide   int  // its width; 0: todoWidth
+	placing    bool // the sidebar is being put in place: its width is not the user's
+	todoWanted bool // a To Do tab came back from before it was a sidebar
 }
 
 func (a *App) newWindow() *Window {
@@ -69,7 +78,7 @@ func (a *App) newWindow() *Window {
 	if a.restartWaits {
 		idle(a.showUpdate)
 	}
-	w.todoBtn = iconButton("checkbox-checked-symbolic", w.app.withKey("To Do", "win.todo"), w.openTodo)
+	w.todoBtn = iconButton("checkbox-checked-symbolic", w.app.withKey("To Do", "win.todo"), w.toggleTodo)
 	w.todoBtn.SetVisible(w.todoList() != nil)
 	header.PackEnd(w.todoBtn)
 	empty := adw.NewStatusPage()
@@ -92,7 +101,7 @@ func (a *App) newWindow() *Window {
 	w.bugBar = newBugBar(w)
 	content.AddTopBar(w.bugBar)
 	w.toasts = adw.NewToastOverlay()
-	w.toasts.SetChild(newCopiedNote(w, w.stack))
+	w.toasts.SetChild(newCopiedNote(w, w.newSide(w.stack)))
 	clearSpanOnPress(w)
 	content.SetContent(w.toasts)
 	w.SetContent(content)
@@ -308,7 +317,7 @@ func (w *Window) actions() {
 	move := gio.NewSimpleAction("tab-to-window", glibv2.NewVariantType("s"))
 	move.ConnectActivate(func(v *glibv2.Variant) { w.tabToWindow(v.String()) })
 	w.AddAction(move)
-	add("todo", w.openTodo)
+	add("todo", w.toggleTodo)
 	add("search", func() {
 		if f, ok := w.tab().(interface{ startSearch() }); ok {
 			f.startSearch()
@@ -425,8 +434,8 @@ func (w *Window) newHere() {
 
 // seen takes the marks off the current tab.
 func (w *Window) seen() {
-	if v, ok := w.tab().(*todoView); ok && w.IsActive() {
-		v.pane.view.Page(v).SetNeedsAttention(false)
+	if w.todoSeen() {
+		w.todoBtn.RemoveCSSClass("todo-attention")
 	}
 	if c := w.current(); c != nil && w.IsActive() {
 		w.active.view.SelectedPage().SetNeedsAttention(false)
@@ -687,7 +696,8 @@ func (w *Window) state() windowState {
 			w.project.Remember(c.S.ID)
 		}
 	}
-	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active)}
+	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
+		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -704,10 +714,15 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
+	w.todoRight, w.todoWide = st.TodoRight, st.TodoWidth
+	w.placeSide()
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())
 		w.stack.SetVisibleChildName("tabs")
 		w.mark()
+	}
+	if st.TodoOpen || w.todoWanted { // or it was a tab
+		w.showTodo(false)
 	}
 	w.showTitle()
 	w.Present()

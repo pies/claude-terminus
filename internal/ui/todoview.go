@@ -32,13 +32,13 @@ const (
 	navFrom  = 700 // shown when the tab is at least this wide
 )
 
-// todoView is the To Do tab: what Claude needs from the user, then the list as themes with
+// todoView is the To Do sidebar: what Claude needs from the user, then the list as themes with
 // tasks to tick.
 type todoView struct {
 	*gtk.Box
 	app   *App
 	list  *todo.Compiler
-	pane  *pane
+	win   *Window // the window whose sidebar it is in; nil once it is not
 	entry *gtk.Entry
 
 	status, errorText *gtk.Label
@@ -99,22 +99,13 @@ func (a *App) todoChanged() {
 	a.todoConfig = nil
 	for _, w := range a.windows {
 		w.showProject()
-	}
-	for _, v := range a.todoViews() {
-		p := v.pane
-		if p == nil || p.win.todoList() == v.list {
-			continue
-		}
-		page := p.view.Page(v)
-		at, shown := p.view.PagePosition(page), page.Selected()
-		if n := p.win.newTodoView(); n != nil {
-			made := p.add(n, false)
-			p.view.ReorderPage(made, at)
+		if w.todo != nil && w.todo.list != w.todoList() {
+			shown := w.todoBox.Visible()
+			w.setTodo(nil)
 			if shown {
-				p.view.SetSelectedPage(made)
+				w.showTodo(false)
 			}
 		}
-		p.view.ClosePage(page)
 	}
 	a.Save()
 }
@@ -212,8 +203,8 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 			return w.project.Account
 		}
 		for _, v := range a.todoViews() {
-			if v.pane != nil && v.list == t {
-				return v.pane.win.Account()
+			if v.win != nil && v.list == t {
+				return v.win.Account()
 			}
 		}
 		return ""
@@ -246,36 +237,23 @@ func (a *App) workWindow(t *todo.Compiler) *Window {
 }
 
 func (a *App) todoViews() (out []*todoView) {
-	for _, t := range a.byTab {
-		if v, ok := t.(*todoView); ok {
-			out = append(out, v)
+	for _, w := range a.windows {
+		if w.todo != nil {
+			out = append(out, w.todo)
 		}
 	}
 	return out
 }
 
-// openTodo goes to the window's To Do tab, or opens it.
-func (w *Window) openTodo() {
-	for _, t := range w.tabs() {
-		if v, ok := t.(*todoView); ok && v.list == w.todoList() {
-			w.app.focus(v)
-			return
-		}
-	}
-	if w.todoList() == nil {
-		t := adw.NewToast("To Do has no to-do file yet: choose one in Preferences")
-		t.SetButtonLabel("Preferences")
-		t.ConnectButtonClicked(w.app.showPreferences)
-		w.toasts.AddToast(t)
-		return
-	}
-	if v := w.newTodoView(); v != nil {
-		p := w.firstPane()
-		p.view.SetSelectedPage(p.add(v, true))
-	}
+// noTodoFile says that To Do needs a file first.
+func (w *Window) noTodoFile() {
+	t := adw.NewToast("To Do has no to-do file yet: choose one in Preferences")
+	t.SetButtonLabel("Preferences")
+	t.ConnectButtonClicked(w.app.showPreferences)
+	w.toasts.AddToast(t)
 }
 
-// --- the tab ---------------------------------------------------------------------------
+// --- the view ---------------------------------------------------------------------------
 
 func (w *Window) newTodoView() *todoView {
 	a, list := w.app, w.todoList()
@@ -365,9 +343,21 @@ func (w *Window) newTodoView() *todoView {
 	v.refresh.SetTooltipText("Read Jira, the notes and the sessions again")
 	item("Open My Notes", func() { openPath(list.Source, 0, v) })
 	items.Append(separator())
+	side := item("", func() {
+		if v.win != nil {
+			v.win.moveTodo()
+		}
+	})
+	item("Hide To Do", func() {
+		if v.win != nil {
+			v.win.hideTodo()
+		}
+	})
+	items.Append(separator())
 	v.undo = item("Undo Last Update", list.Undo)
 	pop.SetChild(items)
 	pop.ConnectShow(func() {
+		side.Child().(*gtk.Label).SetText(map[bool]string{true: "Move to the Left", false: "Move to the Right"}[v.win != nil && v.win.todoRight])
 		v.undo.SetSensitive(list.CanUndo())
 		v.refresh.SetSensitive(!list.Paused() && !list.Busy())
 	})
@@ -453,8 +443,8 @@ func (w *Window) newTodoView() *todoView {
 	ticks := 0
 	v.ConnectDestroy(func() { open = false })
 	after(1000, func() bool {
-		if !open || v.pane == nil && ticks > 5 {
-			return false // the tab was closed
+		if !open || v.win == nil && ticks > 5 {
+			return false // it is no longer in a window
 		}
 		if now := list.Version(); now != seen {
 			seen = now
@@ -480,10 +470,6 @@ func (w *Window) newTodoView() *todoView {
 }
 
 func (v *todoView) Focus()           { v.add.GrabFocus() }
-func (v *todoView) folder() string   { return v.list.Folder }
-func (v *todoView) in() *pane        { return v.pane }
-func (v *todoView) leave()           { v.pane = nil }
-func (v *todoView) state() tabState  { return tabState{Todo: true} }
 func (v *todoView) startSearch()     { v.find.Popup() }
 func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
@@ -505,13 +491,6 @@ func (v *todoView) Label() string {
 		return fmt.Sprintf("To Do (%d)", n) // what waits for the user
 	}
 	return "To Do"
-}
-
-func (v *todoView) enter(p *pane) {
-	v.pane = p
-	page := p.view.Page(v)
-	page.SetTitle(v.Label())
-	page.SetIcon(gio.NewThemedIcon("checkbox-checked-symbolic"))
 }
 
 // --- showing it ------------------------------------------------------------------------
@@ -608,11 +587,8 @@ func (v *todoView) render() {
 	t := v.list
 	text := t.Text()
 	v.showStatus()
-	if v.pane != nil {
-		v.pane.view.Page(v).SetTitle(v.Label())
-		if v.pane.win.tab() == tab(v) {
-			v.pane.win.showTitle()
-		}
+	if v.win != nil { // the header's button says what waits for the user
+		v.win.todoBtn.SetTooltipText(v.win.app.withKey(v.Label(), "win.todo"))
 	}
 	v.pending.SetActive(t.State.HideDone)
 	v.all.SetActive(!t.State.HideDone)
@@ -1529,8 +1505,8 @@ func (v *todoView) sessionDot(it *todo.Item) *gtk.Button {
 // project. The task keeps it: unless fresh, its session goes on if it has one.
 func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) {
 	w := a.workWindow(from.list)
-	if w == nil && from.pane != nil {
-		w = from.pane.win
+	if w == nil {
+		w = from.win
 	}
 	if w == nil {
 		return
@@ -1560,27 +1536,8 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 	place(c)
 }
 
-// workPlace puts a task's session not over the list: in another pane of the window (the one
-// used last), else in a new one next to it.
-func workPlace(from *todoView, w *Window) placer {
-	here := from.pane
-	if here == nil || here.gone || here.win != w {
-		return w.inTab
-	}
-	var other *pane
-	for _, p := range w.layout.panes() {
-		if p != here && !p.gone && (other == nil || p == w.active) {
-			other = p
-		}
-	}
-	if other == nil {
-		return w.inSplit(here, gtk.OrientationHorizontal, false)
-	}
-	return func(c *Conversation) {
-		other.view.SetSelectedPage(other.add(c, true))
-		w.activate(other)
-	}
-}
+// workPlace puts a task's session in the pane used last.
+func workPlace(from *todoView, w *Window) placer { return w.inTab }
 
 // capital starts a theme with a capital letter, unless its first word is not a plain lowercase
 // word: a name written otherwise ("iPhone"), or a file or a site ("go.mod", "ninozaur.com").
@@ -1742,8 +1699,8 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 		if text := strings.TrimSpace(when.Text()); text != "" {
 			t, err := todo.ParseWhen(text, time.Now())
 			if err != nil {
-				if v.pane != nil {
-					v.pane.win.say("Not a time", err.Error())
+				if v.win != nil {
+					v.win.say("Not a time", err.Error())
 				}
 				return
 			}
@@ -1872,8 +1829,8 @@ func (v *todoView) askEdit(it *todo.Item, theme string) {
 			was = ""
 		}
 		err := v.list.EditItem(it.ID, text, was, to, todo.Origin{Who: whoF.Text(), Via: viaF.Text(), Link: linkF.Text()})
-		if err != nil && v.pane != nil {
-			v.pane.win.say("Not saved", err.Error())
+		if err != nil && v.win != nil {
+			v.win.say("Not saved", err.Error())
 		}
 	})
 	d.Present(v)

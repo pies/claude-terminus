@@ -72,7 +72,7 @@ list.launcher-list row { border-radius: 8px; }
 .file-document { padding: 18px 24px 60px 24px; }
 textview.file-text, textview.file-text > text { background: none; }
 .viewer-zoom { padding: 4px 10px; border-radius: 99px; }
-/* The To Do tab. */
+/* The To Do sidebar. */
 .todo-nav button { padding: 4px 10px; min-height: 20px; font-weight: normal; font-size: 1.08em; border-radius: 6px; opacity: 0.6; }
 .todo-nav button:hover { opacity: 1; }
 .todo-nav button.here { opacity: 1; font-weight: 600; color: @accent_color; background: none; }
@@ -148,3 +148,7 @@ button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_
 .todo-origin { font-style: italic; }
 .todo-event-happened { color: @success_color; opacity: 1; font-weight: bold; }
 .todo-row.todo-ready { background: alpha(@success_bg_color, 0.1); border-radius: 8px; }
+/* The To Do sidebar's button: on while it shows; in the accent colour when something waits for you there. */
+button.todo-shown { background-color: alpha(currentColor, 0.12); }
+button.todo-attention { color: @accent_color; }
+.todo-side { background-color: @view_bg_color; }

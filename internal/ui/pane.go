@@ -327,10 +327,8 @@ func (p *pane) add(t tab, after bool) *adw.TabPage {
 }
 
 func (p *pane) restore(t tabState) {
-	if t.Todo {
-		if v := p.win.newTodoView(); v != nil {
-			p.add(v, false)
-		}
+	if t.Todo { // the To Do tab, before it was a sidebar
+		p.win.todoWanted = true
 		return
 	}
 	if t.File != "" {
