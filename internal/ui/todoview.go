@@ -52,6 +52,10 @@ type todoView struct {
 	scroll            *gtk.ScrolledWindow
 	themes            []gtk.Widgetter // what the navigation's buttons go to
 	here              []*gtk.Button
+	navNames          []string // the side list's names and counts, for the button that shows them when it is hidden
+	navCounts         []int
+	navGo             []func() // what a click on each does: go to its theme
+	themesBtn         *gtk.MenuButton
 	went              int     // the theme last clicked in the side list; -1: none
 	wentAt            float64 // where the page went for it: while it stays there, that theme is marked
 
@@ -377,7 +381,45 @@ func (w *Window) newTodoView() *todoView {
 	bar := hbox(8, "todo-bar")
 	space := hbox(0)
 	space.SetHExpand(true)
-	for _, w := range []gtk.Widgetter{v.add, v.sortButton(), shows, space, v.find, more} {
+	// Narrow, the list has no side list of themes: this button shows them in a popover.
+	themesPop, themesList := gtk.NewPopover(), vbox(0, "todo-nav")
+	themesPop.SetChild(themesList)
+	themesPop.SetHAlign(gtk.AlignStart)
+	themesPop.ConnectShow(func() {
+		for c := themesList.FirstChild(); c != nil; c = themesList.FirstChild() {
+			themesList.Remove(c)
+		}
+		for i, name := range v.navNames {
+			i := i
+			line := hbox(12)
+			l := label(name)
+			l.SetHExpand(true)
+			l.SetXAlign(0)
+			l.SetEllipsize(pango.EllipsizeEnd)
+			l.SetMaxWidthChars(30)
+			line.Append(l)
+			line.Append(label(fmt.Sprint(v.navCounts[i]), "numeric", "todo-nav-count"))
+			b := gtk.NewButton()
+			b.AddCSSClass("flat")
+			b.SetChild(line)
+			if i < len(v.here) && v.here[i].HasCSSClass("here") {
+				b.AddCSSClass("here")
+			}
+			b.ConnectClicked(func() {
+				themesPop.Popdown()
+				if i < len(v.navGo) {
+					v.navGo[i]() // as a click in the side list
+				}
+			})
+			themesList.Append(b)
+		}
+	})
+	v.themesBtn = gtk.NewMenuButton()
+	v.themesBtn.SetIconName("view-list-symbolic")
+	v.themesBtn.SetTooltipText("Themes: go to one")
+	v.themesBtn.SetPopover(themesPop)
+	v.themesBtn.SetVAlign(gtk.AlignCenter)
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortButton(), shows, space, v.find, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -424,6 +466,7 @@ func (w *Window) newTodoView() *todoView {
 	set := func(on bool) func() {
 		return func() {
 			nav.SetVisible(on)
+			v.themesBtn.SetVisible(!on)
 			clamp.SetMarginStart(0)
 			if on {
 				clamp.SetMarginStart(navWidth)
@@ -645,7 +688,7 @@ func (v *todoView) render() {
 	}
 	opened := v.composer == nil && v.composing != ""
 	v.composer = nil
-	v.themes, v.here, v.went = nil, nil, -1
+	v.themes, v.here, v.went, v.navNames, v.navCounts, v.navGo = nil, nil, -1, nil, nil, nil
 	for _, b := range []*gtk.Box{v.body, v.nav} {
 		for c := b.FirstChild(); c != nil; c = b.FirstChild() {
 			b.Remove(c)
@@ -794,16 +837,19 @@ func (v *todoView) addNav(theme gtk.Widgetter, name string, count int) {
 	b.AddCSSClass("flat")
 	b.SetChild(line)
 	i := len(v.themes)
-	b.ConnectClicked(func() {
+	goThere := func() {
 		// A theme near the end can't come to the top of the page; it is marked all the same.
 		adj := v.scroll.VAdjustment()
 		to := max(adj.Lower(), min(v.top(theme)-12, adj.Upper()-adj.PageSize()))
 		v.went, v.wentAt = i, to
 		adj.SetValue(to)
 		v.showPlace()
-	})
+	}
+	b.ConnectClicked(goThere)
+	v.navGo = append(v.navGo, goThere)
 	v.themes = append(v.themes, theme)
 	v.here = append(v.here, b)
+	v.navNames, v.navCounts = append(v.navNames, name), append(v.navCounts, count)
 	v.nav.Append(b)
 }
 
