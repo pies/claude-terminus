@@ -1363,6 +1363,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 		b.ConnectClicked(func() { pop.Popdown(); f() })
 		box.Append(b)
 	}
+	item("Edit…", func() { v.askEdit(it, theme) })
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
 	e, waits := v.list.Events()[it.ID]
@@ -1751,6 +1752,78 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 	})
 	d.Present(v)
 	when.GrabFocus()
+}
+
+// askEdit changes a task: its title and details, its theme, and who it came from.
+func (v *todoView) askEdit(it *todo.Item, theme string) {
+	title, details := todo.Split(it.Text)
+	o := v.list.Origins()[it.ID]
+	rows := gtk.NewListBox()
+	rows.AddCSSClass("boxed-list")
+	rows.SetSelectionMode(gtk.SelectionNone)
+	field := func(name, text string) *adw.EntryRow {
+		e := adw.NewEntryRow()
+		e.SetTitle(name)
+		e.SetText(text)
+		e.SetActivatesDefault(true)
+		rows.Append(e)
+		return e
+	}
+	titleF := field("Task", title)
+	detailsF := field("Details", details)
+	// The themes, by their names; the one it is under first chosen.
+	names := []string{"No theme"}
+	at := 0
+	for _, t := range todo.Parse(v.list.Text()) {
+		if len(t.Children) == 0 || t.ID == it.ID {
+			continue
+		}
+		name, _ := todo.Split(t.Text)
+		name, _, _ = strings.Cut(name, " - ")
+		names = append(names, capital(strings.TrimSpace(name)))
+		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(theme)) {
+			at = len(names) - 1
+		}
+	}
+	themeF := adw.NewComboRow()
+	themeF.SetTitle("Theme")
+	themeF.SetModel(gtk.NewStringList(names))
+	themeF.SetSelected(uint(at))
+	rows.Append(themeF)
+	whoF := field("From: who asked for it", o.Who)
+	viaF := field("Via: Slack, email, a meeting", o.Via)
+	linkF := field("Link: the message it came in", o.Link)
+	d := adw.NewAlertDialog("Edit Task", "")
+	d.SetExtraChild(rows)
+	d.AddResponse("cancel", "Cancel")
+	d.AddResponse("ok", "Save")
+	d.SetResponseAppearance("ok", adw.ResponseSuggested)
+	d.SetDefaultResponse("ok")
+	d.SetCloseResponse("cancel")
+	d.ConnectResponse(func(r string) {
+		defer v.Focus()
+		if r != "ok" {
+			return
+		}
+		text := strings.TrimSpace(titleF.Text())
+		if d := strings.TrimSpace(detailsF.Text()); d != "" {
+			text += " | " + d
+		}
+		to := ""
+		if i := themeF.Selected(); i > 0 {
+			to = names[i]
+		}
+		was := theme
+		if at == 0 {
+			was = ""
+		}
+		err := v.list.EditItem(it.ID, text, was, to, todo.Origin{Who: whoF.Text(), Via: viaF.Text(), Link: linkF.Text()})
+		if err != nil && v.pane != nil {
+			v.pane.win.say("Not saved", err.Error())
+		}
+	})
+	d.Present(v)
+	titleF.GrabFocus()
 }
 
 // eventHappened tells the user that what a task waited for happened.

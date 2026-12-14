@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: **Edit…** in a task's menu changes its title and details, moves it to another theme, and sets who it is from, how it came and the link to it.
 - To Do: a task can wait for another task to be done first: **Wait For…** has a list of the open tasks, and the Terminus MCP's `todo_wait` takes `after` (a task's ID). When that task is ticked, you are told, and the waiting task comes up in green.
 - To Do: where a task came from can have a link (the Slack message, the email): the Terminus MCP's `link`, and a click on "from … via …" opens it.
 - To Do: the update links tasks to their Jira tasks and merge requests. A task with a Jira key gets your MRs whose title or branch has that key, and a task with an MR gets the keys in its title or branch. Claude also matches tasks to Jira tasks and MRs that are clearly about the same work.
