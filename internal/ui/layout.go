@@ -409,6 +409,10 @@ func (w *Window) build(st *layoutState) *node {
 	for _, t := range st.Tabs {
 		p.restore(t)
 	}
+	if p.view.NPages() == 0 { // its tabs didn't come back (a To Do tab opens the sidebar now)
+		p.gone = true
+		return nil
+	}
 	if st.Selected >= 0 && st.Selected < p.view.NPages() {
 		p.view.SetSelectedPage(p.view.NthPage(st.Selected))
 	}

@@ -75,6 +75,26 @@ func (w *Window) newPane() *pane {
 	p.SetSizeRequest(200, 120)
 	p.Append(p.bar)
 	p.Append(p.view)
+	// A pane without tabs closes by itself; should one stay empty, it has a button for that.
+	empty := adw.NewStatusPage()
+	empty.SetTitle("No Tabs Here")
+	closeBtn := gtk.NewButtonWithLabel("Close Pane")
+	closeBtn.SetHAlign(gtk.AlignCenter)
+	closeBtn.AddCSSClass("pill")
+	closeBtn.ConnectClicked(func() {
+		if !p.gone && p.view.NPages() == 0 {
+			w.remove(p)
+		}
+	})
+	empty.SetChild(closeBtn)
+	empty.SetVExpand(true)
+	empty.SetVisible(false)
+	p.Append(empty)
+	p.view.NotifyProperty("n-pages", func() {
+		none := p.view.NPages() == 0
+		empty.SetVisible(none)
+		p.view.SetVisible(!none)
+	})
 
 	focus := gtk.NewEventControllerFocus()
 	focus.ConnectEnter(func() { w.activate(p) })
