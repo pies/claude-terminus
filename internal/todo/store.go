@@ -56,6 +56,13 @@ CREATE TABLE IF NOT EXISTS events (
 	checked  INTEGER NOT NULL,  -- when a check last looked; 0: never
 	happened INTEGER NOT NULL,  -- when it happened; 0: not yet
 	note     TEXT NOT NULL      -- what the last check found
+);
+
+-- Where a task came from: who asked for it, and how ("from Marek via Slack").
+CREATE TABLE IF NOT EXISTS origins (
+	item TEXT PRIMARY KEY,
+	who  TEXT NOT NULL,  -- the person; "": not known
+	via  TEXT NOT NULL   -- the source: Slack, email, Jira, a meeting; "": not known
 );`
 
 type store struct {

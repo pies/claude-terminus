@@ -82,3 +82,43 @@ func TestMCP(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPOrigin(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
+	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n"), 0o644)
+	c := NewCompiler(LoadConfig())
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	t.Setenv(EnvList, target)
+	t.Setenv(EnvSession, "")
+	run := func(calls ...string) string {
+		var out strings.Builder
+		if err := MCP(strings.NewReader(strings.Join(calls, "\n")+"\n"), &out, dir); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	run(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"Check the refunds","theme":"Shop","from":"Marek","via":"Slack"}}}`)
+	var id string
+	for _, it := range Parse(c.Text())[0].Children {
+		if strings.HasPrefix(it.Text, "Check the refunds") {
+			id = it.ID
+		}
+	}
+	if got := c.Origins()[id]; got.Label() != "from Marek via Slack" {
+		t.Fatalf("%q %+v", id, got)
+	}
+	out := run(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"`+id+`","via":"email"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"todo_list","arguments":{}}}`)
+	if !strings.Contains(out, `Check the refunds (from Marek via email) ^`+id) {
+		t.Error(out)
+	}
+	run(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"` + id + `","from":"","via":""}}}`)
+	if _, ok := c.Origins()[id]; ok {
+		t.Error("origin not taken away")
+	}
+}

@@ -651,7 +651,7 @@ func (v *todoView) render() {
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
 	}
-	shown += fmt.Sprint(t.Events())
+	shown += fmt.Sprint(t.Events(), t.Origins())
 	for c := range v.app.conversations() { // the sessions of tasks
 		shown += c.S.ID + c.taskShown
 	}
@@ -1091,6 +1091,13 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		d.SetTooltipText(capital(details))
 		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
 		text.Append(d)
+	}
+	if o := v.list.Origins()[it.ID]; o.Label() != "" {
+		f := label(o.Label(), "todo-more", "todo-origin")
+		f.SetEllipsize(pango.EllipsizeEnd)
+		f.SetXAlign(0)
+		f.SetTooltipText("Who asked for it, and how")
+		text.Append(f)
 	}
 	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
 		text.Append(linkRow(links))

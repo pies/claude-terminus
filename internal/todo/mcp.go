@@ -151,18 +151,27 @@ func modTime(path string) time.Time {
 	return time.Time{}
 }
 
+const (
+	fromArg = "who the task is from: the person who asked for it, by name (\"Marek\"), when it came from someone"
+	viaArg  = "how it came: \"Slack\", \"email\", \"Jira\", \"a meeting\", \"a call\""
+)
+
 const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
 
 var mcpTools = []map[string]any{
-	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\").", nil, nil),
-	tool("todo_add", "Adds a task to the user's To Do list, under a theme. "+itemFormat, map[string]string{
+	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\").", nil, nil),
+	tool("todo_add", "Adds a task to the user's To Do list, under a theme. When someone asked for it, say who (from) and how (via), not in the text. "+itemFormat, map[string]string{
 		"text":  "the task: \"title | details\"",
 		"theme": "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
+		"from":  fromArg,
+		"via":   viaArg,
 	}, []string{"text"}),
-	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text. When the task now waits for something (a date, a deploy, a run), also call todo_wait: the details alone don't make the app watch for it. "+itemFormat, map[string]string{
+	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text, or who it is from and how it came. When the task now waits for something (a date, a deploy, a run), also call todo_wait: the details alone don't make the app watch for it. "+itemFormat, map[string]string{
 		"id":      "the item's ID; without one, the task this session was started for",
 		"details": "the new details: status and next step",
 		"text":    "the whole new text, \"title | details\", in place of details",
+		"from":    fromArg + "; \"\" takes it away",
+		"via":     viaArg + "; \"\" takes it away",
 	}, nil),
 	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on. The app tells the user when it happens: a time when it comes, the rest by a check every half hour. Neither until nor for: the task waits for nothing.", map[string]string{
 		"id":    "the task's ID; without one, the task this session was started for",
@@ -252,6 +261,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		text = withOrigins(text, l.s.origins())
 		if t := s.task(l); t != "" {
 			text = "(This session's task is ^" + t + ".)\n\n" + text
 		}
@@ -264,21 +274,40 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if o := (Origin{clean(args["from"]), clean(args["via"])}); o.Label() != "" {
+			l.s.setOrigin(newID, o)
+		}
 		log(newID, title(newID))
 		if args["theme"] != "" && !found {
 			return "Added on top, as ^" + newID + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
 		}
 		return "Added, as ^" + newID + ".", nil
 	case "todo_update":
+		who, newWho := args["from"]
+		via, newVia := args["via"]
 		if text := args["text"]; text != "" {
 			err = l.edit(id, text)
 		} else if details, ok := args["details"]; ok {
 			err = l.note(id, details)
-		} else {
-			return "", errors.New("give details or text")
+		} else if !newWho && !newVia {
+			return "", errors.New("give details, text, from or via")
+		} else if l.item(id) == nil {
+			return "", fmt.Errorf("no item has the ID %s", id)
 		}
 		if err != nil {
 			return "", err
+		}
+		if newWho || newVia {
+			o := l.s.origins()[id]
+			if newWho {
+				o.Who = clean(who)
+			}
+			if newVia {
+				o.Via = clean(via)
+			}
+			if err := l.s.setOrigin(id, o); err != nil {
+				return "", err
+			}
 		}
 		log(id, title(id))
 		return "Changed ^" + id + ".", nil
@@ -311,4 +340,25 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		return "Ticked ^" + id + ".", nil
 	}
 	return "", errors.New("no tool " + name)
+}
+
+// clean makes one line of what Claude gives.
+func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// withOrigins puts who each task is from before its ID, on the list's lines.
+func withOrigins(text string, origins map[string]Origin) string {
+	if len(origins) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		at := strings.LastIndex(line, " ^")
+		if at < 0 {
+			continue
+		}
+		if o, ok := origins[strings.TrimSpace(line[at+2:])]; ok && o.Label() != "" {
+			lines[i] = line[:at] + " (" + o.Label() + ")" + line[at:]
+		}
+	}
+	return strings.Join(lines, "\n")
 }
