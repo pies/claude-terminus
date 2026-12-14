@@ -41,7 +41,7 @@ func (o Options) args() []string {
 		id = "--resume"
 	}
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--permission-prompt-tool", "stdio", id, o.SessionID}
+		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--chrome", id, o.SessionID}
 	if !o.Resume && o.Fork != "" {
 		args = append(args, "--resume", o.Fork, "--fork-session")
 		if o.At != "" {
