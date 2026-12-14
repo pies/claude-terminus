@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a theme clicked in the side list is the one it marks, also near the end of the list, where the page can't bring it to the top (it marked the theme at the top).
 - README: the Terminus MCP and its tools.
 - To Do: a task can say who it is from and how it came ("from Marek via Slack"): sessions set it with the Terminus MCP's `todo_add` and `todo_update` (`from`, `via`), `todo_list` shows it, and the list shows it under the task.
 - Tabs: with split panes, the active pane's selected tab stands on the line under its tab bar, as a real tab, and the line has its colour; all other tabs still float.

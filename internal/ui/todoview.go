@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -51,6 +52,8 @@ type todoView struct {
 	scroll            *gtk.ScrolledWindow
 	themes            []gtk.Widgetter // what the navigation's buttons go to
 	here              []*gtk.Button
+	went              int     // the theme last clicked in the side list; -1: none
+	wentAt            float64 // where the page went for it: while it stays there, that theme is marked
 
 	drafts      map[string]string // texts being typed, by question or task
 	composing   string            // the task (with its theme) a session is being started for
@@ -666,7 +669,7 @@ func (v *todoView) render() {
 	}
 	opened := v.composer == nil && v.composing != ""
 	v.composer = nil
-	v.themes, v.here = nil, nil
+	v.themes, v.here, v.went = nil, nil, -1
 	for _, b := range []*gtk.Box{v.body, v.nav} {
 		for c := b.FirstChild(); c != nil; c = b.FirstChild() {
 			b.Remove(c)
@@ -814,7 +817,15 @@ func (v *todoView) addNav(theme gtk.Widgetter, name string, count int) {
 	b := gtk.NewButton()
 	b.AddCSSClass("flat")
 	b.SetChild(line)
-	b.ConnectClicked(func() { v.scroll.VAdjustment().SetValue(v.top(theme) - 12) })
+	i := len(v.themes)
+	b.ConnectClicked(func() {
+		// A theme near the end can't come to the top of the page; it is marked all the same.
+		adj := v.scroll.VAdjustment()
+		to := max(adj.Lower(), min(v.top(theme)-12, adj.Upper()-adj.PageSize()))
+		v.went, v.wentAt = i, to
+		adj.SetValue(to)
+		v.showPlace()
+	})
 	v.themes = append(v.themes, theme)
 	v.here = append(v.here, b)
 	v.nav.Append(b)
@@ -837,6 +848,11 @@ func (v *todoView) showPlace() {
 		if v.top(t) <= at+60 {
 			here = i
 		}
+	}
+	if v.went >= 0 && v.went < len(v.themes) && math.Abs(at-v.wentAt) < 1 {
+		here = v.went
+	} else {
+		v.went = -1 // the page moved on
 	}
 	for i, b := range v.here {
 		if i == here {
