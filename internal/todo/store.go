@@ -62,8 +62,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS origins (
 	item TEXT PRIMARY KEY,
 	who  TEXT NOT NULL,  -- the person; "": not known
-	via  TEXT NOT NULL   -- the source: Slack, email, Jira, a meeting; "": not known
+	via  TEXT NOT NULL,  -- the source: Slack, email, Jira, a meeting; "": not known
+	link TEXT NOT NULL DEFAULT ''  -- where it came from: the Slack message, the email
 );`
+
+// What older databases need to be like the schema; each fails harmlessly once it was done.
+var storeMigrations = []string{
+	`ALTER TABLE origins ADD COLUMN link TEXT NOT NULL DEFAULT ''`,
+}
 
 type store struct {
 	db   *sql.DB
@@ -82,6 +88,9 @@ func openStore(path string) (*store, error) {
 	if _, err := db.Exec(storeSchema); err != nil {
 		db.Close()
 		return nil, err
+	}
+	for _, m := range storeMigrations {
+		db.Exec(m)
 	}
 	st := &store{db: db}
 	st.seen, _ = st.version()

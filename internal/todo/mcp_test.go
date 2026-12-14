@@ -102,22 +102,22 @@ func TestMCPOrigin(t *testing.T) {
 		}
 		return out.String()
 	}
-	run(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"Check the refunds","theme":"Shop","from":"Marek","via":"Slack"}}}`)
+	run(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"Check the refunds","theme":"Shop","from":"Marek","via":"Slack","link":"https://slack.example/p1"}}}`)
 	var id string
 	for _, it := range Parse(c.Text())[0].Children {
 		if strings.HasPrefix(it.Text, "Check the refunds") {
 			id = it.ID
 		}
 	}
-	if got := c.Origins()[id]; got.Label() != "from Marek via Slack" {
+	if got := c.Origins()[id]; got.Label() != "from Marek via Slack" || got.Link != "https://slack.example/p1" {
 		t.Fatalf("%q %+v", id, got)
 	}
 	out := run(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"`+id+`","via":"email"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"todo_list","arguments":{}}}`)
-	if !strings.Contains(out, `Check the refunds (from Marek via email) ^`+id) {
+	if !strings.Contains(out, `Check the refunds (from Marek via email: https://slack.example/p1) ^`+id) {
 		t.Error(out)
 	}
-	run(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"` + id + `","from":"","via":""}}}`)
+	run(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"` + id + `","from":"","via":"","link":""}}}`)
 	if _, ok := c.Origins()[id]; ok {
 		t.Error("origin not taken away")
 	}

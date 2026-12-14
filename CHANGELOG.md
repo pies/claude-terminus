@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: where a task came from can have a link (the Slack message, the email): the Terminus MCP's `link`, and a click on "from … via …" opens it.
 - To Do: the update links tasks to their Jira tasks and merge requests. A task with a Jira key gets your MRs whose title or branch has that key, and a task with an MR gets the keys in its title or branch. Claude also matches tasks to Jira tasks and MRs that are clearly about the same work.
 - To Do: a session started for a task, or a task sent to a session, is told its ID ("Work on the task ^k3f9 …"), and its subitems' IDs, for the Terminus MCP's tools.
 - To Do: a click on a task's "not done" line, or on its ! button, checks again whether it is done (the ! button started a session; a double click on the task still does).

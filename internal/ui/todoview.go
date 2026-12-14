@@ -1109,10 +1109,17 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		text.Append(d)
 	}
 	if o := v.list.Origins()[it.ID]; o.Label() != "" {
-		f := label(o.Label(), "todo-more", "todo-origin")
+		f := label("", "todo-more", "todo-origin")
 		f.SetEllipsize(pango.EllipsizeEnd)
 		f.SetXAlign(0)
-		f.SetTooltipText("Who asked for it, and how")
+		if o.Link != "" { // a click opens where it came from
+			f.SetMarkup(`<a href="` + markdown.Escape(o.Link) + `">` + markdown.Escape(o.Label()) + `</a>`)
+			f.ConnectActivateLink(func(uri string) bool { openLink(uri, f); return true })
+			f.SetTooltipText("Who asked for it, and how: " + o.Link)
+		} else {
+			f.SetText(o.Label())
+			f.SetTooltipText("Who asked for it, and how")
+		}
 		text.Append(f)
 	}
 	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own

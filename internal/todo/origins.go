@@ -5,9 +5,9 @@ import "errors"
 // Where a task came from: the person who asked for it and how ("from Marek via Slack").
 // Sessions set it with the Terminus MCP; the list shows it under the task.
 
-// Origin is who a task is from and through what.
+// Origin is who a task is from, through what, and where that is (a link).
 type Origin struct {
-	Who, Via string
+	Who, Via, Link string
 }
 
 // Label is what the task shows of it.
@@ -19,22 +19,24 @@ func (o Origin) Label() string {
 		return "from " + o.Who
 	case o.Via != "":
 		return "via " + o.Via
+	case o.Link != "":
+		return "from elsewhere"
 	}
 	return ""
 }
 
 func (s *store) setOrigin(item string, o Origin) error {
-	if o.Who == "" && o.Via == "" {
+	if o.Who == "" && o.Via == "" && o.Link == "" {
 		_, err := s.db.Exec(`DELETE FROM origins WHERE item = ?`, item)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO origins (item, who, via) VALUES (?, ?, ?)`, item, o.Who, o.Via)
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO origins (item, who, via, link) VALUES (?, ?, ?, ?)`, item, o.Who, o.Via, o.Link)
 	return err
 }
 
 func (s *store) origins() map[string]Origin {
 	out := map[string]Origin{}
-	rows, err := s.db.Query(`SELECT item, who, via FROM origins`)
+	rows, err := s.db.Query(`SELECT item, who, via, link FROM origins`)
 	if err != nil {
 		return out
 	}
@@ -42,7 +44,7 @@ func (s *store) origins() map[string]Origin {
 	for rows.Next() {
 		var item string
 		var o Origin
-		rows.Scan(&item, &o.Who, &o.Via)
+		rows.Scan(&item, &o.Who, &o.Via, &o.Link)
 		out[item] = o
 	}
 	return out
