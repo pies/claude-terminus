@@ -1128,7 +1128,15 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		n := label("✗ "+why, "todo-more", "todo-not-done")
 		n.SetEllipsize(pango.EllipsizeEnd)
 		n.SetXAlign(0)
-		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nA session checks again after a day.")
+		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nClick to check again; else a session checks after a day.")
+		click := gtk.NewGestureClick()
+		click.ConnectReleased(func(int, float64, float64) {
+			if !v.list.Checking(it) { // once, also on a double click
+				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
+			}
+		})
+		n.AddController(click)
+		n.SetCursorFromName("pointer")
 		text.Append(n)
 	}
 	row.Append(text)
@@ -1156,7 +1164,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	if todo.CanResolve(it) {
 		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
 		// tasks have none (the menu starts a session for any). While it checks, a spinner; when
-		// it found the task not done, a button that starts a session for it.
+		// it found the task not done, a button that checks again.
 		why, _ := v.list.NotDoneWhy(it)
 		var start gtk.Widgetter
 		switch {
@@ -1168,7 +1176,8 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 			s.SetVAlign(gtk.AlignStart)
 			start = s
 		case why != "":
-			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to start a session for it", startNow)
+			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to check again (a double click on the task starts a session for it)",
+				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
 			b.AddCSSClass("todo-go")
 			b.AddCSSClass("todo-not-done-go")
 			b.SetVAlign(gtk.AlignStart)
