@@ -80,15 +80,25 @@ Start the Result line with "Happened." when it has, else with "Not yet.", then w
 func (s *store) setEvent(e Event) error {
 	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note, after) VALUES (?, ?, ?, ?, 0, 0, '', ?)`,
 		e.Item, unix(e.At), e.What, time.Now().Unix(), e.After)
+	if err == nil {
+		s.logged(e.Item, "waits for "+s.events()[e.Item].Label())
+	}
 	return err
 }
 
-func (s *store) clearEvent(item string) { s.db.Exec(`DELETE FROM events WHERE item = ?`, item) }
+func (s *store) clearEvent(item string) {
+	if r, _ := s.db.Exec(`DELETE FROM events WHERE item = ?`, item); r != nil {
+		if n, _ := r.RowsAffected(); n > 0 {
+			s.logged(item, "waits for nothing")
+		}
+	}
+}
 
 func (s *store) eventChecked(item, note string, happened bool) {
 	now := time.Now().Unix()
 	if happened {
 		s.db.Exec(`UPDATE events SET checked = ?, happened = ?, note = ? WHERE item = ?`, now, now, note, item)
+		s.logged(item, strings.TrimSuffix("what it waited for happened: "+note, ": "))
 	} else {
 		s.db.Exec(`UPDATE events SET checked = ?, note = ? WHERE item = ?`, now, note, item)
 	}
@@ -187,7 +197,7 @@ func (t *Compiler) DueEvents(now time.Time) (due []Event) {
 	}
 	for _, e := range t.store.events() {
 		if e.Waiting() && e.What == "" && (!e.At.IsZero() || e.After != "") && e.ready(now) {
-			t.store.eventChecked(e.Item, "", true)
+			t.store.as("app", func() { t.store.eventChecked(e.Item, "", true) })
 			due = append(due, e)
 		}
 	}
@@ -260,7 +270,7 @@ func (t *Compiler) eventResult(c *Check) (Event, bool) {
 	}
 	happened := strings.HasPrefix(strings.ToLower(strings.TrimLeft(c.Result, " *_")), "happened")
 	note := strings.TrimSpace(notYetRE.ReplaceAllString(c.Result, ""))
-	t.store.eventChecked(id, cmp.Or(note, c.Result), happened)
+	t.store.as("check", func() { t.store.eventChecked(id, cmp.Or(note, c.Result), happened) })
 	t.version++
 	e, ok := t.store.events()[id]
 	return e, ok && happened

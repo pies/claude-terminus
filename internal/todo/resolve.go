@@ -156,7 +156,11 @@ func (t *Compiler) resolved(c *Check) {
 			return nil
 		}
 		if it := walk([]*Item{theme}); it != nil && !it.Done && it != theme {
-			t.Toggle(it, theme.Text)
+			if t.store != nil {
+				t.store.as("check", func() { t.Toggle(it, theme.Text) })
+			} else {
+				t.Toggle(it, theme.Text)
+			}
 			return
 		}
 	}

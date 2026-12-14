@@ -1,11 +1,14 @@
 package todo
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -65,7 +68,18 @@ CREATE TABLE IF NOT EXISTS origins (
 	who  TEXT NOT NULL,  -- the person; "": not known
 	via  TEXT NOT NULL,  -- the source: Slack, email, Jira, a meeting; "": not known
 	link TEXT NOT NULL DEFAULT ''  -- where it came from: the Slack message, the email
-);`
+);
+
+-- What happened to each item, and who did it: "you" (in the app), "update" (the list's update),
+-- "check" (a hidden session that checked it), "session:<ID>" (a session, through the Terminus
+-- MCP), "terminus todo" (the command).
+CREATE TABLE IF NOT EXISTS history (
+	item TEXT NOT NULL,
+	at   INTEGER NOT NULL,  -- Unix milliseconds
+	who  TEXT NOT NULL,
+	what TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS history_item ON history (item, at);`
 
 // What older databases need to be like the schema; each fails harmlessly once it was done.
 var storeMigrations = []string{
@@ -75,7 +89,8 @@ var storeMigrations = []string{
 
 type store struct {
 	db   *sql.DB
-	seen int64 // data_version when it was last read or written here
+	seen int64  // data_version when it was last read or written here
+	who  string // who changes the list through it now, for the history
 }
 
 func openStore(path string) (*store, error) {
@@ -94,6 +109,7 @@ func openStore(path string) (*store, error) {
 	for _, m := range storeMigrations {
 		db.Exec(m)
 	}
+	db.Exec(`DELETE FROM history WHERE at < ?`, time.Now().AddDate(0, 0, -historyDays).UnixMilli())
 	st := &store{db: db}
 	st.seen, _ = st.version()
 	return st, nil
@@ -160,6 +176,10 @@ func (s *store) save(text string) error {
 		return err
 	}
 	defer tx.Rollback()
+	before, err := itemsIn(tx)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM items`); err != nil {
 		return err
 	}
@@ -186,7 +206,121 @@ func (s *store) save(text string) error {
 	if err := walk(Parse(text), ""); err != nil {
 		return err
 	}
+	if len(before) > 0 { // not the first save: that would make everything new
+		after, err := itemsIn(tx)
+		if err != nil {
+			return err
+		}
+		for _, c := range changes(before, after) {
+			s.logTx(tx, c[0], c[1])
+		}
+	}
 	return tx.Commit()
+}
+
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// itemsIn are the items as the database has them, by their IDs.
+func itemsIn(q querier) (map[string]row, error) {
+	rows, err := q.Query(`SELECT id, parent, pos, done, text FROM items`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]row{}
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.parent, &r.pos, &r.done, &r.text); err != nil {
+			return nil, err
+		}
+		out[r.id] = r
+	}
+	return out, rows.Err()
+}
+
+// changes are what became of the items between two saves: an item's ID, and what happened to
+// it, in the order of the new list's IDs, then the ones that went.
+func changes(before, after map[string]row) [][2]string {
+	var out [][2]string
+	titleOf := func(id string) string {
+		if r, ok := after[id]; ok {
+			t, _ := Split(r.text)
+			return t
+		}
+		return ""
+	}
+	for _, id := range slices.Sorted(maps.Keys(after)) {
+		a := after[id]
+		b, ok := before[id]
+		if !ok {
+			out = append(out, [2]string{id, "added: " + a.text})
+			continue
+		}
+		if a.done != b.done {
+			out = append(out, [2]string{id, map[bool]string{true: "ticked", false: "unticked"}[a.done]})
+		}
+		if a.text != b.text {
+			out = append(out, [2]string{id, "changed: " + a.text})
+		}
+		if a.parent != b.parent {
+			if a.parent == "" {
+				out = append(out, [2]string{id, "moved to the top"})
+			} else {
+				out = append(out, [2]string{id, "moved under “" + titleOf(a.parent) + "”"})
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		if _, ok := after[id]; !ok {
+			out = append(out, [2]string{id, "removed: " + before[id].text})
+		}
+	}
+	return out
+}
+
+// historyDays is how long the history keeps what happened.
+const historyDays = 180
+
+// logged keeps what happened to an item, as done by s.who.
+func (s *store) logged(item, what string) { s.logTx(s.db, item, what) }
+
+func (s *store) logTx(q querier, item, what string) {
+	q.Exec(`INSERT INTO history (item, at, who, what) VALUES (?, ?, ?, ?)`, item, time.Now().UnixMilli(), cmp.Or(s.who, "you"), what)
+}
+
+// Change is something that happened to an item.
+type Change struct {
+	At        time.Time
+	Who, What string
+}
+
+// as runs f with who as the one who changes the list, for the history.
+func (s *store) as(who string, f func()) {
+	was := s.who
+	s.who = who
+	defer func() { s.who = was }()
+	f()
+}
+
+// history is what happened to an item, the oldest first.
+func (s *store) history(item string) []Change {
+	rows, err := s.db.Query(`SELECT at, who, what FROM history WHERE item = ? ORDER BY at, rowid`, item)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []Change
+	for rows.Next() {
+		var c Change
+		var at int64
+		rows.Scan(&at, &c.Who, &c.What)
+		c.At = time.UnixMilli(at)
+		out = append(out, c)
+	}
+	return out
 }
 
 func (s *store) close() { s.db.Close() }

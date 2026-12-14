@@ -80,6 +80,9 @@ func (t *Compiler) EditItem(id, text, from, theme string, o Origin) error {
 			return errors.New("the list has no theme " + theme)
 		}
 	}
+	if err := t.keep(list); err != nil {
+		return err
+	}
 	if t.store != nil {
 		o.Who, o.Via, o.Link = clean(o.Who), clean(o.Via), clean(o.Link)
 		if err := t.store.setOrigin(id, o); err != nil {
@@ -87,6 +90,6 @@ func (t *Compiler) EditItem(id, text, from, theme string, o Origin) error {
 		}
 	}
 	t.version++
-	t.write(list)
+	t.Changed()
 	return nil
 }

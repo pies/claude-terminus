@@ -181,7 +181,7 @@ func (t *Compiler) open() {
 		t.Error = "the list could not be opened: " + err.Error()
 		return
 	}
-	t.store = s
+	t.store, s.who = s, "you"
 	if t.text, err = s.load(); err != nil {
 		t.Error = "the list could not be read: " + err.Error()
 		return
@@ -623,7 +623,9 @@ func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, 
 	s.Changes = nil
 	if file != old {
 		t.backup(old)
-		if err := t.keep(file); err != nil {
+		var err error
+		t.store.as("update", func() { err = t.keep(file) })
+		if err != nil {
 			return false, err
 		}
 		changes, _ := part(said, "changes")

@@ -140,7 +140,7 @@ func (t *Compiler) setDetails(session, id, was, said string) {
 		return
 	}
 	t.backup(text)
-	t.write(changed)
+	t.store.as("session:"+session, func() { t.write(changed) })
 	t.talks[session] = taskTalk{t.talks[session].offset, line}
 }
 

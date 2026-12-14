@@ -2,6 +2,7 @@ package todo
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,6 +183,9 @@ var mcpTools = []map[string]any{
 		"for":   "what to wait for, so that a check can tell: the app or thing, the version or state, and where",
 		"after": "the ID of another task (^k3f9) that has to be done first: the app tells the user when it is ticked",
 	}, nil),
+	tool("todo_get", "One item of the To Do list, all there is about it: its text and ID, its theme, its subitems, who it is from, what it waits for, and its history (what happened to it, when and by whom).", map[string]string{
+		"id": "the item's ID; without one, the task this session was started for",
+	}, nil),
 	tool("todo_done", "Ticks an item of the To Do list as done, once the work is finished (merged and released where that is the user's way).", map[string]string{
 		"id": "the item's ID; without one, the task this session was started for",
 	}, nil),
@@ -244,8 +248,9 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		return "", err
 	}
 	defer l.close()
+	l.s.who = "session:" + cmp.Or(s.session, "?")
 	id := strings.TrimPrefix(strings.TrimSpace(args["id"]), "^")
-	if id == "" && (name == "todo_update" || name == "todo_done" || name == "todo_wait") {
+	if id == "" && (name == "todo_update" || name == "todo_done" || name == "todo_wait" || name == "todo_get") {
 		if id = s.task(l); id == "" {
 			return "", errors.New("this session was not started for a task: give the item's ID")
 		}
@@ -349,6 +354,9 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		}
 		log(id, title(id))
 		return "^" + id + " waits for " + l.s.events()[id].Label() + ".", nil
+	case "todo_get":
+		log(id, title(id))
+		return l.about(id)
 	case "todo_done":
 		if err := l.done(id); err != nil {
 			return "", err
@@ -382,4 +390,71 @@ func withOrigins(text string, origins map[string]Origin) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// about is all there is about an item, for todo_get.
+func (l *listDB) about(id string) (string, error) {
+	text, err := l.text()
+	if err != nil {
+		return "", err
+	}
+	var it, theme *Item
+	for _, t := range Parse(text) {
+		if f := findItem([]*Item{t}, id); f != nil {
+			it, theme = f, t
+		}
+	}
+	if it == nil {
+		return "", fmt.Errorf("no item has the ID %s", id)
+	}
+	mark := "-"
+	if it.Done {
+		mark = "+"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s ^%s\n", mark, it.Text, it.ID)
+	if theme != it {
+		name, _ := Split(theme.Text)
+		fmt.Fprintf(&b, "Theme: %s ^%s\n", name, theme.ID)
+	}
+	if len(it.Children) > 0 {
+		b.WriteString("Subitems:\n")
+		var walk func([]*Item, int)
+		walk = func(items []*Item, depth int) {
+			for _, c := range items {
+				m := "-"
+				if c.Done {
+					m = "+"
+				}
+				fmt.Fprintf(&b, "%s%s %s ^%s\n", strings.Repeat("  ", depth+1), m, c.Text, c.ID)
+				walk(c.Children, depth+1)
+			}
+		}
+		walk(it.Children, 0)
+	}
+	if o, ok := l.s.origins()[id]; ok {
+		fmt.Fprintf(&b, "Where it came from: %s", o.Label())
+		if o.Link != "" {
+			b.WriteString(" (" + o.Link + ")")
+		}
+		b.WriteString("\n")
+	}
+	if e, ok := l.s.events()[id]; ok {
+		state := "waiting"
+		if !e.Waiting() {
+			state = "happened " + e.Happened.Format("2006-01-02 15:04")
+		}
+		fmt.Fprintf(&b, "Waits for: %s (%s)", e.Label(), state)
+		if e.Note != "" {
+			b.WriteString("; last check: " + e.Note)
+		}
+		b.WriteString("\n")
+	}
+	if h := l.s.history(id); len(h) > 0 {
+		b.WriteString("History:\n")
+		for _, c := range h[max(0, len(h)-30):] {
+			fmt.Fprintf(&b, "- %s, %s: %s\n", c.At.Format("2006-01-02 15:04"), c.Who, c.What)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
 }

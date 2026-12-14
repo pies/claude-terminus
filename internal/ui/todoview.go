@@ -1364,6 +1364,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 		box.Append(b)
 	}
 	item("Edit…", func() { v.askEdit(it, theme) })
+	item("History…", func() { v.showHistory(it) })
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
 	e, waits := v.list.Events()[it.ID]
@@ -1752,6 +1753,59 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 	})
 	d.Present(v)
 	when.GrabFocus()
+}
+
+// showHistory shows what happened to a task, and who did it, the newest first.
+func (v *todoView) showHistory(it *todo.Item) {
+	title, _ := todo.Split(it.Text)
+	h := v.list.History(it.ID)
+	box := vbox(6)
+	if len(h) == 0 {
+		box.Append(wrapped("Nothing yet: the history starts with the next change.", "dim-label"))
+	}
+	for i := len(h) - 1; i >= 0; i-- {
+		c := h[i]
+		line := vbox(0)
+		head := label(c.At.Format("Mon 2 Jan 15:04")+" · "+v.who(c.Who), "caption", "dim-label")
+		head.SetXAlign(0)
+		line.Append(head)
+		line.Append(wrapped(capital(c.What)))
+		box.Append(line)
+	}
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetChild(box)
+	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	scroll.SetMaxContentHeight(420)
+	scroll.SetPropagateNaturalHeight(true)
+	d := adw.NewAlertDialog("History", title)
+	d.SetExtraChild(scroll)
+	d.AddResponse("close", "Close")
+	d.SetCloseResponse("close")
+	d.ConnectResponse(func(string) { v.Focus() })
+	d.Present(v)
+}
+
+// who names who changed a task, for its history.
+func (v *todoView) who(who string) string {
+	if id, ok := strings.CutPrefix(who, "session:"); ok {
+		for c := range v.app.conversations() {
+			if c.S.ID == id {
+				return "session “" + c.Label() + "”"
+			}
+		}
+		return "a session"
+	}
+	switch who {
+	case "you":
+		return "you"
+	case "update":
+		return "the list's update"
+	case "check":
+		return "a check"
+	case "app":
+		return "the app"
+	}
+	return who
 }
 
 // askEdit changes a task: its title and details, its theme, and who it came from.

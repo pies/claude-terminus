@@ -101,6 +101,7 @@ func openList(cfg *Config) (*listDB, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.who = "terminus todo"
 	return &listDB{cfg, s}, nil
 }
 

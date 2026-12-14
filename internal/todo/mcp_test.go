@@ -57,7 +57,7 @@ func TestMCP(t *testing.T) {
 	if got := replies[0]["result"].(map[string]any)["instructions"].(string); !strings.Contains(got, "^"+task) || !strings.Contains(got, "Fix totals") {
 		t.Errorf("instructions: %s", got)
 	}
-	if tools := replies[1]["result"].(map[string]any)["tools"].([]any); len(tools) != 5 {
+	if tools := replies[1]["result"].(map[string]any)["tools"].([]any); len(tools) != 6 {
 		t.Errorf("tools: %v", tools)
 	}
 	if !strings.Contains(text(4), "Added on top") || !strings.Contains(text(6), "no item") || replies[6]["result"].(map[string]any)["isError"] != true {
@@ -120,5 +120,40 @@ func TestMCPOrigin(t *testing.T) {
 	run(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"` + id + `","from":"","via":"","link":""}}}`)
 	if _, ok := c.Origins()[id]; ok {
 		t.Error("origin not taken away")
+	}
+}
+
+func TestHistory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
+	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n\n- Home\n  - Plants\n"), 0o644)
+	c := NewCompiler(LoadConfig())
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	items := Parse(c.Text())
+	task := items[0].Children[0]
+	if err := c.EditItem(task.ID, "Fix totals | off by a cent", "Shop", "Home", Origin{Who: "Marek", Via: "Slack"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvList, target)
+	t.Setenv(EnvSession, "sess-9")
+	var out strings.Builder
+	MCP(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_done","arguments":{"id":"`+task.ID+`"}}}`+"\n"+
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_get","arguments":{"id":"`+task.ID+`"}}}`+"\n"), &out, dir)
+	var whats []string
+	for _, h := range c.History(task.ID) {
+		whats = append(whats, h.Who+": "+h.What)
+	}
+	want := []string{"you: changed: Fix totals | off by a cent", "you: moved under “Home”", "you: from Marek via Slack", "session:sess-9: ticked"}
+	if strings.Join(whats, "\n") != strings.Join(want, "\n") {
+		t.Errorf("%q", whats)
+	}
+	for _, w := range []string{"+ Fix totals | off by a cent ^" + task.ID, "Theme: Home", "Where it came from: from Marek via Slack", "session:sess-9: ticked"} {
+		if !strings.Contains(out.String(), w) {
+			t.Errorf("todo_get has no %q: %s", w, out.String())
+		}
 	}
 }
