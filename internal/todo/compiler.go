@@ -554,7 +554,7 @@ func (t *Compiler) compile() {
 		work, ends := t.gather(since, offsets, scope)
 		work = t.projectLists(scope) + work
 		finished := t.finishedText()
-		mine, now := t.myMergeRequests()
+		mine, now, mrs := t.myMergeRequests()
 		maps.Copy(states, now)
 		message := head + "\n\n" + withStates(work, states) + "\n\n" + finished + mine
 		said, err := t.ask(message)
@@ -562,7 +562,7 @@ func (t *Compiler) compile() {
 			t.busy = false
 			again := false
 			if err == nil {
-				again, err = t.take(said, message, old)
+				again, err = t.take(said, message, old, mrs)
 			}
 			if again || err != nil { // nothing was changed
 				if t.pokedAt.IsZero() {
@@ -591,7 +591,7 @@ func (t *Compiler) compile() {
 
 // take puts Claude's answer in place. again: the list changed meanwhile (something was ticked,
 // or a session wrote it).
-func (t *Compiler) take(said, message, old string) (again bool, err error) {
+func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, err error) {
 	if t.check() {
 		return false, errors.New("the other app keeps the list now")
 	}
@@ -612,7 +612,7 @@ func (t *Compiler) take(said, message, old string) (again bool, err error) {
 	if file, err = checkFile(nowMark.ReplaceAllString(file, ""), old); err != nil {
 		return false, err
 	}
-	file = dropUnknownLinks(file, message)
+	file = crossLink(dropUnknownLinks(file, message), mrs)
 	ticked := map[string]bool{}
 	for _, e := range s.Ticked {
 		for _, k := range Key.FindAllString(e.Text, -1) {

@@ -236,6 +236,7 @@ type gitlabMR struct {
 	Draft   bool   `json:"draft"`
 	Merged  string `json:"merged_at"`
 	Updated string `json:"updated_at"`
+	Branch  string `json:"source_branch"`
 }
 
 func glab(path string, v any) error {
@@ -247,9 +248,9 @@ func glab(path string, v any) error {
 }
 
 // myMergeRequests are the open ones and those merged in the last days, and the state of each.
-func (c *Config) myMergeRequests() (text string, states map[string]string) {
+func (c *Config) myMergeRequests() (text string, states map[string]string, mrs []gitlabMR) {
 	if !c.GitLab {
-		return "", nil
+		return "", nil, nil
 	}
 	since := time.Now().AddDate(0, 0, -firstDays).UTC().Format("2006-01-02T00:00:00Z")
 	states = map[string]string{}
@@ -263,12 +264,13 @@ func (c *Config) myMergeRequests() (text string, states map[string]string) {
 		for _, m := range got {
 			if link := MR.FindStringSubmatch(m.URL); link != nil {
 				states[mrName(link)] = m.State
-				list = append(list, fmt.Sprintf("- %.10s %s %s", cmp.Or(m.Merged, m.Updated), m.URL, m.Title))
+				list = append(list, fmt.Sprintf("- %.10s %s %s (branch %s)", cmp.Or(m.Merged, m.Updated), m.URL, m.Title, m.Branch))
+				mrs = append(mrs, m)
 			}
 		}
 		parts = append(parts, "## GitLab: the user's merge requests, "+q[0]+"\n\n"+orNone(list))
 	}
-	return strings.Join(parts, "\n\n"), states
+	return strings.Join(parts, "\n\n"), states, mrs
 }
 
 func readLinks(names []string) map[string]MergeRequest {

@@ -31,6 +31,7 @@ THE FILE
 - Every new open item in notes.md belongs in the file. Items marked "+" there are done.
 - The open items of the projects' TODO.md files belong in the file too, in a theme named after the project (or the theme that has its work already). Keep them short; put many small ones together in one item. One that came from such a file and is no longer open there is done. They are only read: never ask to change them.
 - Every Jira task listed under "Jira: to do" must be in the file exactly once, as a short item that ends with " - KEY" (e.g. "- Fix validity dates - ABC-123"). Merge it with an existing item about the same thing. A Jira task that left the list, or is listed as with the tester or released, is done for the user.
+- Link each open task to its Jira tasks and merge requests: when a task is clearly about the same work as a Jira task in the message (by its summary) or an MR in the "GitLab" lists (by its title or branch; a Jira key in them settles it), add the key or the link at its end, also when its text doesn't name them. Not on a guess: two things merely in the same area are not the same work.
 - Sessions, memories and the vault show what really happened: update statuses from them, and add follow-up work they clearly leave open (not each small step, and not what the session itself will just do next).
 - Ticked items are done: drop them and don't bring them back, even when notes.md still has them, unless newer work clearly reopens them. Added items are the user's own: keep them, in the right theme.
 
