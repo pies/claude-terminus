@@ -41,52 +41,53 @@ type Conversation struct {
 	OnChange    func()
 	OnAttention func(what string)
 
-	pane       *pane // whose tab it is in
-	proc       *claude.Process
-	resume     bool
-	login      *gtk.ListBoxRow // the card that asks for it
-	vault      *vault.Vault    // that claude was started with
-	stale      bool            // start claude again once it is idle
-	opened     bool
-	closed     bool
-	endClicks  func()
-	model      string
-	effort     string
-	dirs       []string // that Claude can use too
-	fork, at   string   // the session this one goes on from, and its last message (or "")
-	answers    []*textRow
-	turnFrom   int     // the answers since the last prompt start here
-	home       *Window // of a session that started without a tab
-	watch      func()  // called when something changed, for who waits for its end; or nil
-	icon       string  // of its tab
-	list       *gtk.ListBox
-	scroll     *gtk.ScrolledWindow
-	allow      []string // tools it may use without asking (a check's)
-	first      string // sent once claude has started (until then it is in the prompt)
-	todoList   string // the To Do list (its Target) of the task it was started for, if any
-	taskShown  string // its taskState as the To Do lists last heard it
-	stick      bool   // stay at the bottom as messages come
-	unseen     bool   // something came below what is in view
-	down       *gtk.Button
-	texts      map[string]*textRow
-	tools      map[string]*toolRow
-	cards      []*card
-	bar        *sessionBar
-	entry      *promptEntry
-	promptBox  *gtk.Box
-	colorClass string // of the prompt's color
-	mark       *gtk.Label
-	suggest    *suggestions
-	search     *promptSearch
-	find       *finder
-	shell      bool      // the prompt is a ! command
-	running    *shellRow // the ! command that runs
-	hintBox    *gtk.Label
-	status     *gtk.Label
-	spinner    *adw.Spinner
-	toBack     *gtk.Button
-	attach     *gtk.Box
-	images     []claude.Image
+	pane         *pane // whose tab it is in
+	proc         *claude.Process
+	resume       bool
+	login        *gtk.ListBoxRow // the card that asks for it
+	vault        *vault.Vault    // that claude was started with
+	stale        bool            // start claude again once it is idle
+	opened       bool
+	closed       bool
+	endClicks    func()
+	model        string
+	effort       string
+	dirs         []string // that Claude can use too
+	fork, at     string   // the session this one goes on from, and its last message (or "")
+	answers      []*textRow
+	turnFrom     int     // the answers since the last prompt start here
+	home         *Window // of a session that started without a tab
+	watch        func()  // called when something changed, for who waits for its end; or nil
+	icon         string  // of its tab
+	messagesOnly bool    // the tool calls are hidden
+	list         *gtk.ListBox
+	scroll       *gtk.ScrolledWindow
+	allow        []string // tools it may use without asking (a check's)
+	first        string   // sent once claude has started (until then it is in the prompt)
+	todoList     string   // the To Do list (its Target) of the task it was started for, if any
+	taskShown    string   // its taskState as the To Do lists last heard it
+	stick        bool     // stay at the bottom as messages come
+	unseen       bool     // something came below what is in view
+	down         *gtk.Button
+	texts        map[string]*textRow
+	tools        map[string]*toolRow
+	cards        []*card
+	bar          *sessionBar
+	entry        *promptEntry
+	promptBox    *gtk.Box
+	colorClass   string // of the prompt's color
+	mark         *gtk.Label
+	suggest      *suggestions
+	search       *promptSearch
+	find         *finder
+	shell        bool      // the prompt is a ! command
+	running      *shellRow // the ! command that runs
+	hintBox      *gtk.Label
+	status       *gtk.Label
+	spinner      *adw.Spinner
+	toBack       *gtk.Button
+	attach       *gtk.Box
+	images       []claude.Image
 
 	history  []string // this session's earlier prompts, newest first
 	histI    int      // -1: the draft being typed
@@ -708,6 +709,15 @@ func (c *Conversation) ToolCall(a *claude.Activity) {
 	r.pressed = func(selected func() bool) { c.pressedIn(r, selected) }
 	c.tools[a.ID] = r
 	c.add(r)
+	r.SetVisible(!c.messagesOnly)
+}
+
+// onlyMessages hides the tool calls, or shows them again.
+func (c *Conversation) onlyMessages(on bool) {
+	c.messagesOnly = on
+	for _, r := range c.tools {
+		r.SetVisible(!on)
+	}
 }
 
 // pressedIn lets a click on a tool call's text fold it, but not one that selects text or

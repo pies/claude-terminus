@@ -57,8 +57,8 @@ type todoView struct {
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
 	sortHere          gtk.Widgetter // the sort button: Open | All come after it in the bar
-	went              int     // the theme last clicked in the side list; -1: none
-	wentAt            float64 // where the page went for it: while it stays there, that theme is marked
+	went              int           // the theme last clicked in the side list; -1: none
+	wentAt            float64       // where the page went for it: while it stays there, that theme is marked
 
 	drafts      map[string]string // texts being typed, by question or task
 	composing   string            // the task (with its theme) a session is being started for
@@ -515,7 +515,8 @@ func (w *Window) newTodoView() *todoView {
 	return v
 }
 
-func (v *todoView) Focus()           { v.add.GrabFocus() }
+func (v *todoView) Focus() { v.add.GrabFocus() }
+
 // searchOwnRow: up to this width the search is below the bar, not in it.
 const searchOwnRow = 460
 

@@ -26,7 +26,7 @@ func (c *Conversation) folder() string { return c.S.Cwd }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Draft: c.unsent(), Pictures: savePictures(c.images),
+	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
 		Color: c.S.Color, Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
@@ -46,7 +46,7 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
 		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
-		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
+		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()
@@ -110,6 +110,7 @@ func (w *Window) newPane() *pane {
 			p.view.SetSelectedPage(page)
 			w.activate(p)
 			w.fillWindows(windows)
+			w.showMessagesOnly()
 		} else {
 			p.refocus()
 		}
@@ -359,6 +360,7 @@ func (p *pane) restore(t tabState) {
 	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
 	c.icon = t.Icon
+	c.onlyMessages(t.Messages)
 	c.S.Title, c.S.Color = t.Title, t.Color
 	c.effort, c.dirs, c.fork, c.at = t.Effort, t.Dirs, t.Fork, t.At
 	c.showColor()

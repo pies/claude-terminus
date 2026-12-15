@@ -19,6 +19,7 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
+	onlyAction *gio.SimpleAction // the tab menu's Only Messages
 	*adw.ApplicationWindow
 	id         string // for the tab menu
 	toasts     *adw.ToastOverlay
@@ -327,12 +328,31 @@ func (w *Window) actions() {
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)
+	only := gio.NewSimpleActionStateful("only-messages", nil, glibv2.NewVariantBoolean(false))
+	only.ConnectActivate(func(*glibv2.Variant) {
+		if c := w.current(); c != nil {
+			c.onlyMessages(!c.messagesOnly)
+			c.Changed()
+			w.showMessagesOnly()
+		}
+	})
+	w.AddAction(only)
+	w.onlyAction = only
 	withTab("copy-id", func(c *Conversation) { copyText(w, c.S.ID) })
 	add("open-folder", func() {
 		if t := w.tab(); t != nil {
 			gtk.NewFileLauncher(gio.NewFileForPath(t.folder())).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
 		}
 	})
+}
+
+// showMessagesOnly: the tab menu's Only Messages is checked for the current tab.
+func (w *Window) showMessagesOnly() {
+	if a := w.onlyAction; a != nil {
+		c := w.current()
+		a.SetEnabled(c != nil)
+		a.SetState(glibv2.NewVariantBoolean(c != nil && c.messagesOnly))
+	}
 }
 
 // step goes to the next or previous tab, around the ends.

@@ -65,6 +65,7 @@ type App struct {
 type tabState struct {
 	Todo     bool     `json:"todo,omitempty"`
 	Icon     string   `json:"icon,omitempty"`
+	Messages bool     `json:"messages,omitempty"` // only the messages: the tool calls are hidden
 	Draft    string   `json:"draft,omitempty"`    // in the prompt
 	Pictures []string `json:"pictures,omitempty"` // of the prompt: files in drafts/
 	ID       string   `json:"id,omitempty"`
