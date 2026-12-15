@@ -27,6 +27,8 @@ type Options struct {
 	Fork, At string
 	// MCP is an --mcp-config of the app's own (the Terminus MCP), whose tools it allows.
 	MCP string
+	// Allow: more tools it may use without asking (a hidden check's read-only tools).
+	Allow []string
 }
 
 // keptModes can be asked for at the start. Bypass permissions needs a flag of its own.
@@ -60,8 +62,13 @@ func (o Options) args() []string {
 	if KeptMode(o.Mode) {
 		args = append(args, "--permission-mode", o.Mode)
 	}
+	allow := o.Allow
 	if o.MCP != "" { // with "=": both options take several values
-		args = append(args, "--mcp-config="+o.MCP, "--allowedTools=mcp__terminus")
+		args = append(args, "--mcp-config="+o.MCP)
+		allow = append([]string{"mcp__terminus"}, allow...)
+	}
+	if len(allow) > 0 {
+		args = append(args, "--allowedTools="+strings.Join(allow, ","))
 	}
 	return args
 }

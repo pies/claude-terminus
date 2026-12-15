@@ -61,6 +61,7 @@ type Conversation struct {
 	icon       string  // of its tab
 	list       *gtk.ListBox
 	scroll     *gtk.ScrolledWindow
+	allow      []string // tools it may use without asking (a check's)
 	first      string // sent once claude has started (until then it is in the prompt)
 	todoList   string // the To Do list (its Target) of the task it was started for, if any
 	taskShown  string // its taskState as the To Do lists last heard it
@@ -439,7 +440,7 @@ func (c *Conversation) start() {
 	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
-		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at, MCP: c.terminusMCP()},
+		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at, MCP: c.terminusMCP(), Allow: c.allow},
 		func(m *claude.Message) {
 			c.later(func() {
 				if c.proc == proc {

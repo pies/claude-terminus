@@ -254,7 +254,9 @@ func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
 func (t *Compiler) EventCheck(it *Item, e Event) Question {
 	title, _ := Split(it.Text)
 	prompt := fmt.Sprintf(eventPrompt, e.What, it.Text)
+	var allow []string
 	if e.Email != "" {
+		allow = MailReadTools
 		prompt = fmt.Sprintf(replyPrompt, e.Email, e.Since.Format("2006-01-02 15:04"), it.Text)
 		if e.What != "" {
 			prompt += fmt.Sprintf("\nIt also waits for this, which counts only together with the reply: %q.", e.What)
@@ -262,12 +264,16 @@ func (t *Compiler) EventCheck(it *Item, e Event) Question {
 	}
 	return Question{ID: eventID + it.ID, Kind: "run", About: title, Label: "Check the Event",
 		Text:   "Has it happened: " + e.Label() + "?",
-		Prompt: prompt}
+		Prompt: prompt, Allow: allow}
 }
+
+// MailReadTools: the claude.ai Gmail connector's read-only tools, which an email
+// check may use without asking. Sending, replying and drafts still ask.
+var MailReadTools = []string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Gmail__get_message"}
 
 var replyPrompt = `A task on my to-do list waits for a reply to an email: %q (it waits since %s).
 The task: %q.
-Look in my email with the tools you have for it (a mail or Gmail connector or MCP server, a mail command): find that email and whether anyone replied to it after it was sent. Only read: don't send, reply, label, archive or delete anything.
+Look in my email with the tools you have for it (the claude.ai Gmail connector's search_threads, get_thread and get_message, or another mail connector or command): find that email and whether anyone replied to it after it was sent. Only read: don't send, reply, draft, label, archive or delete anything.
 Start the Result line with "Happened." when there is a reply, else with "Not yet.", then what you found in at most 10 words (who replied and when, or that there is none). When you have no way to read my email, start it with "Not yet." and say "no email access".`
 
 // CheckingEvent: a session checks now whether the task's event happened.

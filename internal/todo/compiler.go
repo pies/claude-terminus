@@ -67,6 +67,7 @@ type Question struct {
 	Options []string `json:"options,omitempty"`
 	Label   string   `json:"label,omitempty"`
 	Prompt  string   `json:"prompt,omitempty"`
+	Allow   []string `json:"allow,omitempty"` // tools a run may use without asking
 }
 
 type answer struct {

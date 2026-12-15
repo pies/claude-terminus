@@ -2,7 +2,7 @@
 
 ## 1.2.4
 
-- To Do: a task can wait for a reply to an email (its subject, who it went to and when, or a link): **Wait For…** has a field for it, and the Terminus MCP's `todo_wait` takes `email`. A hidden session looks in your mail every half hour, with the email tools it has, and only reads. Without any, it says it has no email access.
+- To Do: a task can wait for a reply to an email (its subject, who it went to and when, or a link): **Wait For…** has a field for it, and the Terminus MCP's `todo_wait` takes `email`. A hidden session looks in your mail every half hour, with the claude.ai Gmail connector (its search and read tools are allowed for that check, so it doesn't stop to ask) or another email tool it has, and only reads. Without any, it says it has no email access.
 - To Do: tasks and themes can have a priority, P1 (the most urgent) to P5, shown as a coloured chip. Set it in a task's menu, by a right click on a theme's heading, in the Edit dialog, or through the Terminus MCP (`priority`). With any sort, what has a priority comes first, P1 before P2; a theme counts by its own priority, else its most urgent open task's.
 - To Do: when the sidebar is too narrow for its list of themes, a button first in its bar shows them in a popover; a click goes to one.
 - To Do is a sidebar now, not a tab: the ☑ button in the header (Ctrl+Shift+K) shows and hides it, its ⋮ menu moves it to the left or right and hides it, and you can drag it wider. A window keeps its side, width, and whether it shows. A To Do tab from before opens the sidebar, and a pane that only had that tab doesn't come back empty. Should a pane be left without tabs, it has a Close Pane button.

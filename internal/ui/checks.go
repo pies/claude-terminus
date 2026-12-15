@@ -43,6 +43,7 @@ func (v *todoView) startCheck(q todo.Question) {
 	c.home = w
 	c.S.Title = firstWords(cmp.Or(q.About, q.Label))
 	c.first = q.Told()
+	c.allow = q.Allow
 	c.entry.set(c.first, true)
 	c.watch = func() { a.watchCheck(list, c) }
 	a.byTab[glib.InternObject(c).Native()] = c
