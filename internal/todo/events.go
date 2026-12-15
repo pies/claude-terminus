@@ -29,7 +29,11 @@ type Event struct {
 	After                    string // the ID of a task that has to be done first; "": none
 	AfterText                string // that task's text; "" when it is no longer on the list
 	AfterDone                bool   // that task is done, or no longer on the list
+	Email                    string // an email a reply to which it waits for (its subject, who it went to, when, or its link); "": none
 }
+
+// ToCheck: a session has to look into it (something elsewhere, or a reply to an email).
+func (e Event) ToCheck() bool { return e.What != "" || e.Email != "" }
 
 // ready: its time came, and the task it waits for is done.
 func (e Event) ready(now time.Time) bool {
@@ -49,6 +53,13 @@ func (e Event) Label() string {
 		}
 	}
 	var label string
+	if e.Email != "" {
+		reply := "a reply to “" + e.Email + "”"
+		if e.What != "" {
+			reply = e.What + ", and " + reply
+		}
+		e.What = reply
+	}
 	switch {
 	case e.What != "" && when != "":
 		label = e.What + " (from " + when + ")"
@@ -78,8 +89,8 @@ Find out whether it has happened, as far as read-only means allow: use the tools
 Start the Result line with "Happened." when it has, else with "Not yet.", then what you found in at most 10 words (when it happened, or where it stands).`
 
 func (s *store) setEvent(e Event) error {
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note, after) VALUES (?, ?, ?, ?, 0, 0, '', ?)`,
-		e.Item, unix(e.At), e.What, time.Now().Unix(), e.After)
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO events (item, at, what, since, checked, happened, note, after, email) VALUES (?, ?, ?, ?, 0, 0, '', ?, ?)`,
+		e.Item, unix(e.At), e.What, time.Now().Unix(), e.After, e.Email)
 	if err == nil {
 		s.logged(e.Item, "waits for "+s.events()[e.Item].Label())
 	}
@@ -106,7 +117,7 @@ func (s *store) eventChecked(item, note string, happened bool) {
 
 func (s *store) events() map[string]Event {
 	out := map[string]Event{}
-	rows, err := s.db.Query(`SELECT e.item, e.at, e.what, e.since, e.checked, e.happened, e.note, e.after, COALESCE(i.text, ''), COALESCE(i.done, 1)
+	rows, err := s.db.Query(`SELECT e.item, e.at, e.what, e.since, e.checked, e.happened, e.note, e.after, COALESCE(i.text, ''), COALESCE(i.done, 1), e.email
 		FROM events e LEFT JOIN items i ON i.id = e.after AND e.after != ''`)
 	if err != nil {
 		return out
@@ -115,7 +126,7 @@ func (s *store) events() map[string]Event {
 	for rows.Next() {
 		var e Event
 		var at, since, checked, happened int64
-		rows.Scan(&e.Item, &at, &e.What, &since, &checked, &happened, &e.Note, &e.After, &e.AfterText, &e.AfterDone)
+		rows.Scan(&e.Item, &at, &e.What, &since, &checked, &happened, &e.Note, &e.After, &e.AfterText, &e.AfterDone, &e.Email)
 		e.At, e.Since, e.Checked, e.Happened = fromUnix(at), fromUnix(since), fromUnix(checked), fromUnix(happened)
 		out[e.Item] = e
 	}
@@ -171,14 +182,14 @@ func (t *Compiler) Events() map[string]Event {
 
 // SetEvent makes a task wait for a time, or for something a check finds out, or both (what is
 // checked from that time on). Neither: it waits for nothing.
-func (t *Compiler) SetEvent(id string, at time.Time, what, after string) error {
+func (t *Compiler) SetEvent(id string, at time.Time, what, after, email string) error {
 	if t.store == nil {
 		return errors.New("no list")
 	}
-	what = strings.Join(strings.Fields(what), " ")
-	if at.IsZero() && what == "" && after == "" {
+	what, email = strings.Join(strings.Fields(what), " "), strings.Join(strings.Fields(email), " ")
+	if at.IsZero() && what == "" && after == "" && email == "" {
 		t.store.clearEvent(id)
-	} else if err := t.store.setEvent(Event{Item: id, At: at, What: what, After: after}); err != nil {
+	} else if err := t.store.setEvent(Event{Item: id, At: at, What: what, After: after, Email: email}); err != nil {
 		return err
 	}
 	t.version++ // the list sees the change at once
@@ -187,7 +198,7 @@ func (t *Compiler) SetEvent(id string, at time.Time, what, after string) error {
 }
 
 // ClearEvent: the task waits for nothing (or the user saw that it happened).
-func (t *Compiler) ClearEvent(id string) { t.SetEvent(id, time.Time{}, "", "") }
+func (t *Compiler) ClearEvent(id string) { t.SetEvent(id, time.Time{}, "", "", "") }
 
 // DueEvents marks the events whose time has come and that have nothing to check as happened,
 // and gives them, for the user to be told.
@@ -196,7 +207,7 @@ func (t *Compiler) DueEvents(now time.Time) (due []Event) {
 		return nil
 	}
 	for _, e := range t.store.events() {
-		if e.Waiting() && e.What == "" && (!e.At.IsZero() || e.After != "") && e.ready(now) {
+		if e.Waiting() && !e.ToCheck() && (!e.At.IsZero() || e.After != "") && e.ready(now) {
 			t.store.as("app", func() { t.store.eventChecked(e.Item, "", true) })
 			due = append(due, e)
 		}
@@ -222,7 +233,7 @@ func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
 	items := Parse(t.Text())
 	var next *Event
 	for _, e := range t.store.events() {
-		if !e.Waiting() || e.What == "" || !e.ready(now) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
+		if !e.Waiting() || !e.ToCheck() || !e.ready(now) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
 			continue
 		}
 		if it := findItem(items, e.Item); it == nil || it.Done {
@@ -242,10 +253,22 @@ func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
 // EventCheck is the question for a session that checks whether a task's event happened.
 func (t *Compiler) EventCheck(it *Item, e Event) Question {
 	title, _ := Split(it.Text)
+	prompt := fmt.Sprintf(eventPrompt, e.What, it.Text)
+	if e.Email != "" {
+		prompt = fmt.Sprintf(replyPrompt, e.Email, e.Since.Format("2006-01-02 15:04"), it.Text)
+		if e.What != "" {
+			prompt += fmt.Sprintf("\nIt also waits for this, which counts only together with the reply: %q.", e.What)
+		}
+	}
 	return Question{ID: eventID + it.ID, Kind: "run", About: title, Label: "Check the Event",
-		Text:   "Has it happened: " + e.What + "?",
-		Prompt: fmt.Sprintf(eventPrompt, e.What, it.Text)}
+		Text:   "Has it happened: " + e.Label() + "?",
+		Prompt: prompt}
 }
+
+var replyPrompt = `A task on my to-do list waits for a reply to an email: %q (it waits since %s).
+The task: %q.
+Look in my email with the tools you have for it (a mail or Gmail connector or MCP server, a mail command): find that email and whether anyone replied to it after it was sent. Only read: don't send, reply, label, archive or delete anything.
+Start the Result line with "Happened." when there is a reply, else with "Not yet.", then what you found in at most 10 words (who replied and when, or that there is none). When you have no way to read my email, start it with "Not yet." and say "no email access".`
 
 // CheckingEvent: a session checks now whether the task's event happened.
 func (t *Compiler) CheckingEvent(it *Item) bool {

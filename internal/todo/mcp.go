@@ -180,11 +180,12 @@ var mcpTools = []map[string]any{
 		"link":     linkArg + "; \"\" takes it away",
 		"priority": priorityArg + "; \"\" takes it away",
 	}, nil),
-	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on; or another task to be done first (after), alone or with the others. The app tells the user when it happens: a time when it comes, a task when it is ticked, the rest by a check every half hour. None of them: the task waits for nothing.", map[string]string{
+	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on; or another task to be done first (after), or a reply to an email (email); alone or together. The app tells the user when it happens: a time when it comes, a task when it is ticked, the rest by a check every half hour. None of them: the task waits for nothing.", map[string]string{
 		"id":    "the task's ID; without one, the task this session was started for",
 		"until": "a local time: \"2026-12-16 09:00\", or a day: \"2026-12-16\"",
 		"for":   "what to wait for, so that a check can tell: the app or thing, the version or state, and where",
 		"after": "the ID of another task (^k3f9) that has to be done first: the app tells the user when it is ticked",
+		"email": "an email a reply to which it waits for: its subject, who it went to and when it was sent, or a link to it; a check every half hour looks in the user's mail",
 	}, nil),
 	tool("todo_get", "One item of the To Do list, all there is about it: its text and ID, its theme, its subitems, who it is from, what it waits for, and its history (what happened to it, when and by whom).", map[string]string{
 		"id": "the item's ID; without one, the task this session was started for",
@@ -352,6 +353,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		}
 		what := strings.Join(strings.Fields(args["for"]), " ")
 		after := strings.TrimPrefix(strings.TrimSpace(args["after"]), "^")
+		email := clean(args["email"])
 		if after != "" {
 			if after == id {
 				return "", errors.New("a task can't wait for itself")
@@ -360,12 +362,12 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 				return "", fmt.Errorf("no item has the ID %s", after)
 			}
 		}
-		if at.IsZero() && what == "" && after == "" {
+		if at.IsZero() && what == "" && after == "" && email == "" {
 			l.s.clearEvent(id)
 			log(id, title(id))
 			return "^" + id + " waits for nothing now.", nil
 		}
-		if err := l.s.setEvent(Event{Item: id, At: at, What: what, After: after}); err != nil {
+		if err := l.s.setEvent(Event{Item: id, At: at, What: what, After: after, Email: email}); err != nil {
 			return "", err
 		}
 		log(id, title(id))

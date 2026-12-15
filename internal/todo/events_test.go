@@ -3,6 +3,7 @@ package todo
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,8 +42,8 @@ func TestEvents(t *testing.T) {
 	tasks := Parse(c.Text())[0].Children
 	release, bakery := tasks[0].ID, tasks[1].ID
 	now := time.Now()
-	c.SetEvent(bakery, now.Add(time.Hour), "", "")
-	c.SetEvent(release, time.Time{}, "shop 1.2 on production", "")
+	c.SetEvent(bakery, now.Add(time.Hour), "", "", "")
+	c.SetEvent(release, time.Time{}, "shop 1.2 on production", "", "")
 
 	if due := c.DueEvents(now); len(due) != 0 {
 		t.Errorf("due early: %v", due)
@@ -93,7 +94,7 @@ func TestEventAfter(t *testing.T) {
 	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
 	tasks := Parse(c.Text())[0].Children
 	release, tell := tasks[0], tasks[1]
-	c.SetEvent(tell.ID, time.Time{}, "", release.ID)
+	c.SetEvent(tell.ID, time.Time{}, "", release.ID, "")
 	e := c.Events()[tell.ID]
 	if e.Label() != "after “Release the shop”" || e.AfterDone {
 		t.Fatalf("%q %+v", e.Label(), e)
@@ -107,5 +108,27 @@ func TestEventAfter(t *testing.T) {
 	}
 	if e := c.Events()[tell.ID]; e.Waiting() {
 		t.Error("still waiting")
+	}
+}
+
+func TestEventEmail(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(target, []byte("- Shop\n  - Agree the fares file | asked Marek\n"), 0o644)
+	c := NewCompiler(&Config{Target: target})
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	task := Parse(c.Text())[0].Children[0]
+	c.SetEvent(task.ID, time.Time{}, "", "", "Fares file for January, to Marek, 15 Dec")
+	e := c.Events()[task.ID]
+	if !e.ToCheck() || e.Label() != "a reply to “Fares file for January, to Marek, 15 Dec”" {
+		t.Fatalf("%q", e.Label())
+	}
+	if due := c.DueEvents(time.Now().Add(time.Hour)); len(due) != 0 {
+		t.Fatal("a reply came by itself")
+	}
+	q, ok := c.NextEventCheck(time.Now().Add(time.Hour))
+	if !ok || !strings.Contains(q.Prompt, "reply to an email: \"Fares file for January, to Marek, 15 Dec\"") || !strings.Contains(q.Prompt, "no email access") {
+		t.Fatalf("%v %s", ok, q.Prompt)
 	}
 }

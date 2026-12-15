@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS events (
 	checked  INTEGER NOT NULL,  -- when a check last looked; 0: never
 	happened INTEGER NOT NULL,  -- when it happened; 0: not yet
 	note     TEXT NOT NULL,     -- what the last check found
-	after    TEXT NOT NULL DEFAULT ''  -- the ID of a task that has to be done first; "": none
+	after    TEXT NOT NULL DEFAULT '', -- the ID of a task that has to be done first; "": none
+	email    TEXT NOT NULL DEFAULT ''  -- an email a reply to which it waits for: subject, who, when, or its link
 );
 
 -- Where a task came from: who asked for it, and how ("from Marek via Slack").
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 var storeMigrations = []string{
 	`ALTER TABLE origins ADD COLUMN link TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE events ADD COLUMN after TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE events ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
 }
 
 type store struct {

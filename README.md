@@ -118,7 +118,7 @@ To Do is a sidebar: the ☑ button in the header (Ctrl+Shift+K) shows and hides 
 | `todo_list` | the list: themes, their tasks, each with its ID (`^k3f9`), and who it is from |
 | `todo_add` | adds a task, `text` ("title \| details"), under a `theme`; `from` (who asked for it), `via` (Slack, email, a meeting), `link` (to the message) and `priority` (P1–P5) |
 | `todo_update` | new `details` or a whole new `text`, and `from`, `via`, `link` and `priority` (`""` takes one away); `id` can be left out for the session's own task |
-| `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both, or for another task to be done first (`after`, its ID); you get a notification when it happens |
+| `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both, or for another task to be done first (`after`, its ID), or for a reply to an email (`email`: its subject, or a link; the check needs an email tool, such as a Gmail connector); you get a notification when it happens |
 | `todo_get` | all about one task: its theme, subitems, where it came from, what it waits for, and its history |
 | `todo_done` | ticks a task |
 

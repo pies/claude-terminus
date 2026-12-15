@@ -1423,7 +1423,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	item("Start a Session for This", compose)
 	e, waits := v.list.Events()[it.ID]
 	item("Wait For…", func() { v.askEvent(it, e) })
-	if waits && e.What != "" && !it.Done {
+	if waits && e.ToCheck() && !it.Done {
 		item("Check If It Happened", func() { v.startCheck(v.list.EventCheck(it, e)) })
 	}
 	if waits {
@@ -1667,10 +1667,10 @@ func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
 	line := hbox(4)
 	var text, tip string
 	switch {
-	case !e.Waiting() && e.What == "" && e.At.IsZero():
+	case !e.Waiting() && !e.ToCheck() && e.At.IsZero():
 		text = "✓ " + e.Label()
 		tip = "The task it waited for is done. ✕ when you have seen it."
-	case !e.Waiting() && e.What == "":
+	case !e.Waiting() && !e.ToCheck():
 		text = "⏰ " + e.Label()
 		tip = "The time it waited for came. ✕ when you have seen it."
 	case !e.Waiting():
@@ -1680,6 +1680,18 @@ func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
 			tip += ": " + e.Note
 		}
 		tip += "\n✕ when you have seen it."
+	case e.Email != "":
+		text = "✉ " + e.Label()
+		tip = "Waits for a reply: a session looks in your email every half hour (the task's menu looks now)."
+		switch {
+		case v.list.CheckingEvent(it):
+			text += " · checking…"
+		case !e.Checked.IsZero():
+			tip += "\nChecked " + e.Checked.Format("Mon 15:04")
+			if e.Note != "" {
+				tip += ": " + e.Note
+			}
+		}
 	case e.What != "":
 		text = "🚀 " + e.Label()
 		tip = "Waits for it: a session checks every half hour (the task's menu checks now)."
@@ -1725,7 +1737,10 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 		when.SetText(e.At.Format("2006-01-02 15:04"))
 	}
 	what.SetText(e.What)
-	for _, f := range []*gtk.Entry{when, what} {
+	email := gtk.NewEntry()
+	email.SetPlaceholderText("Or a reply to an email: its subject, who, when, or its link")
+	email.SetText(e.Email)
+	for _, f := range []*gtk.Entry{when, what, email} {
 		f.SetActivatesDefault(true)
 	}
 	fail := wrapped("", "error")
@@ -1758,9 +1773,10 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 	box := vbox(8)
 	box.Append(when)
 	box.Append(what)
+	box.Append(email)
 	box.Append(after)
 	box.Append(fail)
-	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app, and so is a task to be done first; something to check is looked into every half hour, from then on.")
+	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app, and so is a task to be done first; something to check, or a reply to an email, is looked into every half hour, from then on.")
 	d.SetExtraChild(box)
 	d.AddResponse("cancel", "Cancel")
 	d.AddResponse("ok", "Wait")
@@ -1784,7 +1800,7 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 			}
 			at = t
 		}
-		v.list.SetEvent(it.ID, at, what.Text(), ids[after.Selected()])
+		v.list.SetEvent(it.ID, at, what.Text(), ids[after.Selected()], email.Text())
 	})
 	d.Present(v)
 	when.GrabFocus()
@@ -1978,10 +1994,10 @@ func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {
 	}
 	n := gio.NewNotification(title)
 	body := "It's time: " + e.Label()
-	if e.What == "" && e.At.IsZero() {
+	if !e.ToCheck() && e.At.IsZero() {
 		body = "Its turn: " + e.Label()
 	}
-	if e.What != "" {
+	if e.ToCheck() {
 		body = "Happened: " + e.Label()
 		if e.Note != "" {
 			body += "\n" + e.Note
