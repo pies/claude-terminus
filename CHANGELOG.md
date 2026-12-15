@@ -3,7 +3,7 @@
 ## 1.2.4
 
 - Tabs: **Only Messages** in a tab's menu hides the tool calls, so only your prompts and Claude's answers show. It is kept for each tab; choose it again to see the tool calls.
-- To Do: the search is a field in the bar again, in the room that is left; Ctrl+F goes to it. When the sidebar is narrow, Open | All and the search are on a second row under the bar.
+- To Do: the search is a field in the bar again, in the room that is left; Ctrl+F goes to it. It also finds a task by who it is from and through what (from Marek via Slack). When the sidebar is narrow, Open | All and the search are on a second row under the bar.
 - To Do: a task can wait for a reply to an email (its subject, who it went to and when, or a link): **Wait For…** has a field for it, and the Terminus MCP's `todo_wait` takes `email`. A hidden session looks in your mail every half hour, with the claude.ai Gmail connector (its search and read tools are allowed for that check, so it doesn't stop to ask) or another email tool it has, and only reads. Without any, it says it has no email access.
 - To Do: tasks and themes can have a priority, P1 (the most urgent) to P5, shown as a coloured chip. Set it in a task's menu, by a right click on a theme's heading, in the Edit dialog, or through the Terminus MCP (`priority`). With any sort, what has a priority comes first, P1 before P2; a theme counts by its own priority, else its most urgent open task's.
 - To Do: when the sidebar is too narrow for its list of themes, a button first in its bar shows them in a popover; a click goes to one.

@@ -662,7 +662,7 @@ func (v *todoView) render() {
 	// The app's own checks of whether a task is done show under the task once they are over.
 	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return (k.IsResolve() || k.IsEvent()) && k.State == "done" })
 	if len(terms) > 0 {
-		items = v.filter(items, "", terms)
+		items = v.filter(items, "", terms, t.Origins())
 	}
 	v.stamp(text)
 	if t.State.HideDone {
@@ -790,8 +790,9 @@ func matches(text string, terms []string) bool {
 	return !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) })
 }
 
-// filter leaves what matches. A task is also found by its theme and its Jira task's title.
-func (v *todoView) filter(items []*todo.Item, path string, terms []string) (out []*todo.Item) {
+// filter leaves what matches. A task is also found by its theme, its Jira task's title, and
+// who it is from and through what.
+func (v *todoView) filter(items []*todo.Item, path string, terms []string, origins map[string]todo.Origin) (out []*todo.Item) {
 	for _, it := range items {
 		path := path + " " + it.Text
 		for _, k := range todo.Key.FindAllString(it.Text, -1) {
@@ -799,9 +800,10 @@ func (v *todoView) filter(items []*todo.Item, path string, terms []string) (out 
 				path += " " + i.Summary
 			}
 		}
-		if matches(path, terms) {
+		o := origins[it.ID]
+		if matches(path+" "+o.Who+" "+o.Via, terms) {
 			out = append(out, it)
-		} else if sub := v.filter(it.Children, path, terms); len(sub) > 0 {
+		} else if sub := v.filter(it.Children, path, terms, origins); len(sub) > 0 {
 			c := *it
 			c.Children = sub
 			out = append(out, &c)
