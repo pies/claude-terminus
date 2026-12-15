@@ -46,7 +46,7 @@ type todoView struct {
 	refresh           *gtk.Button // Update Now, in the menu
 	undo              *gtk.Button
 	search            *gtk.SearchEntry
-	add, find         *gtk.MenuButton   // they open the field to add a task, and the search
+	add               *gtk.MenuButton   // it opens the field to add a task
 	pending, all      *gtk.ToggleButton // which items show: the open ones, or the done too
 	body, nav         *gtk.Box
 	scroll            *gtk.ScrolledWindow
@@ -56,6 +56,7 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
+	sortHere          gtk.Widgetter // the sort button: Open | All come after it in the bar
 	went              int     // the theme last clicked in the side list; -1: none
 	wentAt            float64 // where the page went for it: while it stays there, that theme is marked
 
@@ -270,7 +271,7 @@ func (w *Window) newTodoView() *todoView {
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
 
-	// Adding a task and the search are buttons, each with its field in a popover below it.
+	// Adding a task is a button with its field in a popover below it.
 	v.entry.SetPlaceholderText("Add a task")
 	v.entry.AddCSSClass("todo-add")
 	v.entry.SetWidthChars(34)
@@ -289,33 +290,17 @@ func (w *Window) newTodoView() *todoView {
 	v.add.SetIconName("ct-add-symbolic")
 	v.add.SetTooltipText("Add a task")
 	v.add.SetPopover(addPop)
+	// The search is a field in the bar, in the room that is left.
 	v.search.SetPlaceholderText("Search")
-	v.search.SetObjectProperty("width-chars", 28)
-	searchPop := gtk.NewPopover()
-	searchPop.SetChild(v.search)
-	v.find = gtk.NewMenuButton()
-	v.find.SetIconName("system-search-symbolic")
-	v.find.SetPopover(searchPop)
-	searched := func() { // the button shows a search that is on, also once its popover is closed
-		if q := strings.TrimSpace(v.search.Text()); q != "" {
-			v.find.AddCSSClass("todo-searching")
-			v.find.SetTooltipText("Searching for “" + q + "”: click to change it, Esc in the field ends it")
-		} else {
-			v.find.RemoveCSSClass("todo-searching")
-			v.find.SetTooltipText("Search (Ctrl+F)")
-		}
-	}
-	searched()
-	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render(); searched() })
-	v.search.ConnectActivate(searchPop.Popdown)
-	v.search.ConnectStopSearch(func() { v.search.SetText(""); searchPop.Popdown(); v.Focus() })
+	v.search.SetTooltipText("Search (Ctrl+F); Esc ends it")
+	v.search.SetObjectProperty("width-chars", 6)
+	v.search.SetHExpand(true)
+	v.search.SetVAlign(gtk.AlignCenter)
+	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
+	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
 	addPop.SetHAlign(gtk.AlignStart)     // it is near the left edge: it opens to the right
-	searchPop.SetHAlign(gtk.AlignEnd)    // near the right one: to the left
-	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All, the search a flat one
-	v.find.AddCSSClass("flat")
-	for _, b := range []*gtk.MenuButton{v.add, v.find} {
-		b.SetVAlign(gtk.AlignCenter)
-	}
+	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All
+	v.add.SetVAlign(gtk.AlignCenter)
 
 	// Open | All: the open items only, or the done ones too.
 	shows := hbox(0, "linked", "todo-shows")
@@ -379,8 +364,6 @@ func (w *Window) newTodoView() *todoView {
 	statusRow.Append(v.spinner)
 	statusRow.Append(v.status)
 	bar := hbox(8, "todo-bar")
-	space := hbox(0)
-	space.SetHExpand(true)
 	// Narrow, the list has no side list of themes: this button shows them in a popover.
 	themesPop, themesList := gtk.NewPopover(), vbox(0, "todo-nav")
 	themesPop.SetChild(themesList)
@@ -419,7 +402,8 @@ func (w *Window) newTodoView() *todoView {
 	v.themesBtn.SetTooltipText("Themes: go to one")
 	v.themesBtn.SetPopover(themesPop)
 	v.themesBtn.SetVAlign(gtk.AlignCenter)
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortButton(), shows, space, v.find, more} {
+	v.sortHere = v.sortButton()
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -456,6 +440,9 @@ func (w *Window) newTodoView() *todoView {
 	over.AddCSSClass("todo-body")
 	column := vbox(0)
 	column.Append(bar)
+	searchRow := hbox(8, "todo-bar", "todo-search-row") // narrow, the search is on a row of its own
+	searchRow.SetVisible(false)
+	column.Append(searchRow)
 	column.Append(over)
 	bin := adw.NewBreakpointBin()
 	bin.SetSizeRequest(200, 120)
@@ -477,6 +464,22 @@ func (w *Window) newTodoView() *todoView {
 	wide.ConnectUnapply(set(false))
 
 	bin.AddBreakpoint(wide)
+	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchOwnRow)))
+	narrow.ConnectApply(func() {
+		bar.Remove(shows) // Open | All too: the bar has no room for them
+		bar.Remove(v.search)
+		searchRow.Append(shows)
+		searchRow.Append(v.search)
+		searchRow.SetVisible(true)
+	})
+	narrow.ConnectUnapply(func() {
+		searchRow.Remove(shows)
+		searchRow.Remove(v.search)
+		searchRow.SetVisible(false)
+		bar.InsertChildAfter(shows, v.sortHere)
+		bar.InsertChildAfter(v.search, shows)
+	})
+	bin.AddBreakpoint(narrow)
 	v.Append(bin)
 	adj := v.scroll.VAdjustment()
 	adj.ConnectValueChanged(v.showPlace)
@@ -513,7 +516,10 @@ func (w *Window) newTodoView() *todoView {
 }
 
 func (v *todoView) Focus()           { v.add.GrabFocus() }
-func (v *todoView) startSearch()     { v.find.Popup() }
+// searchOwnRow: up to this width the search is below the bar, not in it.
+const searchOwnRow = 460
+
+func (v *todoView) startSearch()     { v.search.GrabFocus() }
 func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
 func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
