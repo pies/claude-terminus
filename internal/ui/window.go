@@ -258,6 +258,7 @@ func (w *Window) actions() {
 		w.AddAction(act)
 	}
 	add("new-here", w.newHere)
+	add("reopen-tab", w.reopen)
 	add("launch", w.launchTab)
 	add("all-sessions", func() {
 		if w.VisibleDialog() == nil {
@@ -352,6 +353,48 @@ func (w *Window) showMessagesOnly() {
 		c := w.current()
 		a.SetEnabled(c != nil)
 		a.SetState(glibv2.NewVariantBoolean(c != nil && c.messagesOnly))
+	}
+}
+
+// closedTab keeps a closed tab, so that Ctrl+Shift+T opens it again. A new session with
+// nothing in it is not kept.
+func (a *App) closedTab(t tab, at int) {
+	s := t.state()
+	if c, ok := t.(*Conversation); ok && claude.FindTranscript(c.S.ID) == "" && strings.TrimSpace(s.Draft) == "" {
+		return
+	}
+	a.closedTabs = append(a.closedTabs, closedTab{s, at})
+	if len(a.closedTabs) > 50 {
+		a.closedTabs = a.closedTabs[1:]
+	}
+}
+
+// closedTab is a closed tab, and where it was in its pane.
+type closedTab struct {
+	tabState
+	at int
+}
+
+// reopen opens the tab closed last again where it was, as a browser does.
+func (w *Window) reopen() {
+	p := w.active
+	if p == nil {
+		return
+	}
+	a := w.app
+	for len(a.closedTabs) > 0 {
+		t := a.closedTabs[len(a.closedTabs)-1]
+		a.closedTabs = a.closedTabs[:len(a.closedTabs)-1]
+		if t.ID != "" && slices.Contains(a.openIDs(), t.ID) {
+			if c := a.session(t.ID); c != nil {
+				a.focus(c)
+			}
+			return
+		}
+		if page := p.restoreAt(t.tabState, t.at); page != nil {
+			p.view.SetSelectedPage(page)
+			return
+		}
 	}
 }
 

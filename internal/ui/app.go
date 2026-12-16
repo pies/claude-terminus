@@ -53,6 +53,7 @@ type App struct {
 	restartWaits   bool // the restart waits until nothing runs
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
+	closedTabs     []closedTab       // tabs closed in this run, the last one last (Ctrl+Shift+T)
 	usage          map[string]*usage // by account
 	problems       []*bugs.Report    // of the last run
 	dragging       bool              // a tab

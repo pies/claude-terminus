@@ -347,16 +347,19 @@ func (p *pane) add(t tab, after bool) *adw.TabPage {
 	return p.view.Insert(t, at)
 }
 
-func (p *pane) restore(t tabState) {
+func (p *pane) restore(t tabState) { p.restoreAt(t, -1) }
+
+// restoreAt opens a tab from its state at this place (-1: at the end). It is its page, if any.
+func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	if t.Todo { // the To Do tab, before it was a sidebar
 		p.win.todoWanted = true
-		return
+		return nil
 	}
 	if t.File != "" {
 		if f := newFileView(t.File, t.Cwd); f != nil {
-			p.add(f, false)
+			return p.put(f, at)
 		}
-		return
+		return nil
 	}
 	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
 	c.icon = t.Icon
@@ -374,7 +377,16 @@ func (p *pane) restore(t tabState) {
 	if c.images = loadPictures(t.Pictures); len(c.images) > 0 {
 		c.showImages()
 	}
-	p.add(c, false)
+	return p.put(c, at)
+}
+
+// put adds a tab at this place (-1, or past the end: at the end).
+func (p *pane) put(t tab, at int) *adw.TabPage {
+	if at < 0 || at > p.view.NPages() {
+		return p.add(t, false)
+	}
+	p.win.app.byTab[glib.InternObject(t).Native()] = t
+	return p.view.Insert(t, at)
 }
 
 // enter makes p the pane that the conversation is in and reports to.
@@ -437,6 +449,7 @@ func (p *pane) closePage(page *adw.TabPage) {
 	c, _ := t.(*Conversation)
 	finish := func(yes bool) {
 		if yes && t != nil {
+			p.win.app.closedTab(t, p.view.PagePosition(page))
 			if f, ok := t.(*fileView); ok && page.Selected() && f.from != nil && f.from.pane == p {
 				p.view.SetSelectedPage(p.view.Page(f.from)) // back to where it was opened
 			}

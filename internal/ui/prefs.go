@@ -25,7 +25,8 @@ var shortcuts = []struct {
 	keys  []shortcut
 }{
 	{"Sessions", []shortcut{
-		{"New session here (in the project's folder)", "win.new-here", []string{"<Ctrl><Shift>t"}},
+		{"New session here (in the project's folder)", "win.new-here", []string{"<Ctrl>t"}},
+		{"Open the tab closed last again", "win.reopen-tab", []string{"<Ctrl><Shift>t"}},
 		{"Open a session: an earlier one, or one in another folder", "win.launch", []string{"<Ctrl><Shift>o"}},
 		{"All sessions", "win.all-sessions", []string{"<Ctrl><Shift>s"}},
 		{"Projects", "win.projects", []string{"<Ctrl><Shift>p"}},

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Keys as in a browser: **Ctrl+T** starts a new session (it was Ctrl+Shift+T), and **Ctrl+Shift+T** opens the tab closed last again, where it was. It goes back through the tabs closed since the app started; a new session with nothing in it is not kept.
 - To Do: **Start a Session for This** shows the task and its field and **Start Session** button in one frame, the task at its top, and scrolls it to the top of the list.
 - To Do: fixed a crash when the list was redrawn after a right click on a task's selectable text (such as its from/via line).
 - Tabs: **Only Messages** in a tab's menu hides the tool calls, so only your prompts and Claude's answers show. It is kept for each tab; choose it again to see the tool calls.
