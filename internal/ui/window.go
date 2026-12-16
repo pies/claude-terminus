@@ -367,12 +367,13 @@ func (a *App) closedTab(t tab, at int) {
 	if len(a.closedTabs) > 50 {
 		a.closedTabs = a.closedTabs[1:]
 	}
+	a.Save()
 }
 
 // closedTab is a closed tab, and where it was in its pane.
 type closedTab struct {
 	tabState
-	at int
+	Pos int `json:"pos"`
 }
 
 // reopen opens the tab closed last again where it was, as a browser does.
@@ -385,13 +386,14 @@ func (w *Window) reopen() {
 	for len(a.closedTabs) > 0 {
 		t := a.closedTabs[len(a.closedTabs)-1]
 		a.closedTabs = a.closedTabs[:len(a.closedTabs)-1]
+		a.Save()
 		if t.ID != "" && slices.Contains(a.openIDs(), t.ID) {
 			if c := a.session(t.ID); c != nil {
 				a.focus(c)
 			}
 			return
 		}
-		if page := p.restoreAt(t.tabState, t.at); page != nil {
+		if page := p.restoreAt(t.tabState, t.Pos); page != nil {
 			p.view.SetSelectedPage(page)
 			return
 		}

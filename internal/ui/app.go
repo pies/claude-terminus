@@ -111,8 +111,9 @@ type state struct {
 	Checked  bool           `json:"checked,omitempty"`  // see checkSetup
 	Seen     string         `json:"seen,omitempty"`     // see offerWhatsNew
 	Windows  []windowState  `json:"windows"`
-	Active   string         `json:"active,omitempty"` // the window in use last, by its ID
-	Closed   []windowState  `json:"closed,omitempty"` // projects
+	Active   string         `json:"active,omitempty"`     // the window in use last, by its ID
+	Closed   []windowState  `json:"closed,omitempty"`     // projects
+	Tabs     []closedTab    `json:"closedTabs,omitempty"` // closed tabs, for Ctrl+Shift+T
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -148,6 +149,7 @@ func (a *App) Show() *Window {
 			newMode = st.Mode
 		}
 		a.setUpVaults(st.Vault)
+		a.closedTabs = st.Tabs
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
 		a.style.Family = st.Font
 		if st.FontSize > 0 {
@@ -372,7 +374,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked, Seen: a.seen}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked, Seen: a.seen}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
