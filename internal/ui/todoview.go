@@ -56,6 +56,7 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
+	toComposer        bool          // the composer was just opened: scroll to it
 	sortHere          gtk.Widgetter // the sort button: Open | All come after it in the bar
 	went              int           // the theme last clicked in the side list; -1: none
 	wentAt            float64       // where the page went for it: while it stays there, that theme is marked
@@ -1222,6 +1223,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		} else {
 			v.composing = full
 			v.composer = nil
+			v.toComposer = true
 		}
 		v.redraw()
 	}
@@ -1276,9 +1278,24 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		v.taskMenu(row, x, y, it, theme, compose)
 	})
 	row.AddController(menu)
-	box.Append(row)
 	if v.composing == full {
-		box.Append(v.composerBox(it, full, v.brief(it, theme), 24*level))
+		// The task and what starts Claude on it are one frame, the task at its top.
+		frame := vbox(0, "todo-composing")
+		frame.SetMarginStart(24 * level)
+		row.SetMarginStart(0)
+		frame.Append(row)
+		frame.Append(v.composerBox(it, full, v.brief(it, theme), 0))
+		box.Append(frame)
+		if v.toComposer { // just opened: the frame goes to the top of the list
+			v.toComposer = false
+			after(60, func() bool {
+				adj := v.scroll.VAdjustment()
+				adj.SetValue(math.Max(0, v.top(frame)-12))
+				return false
+			})
+		}
+	} else {
+		box.Append(row)
 	}
 	for _, c := range it.Children {
 		v.rows(box, c, full, level+1)

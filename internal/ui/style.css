@@ -147,6 +147,7 @@ button.conv-down-new, button.conv-down-new:hover { background-color: @accent_bg_
 .todo-event { opacity: 0.85; }
 .todo-origin { font-style: italic; }
 .todo-event-happened { color: @success_color; opacity: 1; font-weight: bold; }
+.todo-composing { border: 1px solid alpha(@accent_color, 0.45); border-radius: 10px; background: alpha(@accent_bg_color, 0.06); padding: 2px 8px 0; margin-top: 2px; margin-bottom: 4px; }
 .todo-row.todo-ready { background: alpha(@success_bg_color, 0.1); border-radius: 8px; }
 /* The To Do sidebar's button: on while it shows; in the accent colour when something waits for you there. */
 button.todo-shown { background-color: alpha(currentColor, 0.12); }

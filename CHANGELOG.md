@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- To Do: **Start a Session for This** shows the task and its field and **Start Session** button in one frame, the task at its top, and scrolls it to the top of the list.
+- To Do: fixed a crash when the list was redrawn after a right click on a task's selectable text (such as its from/via line).
 - Tabs: **Only Messages** in a tab's menu hides the tool calls, so only your prompts and Claude's answers show. It is kept for each tab; choose it again to see the tool calls.
 - To Do: the search is a field in the bar again, in the room that is left; Ctrl+F goes to it. It also finds a task by who it is from and through what (from Marek via Slack). When the sidebar is narrow, Open | All and the search are on a second row under the bar.
 - To Do: a task can wait for a reply to an email (its subject, who it went to and when, or a link): **Wait For…** has a field for it, and the Terminus MCP's `todo_wait` takes `email`. A hidden session looks in your mail every half hour, with the claude.ai Gmail connector (its search and read tools are allowed for that check, so it doesn't stop to ask) or another email tool it has, and only reads. Without any, it says it has no email access.

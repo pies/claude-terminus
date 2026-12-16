@@ -6,6 +6,10 @@ import "github.com/diamondburned/gotk4/pkg/gtk/v4"
 // with a handler that mentions one it is in is otherwise never freed: GTK keeps the inner
 // one, its handler keeps the outer one, and Go's garbage collector can't see that circle.
 func takeApart(w gtk.Widgetter) {
+	switch w.(type) {
+	case *gtk.Label, *gtk.Popover, *gtk.PopoverMenu, *gtk.Text, *gtk.Entry, *gtk.SearchEntry:
+		return // their insides are GTK's own (a selectable label's context menu): not ours to empty
+	}
 	for c := gtk.BaseWidget(w).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
 		takeApart(c)
 	}
