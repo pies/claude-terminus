@@ -56,6 +56,8 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
+	current           string        // the ID of the task whose session the window's tab shows
+	currentRow        gtk.Widgetter // its row (or frame) in the list
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
 	placed            map[string]bool                   // the tasks whose asks are in their frame
 	toComposer        bool                              // the composer was just opened: scroll to it
@@ -687,10 +689,20 @@ func (v *todoView) render() {
 	for c := range v.app.conversations() { // the sessions of tasks
 		shown += c.S.ID + c.taskShown
 	}
+	// The task of the tab that shows is marked.
+	was := v.current
+	v.current = ""
+	if v.win != nil {
+		if c := v.win.current(); c != nil {
+			v.current = v.list.TaskOf(c.S.ID)
+		}
+	}
+	shown += "@" + v.current
 	if shown == v.shown {
 		return
 	}
 	v.shown = shown
+	v.currentRow = nil
 
 	at, typing := v.scroll.VAdjustment().Value(), v.composer != nil && v.composer.StateFlags()&gtk.StateFlagFocusWithin != 0
 	if v.body.StateFlags()&gtk.StateFlagFocusWithin != 0 {
@@ -799,11 +811,17 @@ func (v *todoView) render() {
 		v.composer.GrabFocusWithoutSelecting()
 		v.composer.SetPosition(-1)
 	}
+	cur := v.currentRow
+	if v.current == was {
+		cur = nil // it is shown where it was: the list stays put
+	}
 	for _, ms := range []uint{1, 60} { // once the new list is laid out
 		after(ms, func() bool {
 			v.scroll.VAdjustment().SetValue(at)
 			if page, ok := v.scroll.Child().(*gtk.Viewport); ok && opened && v.composer != nil {
 				page.ScrollTo(v.composer, nil)
+			} else if ok && cur != nil && ms == 60 { // another tab's task: into sight
+				page.ScrollTo(cur, nil)
 			}
 			v.showPlace()
 			return false
@@ -1337,6 +1355,14 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 	} else {
 		box.Append(row)
+	}
+	if it.ID != "" && it.ID == v.current {
+		mark := gtk.Widgetter(row)
+		if p := row.Parent(); p != nil && gtk.BaseWidget(p).HasCSSClass("todo-framed") {
+			mark = p
+		}
+		gtk.BaseWidget(mark).AddCSSClass("todo-current")
+		v.currentRow = mark
 	}
 	for _, c := range it.Children {
 		v.rows(box, c, full, level+1)

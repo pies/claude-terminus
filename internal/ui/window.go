@@ -237,6 +237,9 @@ func (w *Window) mark() {
 }
 
 func (w *Window) showTitle() {
+	if w.todo != nil {
+		w.todo.redraw() // it marks the task of the tab that shows
+	}
 	title, folder := "Claude Terminus", ""
 	if t := w.tab(); t != nil {
 		title, folder = t.Label(), claude.ShortPath(t.folder())
