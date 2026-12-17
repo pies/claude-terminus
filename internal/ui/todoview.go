@@ -56,10 +56,12 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
-	toComposer        bool          // the composer was just opened: scroll to it
-	sortHere          gtk.Widgetter // the sort button: Open | All come after it in the bar
-	went              int           // the theme last clicked in the side list; -1: none
-	wentAt            float64       // where the page went for it: while it stays there, that theme is marked
+	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
+	placed            map[string]bool                   // the tasks whose asks are in their frame
+	toComposer        bool                              // the composer was just opened: scroll to it
+	sortHere          gtk.Widgetter                     // the sort button: Open | All come after it in the bar
+	went              int                               // the theme last clicked in the side list; -1: none
+	wentAt            float64                           // where the page went for it: while it stays there, that theme is marked
 
 	drafts      map[string]string // texts being typed, by question or task
 	composing   string            // the task (with its theme) a session is being started for
@@ -703,16 +705,59 @@ func (v *todoView) render() {
 			takeApart(c)
 		}
 	}
-	if len(questions)+len(checks) > 0 {
-		box := vbox(0, "todo-asks")
-		for _, k := range checks {
-			box.Append(v.check(k))
+	// What Claude asks or checks about a task goes with the task, in a frame under it. What
+	// is about no task shown goes at the top.
+	type ask struct {
+		item string
+		make func(framed bool) gtk.Widgetter
+	}
+	var asks []ask
+	for _, k := range checks {
+		asks = append(asks, ask{v.taskOfAsk(items, k.ID, k.About), func(f bool) gtk.Widgetter { return v.check(k, f) }})
+	}
+	for _, q := range questions {
+		asks = append(asks, ask{v.taskOfAsk(items, "", q.About), func(f bool) gtk.Widgetter { return v.question(q, f) }})
+	}
+	v.asks, v.placed = map[string][]func() gtk.Widgetter{}, map[string]bool{}
+	for _, a := range asks {
+		if a.item != "" {
+			v.asks[a.item] = append(v.asks[a.item], func() gtk.Widgetter { return a.make(true) })
 		}
-		for _, q := range questions {
-			box.Append(v.question(q))
+	}
+	type part struct {
+		w     gtk.Widgetter
+		name  string
+		count int
+	}
+	var parts []part
+	var loose []*todo.Item // top-level items without subitems go together, without a heading
+	flush := func() {
+		if len(loose) > 0 {
+			parts = append(parts, part{v.theme(nil, loose), "", 0})
+			loose = nil
 		}
+	}
+	for _, it := range items {
+		if len(it.Children) == 0 {
+			loose = append(loose, it)
+			continue
+		}
+		flush()
+		name, _, _ := strings.Cut(it.Text, " - ")
+		parts = append(parts, part{v.theme(it, it.Children), capital(name), it.Open()})
+	}
+	flush()
+	top := 0
+	box := vbox(0, "todo-asks")
+	for _, a := range asks {
+		if !v.placed[a.item] {
+			box.Append(a.make(false))
+			top++
+		}
+	}
+	if top > 0 {
 		v.body.Append(box)
-		v.addNav(box, "Needs you", len(questions)+len(checks))
+		v.addNav(box, "Needs you", top)
 	}
 	if n := len(t.State.Changes); n > 0 && len(terms) == 0 {
 		box := vbox(4)
@@ -727,25 +772,12 @@ func (v *todoView) render() {
 		}
 		v.body.Append(fold(title, box))
 	}
-	var loose []*todo.Item // top-level items without subitems go together, without a heading
-	flush := func() {
-		if len(loose) > 0 {
-			v.body.Append(v.theme(nil, loose))
-			loose = nil
+	for _, p := range parts {
+		v.body.Append(p.w)
+		if p.name != "" {
+			v.addNav(p.w, p.name, p.count)
 		}
 	}
-	for _, it := range items {
-		if len(it.Children) == 0 {
-			loose = append(loose, it)
-			continue
-		}
-		flush()
-		box := v.theme(it, it.Children)
-		v.body.Append(box)
-		name, _, _ := strings.Cut(it.Text, " - ")
-		v.addNav(box, capital(name), it.Open())
-	}
-	flush()
 	if len(closed) > 0 {
 		box := v.closedBox(closed)
 		v.body.Append(box)
@@ -1278,15 +1310,24 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		v.taskMenu(row, x, y, it, theme, compose)
 	})
 	row.AddController(menu)
-	if v.composing == full {
-		// The task and what starts Claude on it are one frame, the task at its top.
-		frame := vbox(0, "todo-composing")
+	if asks := v.asks[it.ID]; v.composing == full || it.ID != "" && len(asks) > 0 {
+		// The task and what Claude asks about it, checks for it or starts on it are one
+		// frame, the task at its top.
+		frame := vbox(0, "todo-framed")
 		frame.SetMarginStart(24 * level)
 		row.SetMarginStart(0)
 		frame.Append(row)
-		frame.Append(v.composerBox(it, full, v.brief(it, theme), 0))
+		if it.ID != "" {
+			v.placed[it.ID] = true
+		}
+		for _, f := range asks {
+			frame.Append(f())
+		}
+		if v.composing == full {
+			frame.Append(v.composerBox(it, full, v.brief(it, theme), 0))
+		}
 		box.Append(frame)
-		if v.toComposer { // just opened: the frame goes to the top of the list
+		if v.composing == full && v.toComposer { // just opened: the frame goes to the top of the list
 			v.toComposer = false
 			after(60, func() bool {
 				adj := v.scroll.VAdjustment()
@@ -1531,10 +1572,10 @@ func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 
 // --- questions -------------------------------------------------------------------------
 
-func (v *todoView) question(q todo.Question) *gtk.Box {
+func (v *todoView) question(q todo.Question, framed bool) *gtk.Box {
 	box, top, texts := vbox(8, "todo-ask"), hbox(8), vbox(2)
 	texts.SetHExpand(true)
-	if q.About != "" {
+	if q.About != "" && !framed { // in its task's frame the task says it
 		texts.Append(wrapped(q.About, "todo-about"))
 	}
 	texts.Append(wrapped(q.Text))
@@ -2032,4 +2073,46 @@ func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {
 	n.SetBody(body)
 	n.SetPriority(gio.NotificationPriorityHigh)
 	a.SendNotification("todo-event-"+e.Item, n)
+}
+
+// taskOfAsk is the ID of the shown task that a check or question is about, "" if none: a
+// check of the app's own has the task's ID in its own, one of Claude's names the task.
+func (v *todoView) taskOfAsk(items []*todo.Item, id, about string) string {
+	if _, rest, ok := strings.Cut(id, ":"); ok && (strings.HasPrefix(id, "resolve:") || strings.HasPrefix(id, "event:")) {
+		rest = strings.TrimPrefix(rest, "^") // resolve:^k3f9, event:k3f9
+		if findShown(items, func(it *todo.Item) bool { return it.ID == rest }) != nil {
+			return rest
+		}
+	}
+	about = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(about), "- "))
+	if about == "" {
+		return ""
+	}
+	if _, i, ok := strings.Cut(about, "^"); ok { // its ID
+		key := strings.Fields(i + " ")[0]
+		if it := findShown(items, func(it *todo.Item) bool { return it.ID != "" && it.ID == key }); it != nil {
+			return it.ID
+		}
+	}
+	title, _ := todo.Split(about)
+	same := func(it *todo.Item) bool {
+		t, _ := todo.Split(it.Text)
+		return it.ID != "" && len(it.Children) == 0 && (strings.EqualFold(it.Text, about) || strings.EqualFold(t, title))
+	}
+	if it := findShown(items, same); it != nil {
+		return it.ID
+	}
+	return ""
+}
+
+func findShown(items []*todo.Item, f func(*todo.Item) bool) *todo.Item {
+	for _, it := range items {
+		if f(it) {
+			return it
+		}
+		if c := findShown(it.Children, f); c != nil {
+			return c
+		}
+	}
+	return nil
 }

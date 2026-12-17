@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: what Claude asks or checks about a task (the orange cards) is no longer at the top of the list but with the task, in one frame with it, the task at its top. Only what is about no task in sight (or in a folded theme) stays at the top, under Needs you.
 - Keys as in a browser: **Ctrl+T** starts a new session (it was Ctrl+Shift+T), and **Ctrl+Shift+T** opens the tab closed last again, where it was. It goes back through the last 50 closed tabs, also after a restart; a new session with nothing in it is not kept.
 - To Do: **Start a Session for This** shows the task and its field and **Start Session** button in one frame, the task at its top, and scrolls it to the top of the list.
 - To Do: fixed a crash when the list was redrawn after a right click on a task's selectable text (such as its from/via line).

@@ -141,10 +141,10 @@ func (v *todoView) showCheck(k todo.Check) {
 	}
 }
 
-func (v *todoView) check(k todo.Check) *gtk.Box {
+func (v *todoView) check(k todo.Check, framed bool) *gtk.Box {
 	box, top, texts := vbox(8, "todo-ask"), hbox(8), vbox(2)
 	texts.SetHExpand(true)
-	if k.About != "" {
+	if k.About != "" && !framed { // in its task's frame the task says it
 		texts.Append(wrapped(k.About, "todo-about"))
 	}
 	texts.Append(wrapped(k.Text, "todo-quiet"))
