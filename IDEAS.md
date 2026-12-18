@@ -1,36 +1,40 @@
 # Ideas
 
-Ideas for later, from a comparison with similar apps (Herdr, Paradev, Orca, AgentsRoom, Conductor, crystl and others) on 2026-12-18. Not planned yet. When one is planned, it moves to TODO.md.
-
-## Wanted
-
-- **Remote sessions on a second machine.** Sessions that run on another computer and look and work exactly like local ones: same tabs, cards, To Do. The user is getting a second machine for this. Herdr does it with a headless core that owns the sessions, and the app attaches to it over SSH.
-- **Phone access.** A view into an open tab: read it, answer permission cards and questions, write a prompt. Security matters, so SSH is probably the way to connect (Herdr's phone app does this, with no relay and no account). Open question: whether it can work from anywhere or only on the home network (Tailscale or a similar private network could make "anywhere" safe).
-- **Automations and triggers, as part of New.** Sessions that start by themselves on a schedule or on an event, such as a failing pipeline, a new MR comment or a Sentry issue, and leave a session to review. "Send a failing pipeline or review comment to a session" is the same idea.
+Ideas for later, from a comparison with similar apps (Herdr, Paradev, Orca, AgentsRoom, Conductor, crystl) on 2026-12-18. Not planned yet; a planned idea moves to TODO.md. Each says how much it is wanted: **wanted**, **to try** or **later**.
 
 ## Session trees
 
-One idea that takes in several others. Feel it out by using it for a while before settling the details.
+One idea that takes in several. Use it for a while before settling the details.
 
-- **A main session with offshoots, as a tree.** Tab groups, but a tree, not a list as in a browser. An offshoot can become a main session of its own. The tree can be folded, saved and opened again, so there are never a hundred tabs in sight.
-- **Split off a side idea.** While working in a session, start an offshoot for a side idea, from a summary of the session (or a copy of it). It stays open as its own conversation; the main session goes on as it was. This replaces `/btw`, and takes in the earlier "ask on the side" (a read-only copy that answers while the session works) and "hand over" ideas.
-- **Sessions that start offshoots themselves** (Terminus MCP tools), for work across repos or a check fanned out to several repos. They go into the same tree.
+- **A main session with offshoots, in a tree** (to try). Like tab groups in a browser, but a tree, not a list. An offshoot can become a main session of its own. A tree can be folded, saved and opened again, so there are never a hundred tabs in sight.
+- **Split off a side idea** (to try). Start an offshoot from a summary or a copy of the session; it stays open as its own conversation, and the main session goes on. This replaces `/btw`.
+- **Sessions that start offshoots** (to try). Terminus MCP tools for a session to start and steer others, for work across repos or a check fanned out over several repos. They go into the same tree.
 
-## To try
+## Working in a session
 
-- **A worktree for each session.** A session gets its own checkout and branch of the repo, so sessions that work in parallel in one repo don't change each other's files. Claude Code can already make worktrees itself. This is separate from the user's other wish: a local copy of all the company's repos, for quick searching and reading.
-- **A better Open a Session window (Ctrl+Shift+O):** it also finds open tabs, in all windows and projects, and goes to them. A better shortcut, such as Ctrl+K.
-- **Prompts sent later,** with a slash command: at a time, or when the turn ends. Not `/schedule`: that name is Claude Code's own (cloud scheduled tasks). Something like `/later 9:00 …` or `/after …`.
-- **Diff review with comments**, as a special mode. Select lines in a session's changes, write a note, and the session gets it. Commit, push and the MR from there. Unclear how it fits into the app; the user is happy to test it.
+- **A better Open a Session window** (to try). Ctrl+Shift+O also finds open tabs, in all windows and projects, and goes to them. A better shortcut, such as Ctrl+K.
+- **Prompts sent later** (to try). A slash command that sends a prompt at a time or when the turn ends, such as `/later 9:00 …` or `/after …`. Not `/schedule`: Claude Code has that name.
+- **A worktree for each session** (to try). Its own checkout and branch, so parallel sessions in one repo don't change each other's files. Claude Code can already make them; the app would make it one click and clean up. Not the same as a local copy of all company repos for searching, which is also wanted.
+- **Diff review with comments** (to try). A special mode: select lines in a session's changes, write a note, and the session gets it; commit, push and the MR from there.
 
-## Maybe later
+## Remote
 
-- **Race or compare:** the same prompt to 2–4 sessions or models, each in its own worktree, then compare the changes.
-- **Other agents than Claude Code** (Codex, Gemini and others), and switching to another agent in a session. With them: usage and reset times for all accounts and agents at once.
+- **Sessions on a second machine** (wanted). They look and work exactly like local ones: tabs, cards, To Do. Herdr does it with a headless core that owns the sessions, and the app attaches over SSH.
+- **Phone access** (wanted). See an open tab, answer cards and questions, write a prompt. Over SSH for security; Tailscale or a similar private network would make it work safely away from home too.
+
+## Automation
+
+- **Automations and triggers, in New** (wanted). Sessions that start on a schedule or on an event (a failing pipeline, an MR comment, a Sentry issue) and leave a session to review.
+
+## Other agents
+
+- **Agents other than Claude Code** (later). Codex, Gemini and others, and switching agent in a session.
+- **Race or compare** (later). One prompt to 2–4 sessions or models, each in its own worktree; compare the changes.
+- **Usage for all accounts and agents at once** (later).
 
 ## Not wanted
 
-- A browser in the app, with a design mode that sends a clicked element to the session
-- Dictation into the prompt
+- A browser in the app with a design mode
+- Dictation
 - A list of the files each session read and wrote
 - Saved pane layouts
