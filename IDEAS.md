@@ -24,10 +24,6 @@ Ideas for later, from a comparison with similar apps (Herdr, Paradev, Orca, Agen
 - **Race or compare:** the same prompt to 2–4 sessions or models, each in its own worktree, then compare the changes.
 - **Other agents than Claude Code** (Codex, Gemini and others), and switching to another agent in a session. With them: usage and reset times for all accounts and agents at once.
 
-## Not discussed yet
-
-- None
-
 ## Not wanted
 
 - A browser in the app, with a design mode that sends a clicked element to the session
