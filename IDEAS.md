@@ -19,6 +19,7 @@ One idea that takes in several. Use it for a while before settling the details.
 
 ## Remote
 
+- **Servers and clients** (wanted). A server on each of the user's computers runs Claude Code and does the work: it owns the sessions, keeps them going with no window open, and keeps their state (tabs, cards, To Do). Clients only show and drive them: Terminus on the desktop, an app on the phone. A client connects to the servers of all the computers at once, the local one too. The two ideas below are both this.
 - **Sessions on a second machine** (wanted). They look and work exactly like local ones: tabs, cards, To Do. Herdr does it with a headless core that owns the sessions, and the app attaches over SSH.
 - **Phone access** (wanted). See an open tab, answer cards and questions, write a prompt. Over SSH for security; Tailscale or a similar private network would make it work safely away from home too.
 
