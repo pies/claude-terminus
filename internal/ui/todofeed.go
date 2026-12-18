@@ -78,6 +78,10 @@ func (f *feedView) update() {
 	switch {
 	case looking:
 		status = "Looking…"
+	case failed == todo.FeedNoSources:
+		status = "No sources yet"
+	case failed == todo.FeedAllOff:
+		status = "All sources off"
 	case failed != "":
 		status = "Failed: " + failed
 	case !at.IsZero():
@@ -86,6 +90,9 @@ func (f *feedView) update() {
 		status = "Not looked yet"
 	}
 	f.status.SetText(status)
+	if failed == todo.FeedNoSources || failed == todo.FeedAllOff {
+		failed = "" // not a failure: says so below
+	}
 	tip := failed
 	if len(sources) > 0 {
 		tip = strings.TrimSpace("Reads " + strings.Join(sources, ", ") + " every 15 minutes, only reading.\n" + failed)
@@ -96,10 +103,8 @@ func (f *feedView) update() {
 	} else {
 		f.status.RemoveCSSClass("error")
 	}
-	f.count.SetText("")
-	if len(items) > 0 {
-		f.count.SetText(fmt.Sprint(len(items)))
-	}
+	f.count.SetText(fmt.Sprint(len(items)))
+	f.count.SetVisible(len(items) > 0)
 	f.clear.SetVisible(len(items) > 0)
 
 	if f.options != nil {
@@ -107,7 +112,7 @@ func (f *feedView) update() {
 			f.fillOptions()
 		}
 	}
-	shown := fmt.Sprint(items)
+	shown := fmt.Sprint(items, status)
 	if shown == f.shown {
 		return
 	}
@@ -115,6 +120,17 @@ func (f *feedView) update() {
 	for c := f.items.FirstChild(); c != nil; c = f.items.FirstChild() {
 		f.items.Remove(c)
 		takeApart(c)
+	}
+	if len(items) == 0 && status == "No sources yet" {
+		f.items.Append(f.welcome())
+		return
+	}
+	if len(items) == 0 && status == "All sources off" {
+		l := wrapped("Every source is off. Turn one on in ⚙ to see what is new in it.", "dim-label")
+		l.SetMarginTop(12)
+		l.SetMarginBottom(12)
+		f.items.Append(l)
+		return
 	}
 	if len(items) == 0 {
 		l := label("Nothing new", "dim-label")
@@ -126,6 +142,28 @@ func (f *feedView) update() {
 	for _, it := range items {
 		f.items.Append(f.row(it))
 	}
+}
+
+// welcome says what the feed is for, to someone with no source connected yet.
+func (f *feedView) welcome() *gtk.Box {
+	box := vbox(6, "todo-feed-welcome")
+	box.SetMarginTop(10)
+	box.SetMarginBottom(10)
+	box.SetMarginStart(4)
+	box.SetMarginEnd(4)
+	title := wrapped("What is new for you, in one place", "heading")
+	title.SetXAlign(0)
+	box.Append(title)
+	for _, t := range []string{
+		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes a small session (Haiku) looks at them and lists here what needs you. It only reads.",
+		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then ↻.",
+		"Add a thing to your list with ＋, star it, or archive it. Hide this part with the 🔔 button at the top.",
+	} {
+		l := wrapped(t, "todo-more")
+		l.SetXAlign(0)
+		box.Append(l)
+	}
+	return box
 }
 
 func (f *feedView) row(it todo.FeedItem) *gtk.Box {

@@ -95,6 +95,7 @@ type windowState struct {
 	TodoRight  bool             `json:"todo_right,omitempty"` // it is at the right
 	TodoWidth  int              `json:"todo_width,omitempty"`
 	FeedHeight int              `json:"feed_height,omitempty"` // of the To Do sidebar's feed
+	FeedHidden bool             `json:"feed_hidden,omitempty"` // the feed is hidden
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`
 	Tabs     []tabState `json:"tabs,omitempty"`

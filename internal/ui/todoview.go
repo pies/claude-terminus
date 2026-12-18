@@ -57,6 +57,7 @@ type todoView struct {
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
 	feed              *feedView                         // under the list: what is new in the sources
+	placeFeed         func()                            // gives the feed the height it had
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
@@ -461,7 +462,8 @@ func (w *Window) newTodoView() *todoView {
 	split.SetVExpand(true)
 	v.feed.SetSizeRequest(-1, 90)
 	placed := false
-	split.ConnectMap(func() {
+	v.placeFeed = func() {
+		placed = false // what it is until then is not the user's
 		after(100, func() bool {
 			h := 260
 			if v.win != nil && v.win.feedHigh > 0 {
@@ -473,9 +475,10 @@ func (w *Window) newTodoView() *todoView {
 			placed = true
 			return false
 		})
-	})
+	}
+	split.ConnectMap(v.placeFeed)
 	split.NotifyProperty("position", func() {
-		if total := split.Height(); placed && total > 0 && v.win != nil {
+		if total := split.Height(); placed && total > 0 && v.win != nil && v.feed.Visible() {
 			v.win.feedHigh = total - split.Position()
 			v.app.Save()
 		}

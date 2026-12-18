@@ -3,6 +3,7 @@ package todo
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -354,6 +355,12 @@ func accountTools(account, dir string) ([]string, []FeedServer, error) {
 	return nil, nil, fmt.Errorf("claude did not start")
 }
 
+// What FeedStatus says failed when there is nothing to read: no source connected, or all turned off.
+const (
+	FeedNoSources = "no source to read: connect mail, Slack or Jira to Claude (claude.ai connectors or MCP servers)"
+	FeedAllOff    = "the options leave no source to read"
+)
+
 // readFeed asks a session with the sources' read-only tools what is new since then.
 func readFeed(account, dir string, since time.Time, o FeedOptions, servers *[]FeedServer) ([]FeedItem, []string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -367,9 +374,9 @@ func readFeed(account, dir string, since time.Time, o FeedOptions, servers *[]Fe
 	read, other, sources := feedTools(tools, o)
 	if len(read) == 0 {
 		if _, _, any := feedTools(tools, DefaultFeedOptions()); len(any) > 0 {
-			return nil, nil, fmt.Errorf("the options leave no source to read")
+			return nil, nil, errors.New(FeedAllOff)
 		}
-		return nil, nil, fmt.Errorf("no source to read: connect mail, Slack or Jira to Claude (claude.ai connectors or MCP servers)")
+		return nil, nil, errors.New(FeedNoSources)
 	}
 	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "json", "--no-session-persistence",
 		"--max-turns", "40", "--tools", "''", "--disable-slash-commands",

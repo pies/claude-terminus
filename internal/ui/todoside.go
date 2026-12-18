@@ -106,6 +106,7 @@ func (w *Window) showTodo(focus bool) {
 	}
 	w.todoBox.SetVisible(true)
 	w.todoBtn.AddCSSClass("todo-shown")
+	w.feedBtn.SetVisible(true)
 	w.todoBtn.RemoveCSSClass("todo-attention")
 	w.sizeSide()
 	if focus {
@@ -122,7 +123,29 @@ func (w *Window) hideTodo() {
 	}
 	w.todoBox.SetVisible(false)
 	w.todoBtn.RemoveCSSClass("todo-shown")
+	w.feedBtn.SetVisible(false)
 	w.app.Save()
+}
+
+// toggleFeed shows the To Do sidebar's feed (what is new in the sources), or hides it.
+func (w *Window) toggleFeed() {
+	w.feedHidden = !w.feedHidden
+	w.showFeed()
+	w.app.Save()
+}
+
+func (w *Window) showFeed() {
+	if w.todo != nil && w.todo.feed != nil {
+		w.todo.feed.SetVisible(!w.feedHidden)
+		if !w.feedHidden && w.todo.placeFeed != nil {
+			w.todo.placeFeed() // at the height it had
+		}
+	}
+	if w.feedHidden {
+		w.feedBtn.RemoveCSSClass("todo-shown")
+	} else {
+		w.feedBtn.AddCSSClass("todo-shown")
+	}
 }
 
 // setTodo puts a list's view in the sidebar, in place of the one there; nil leaves it empty.
@@ -135,6 +158,7 @@ func (w *Window) setTodo(v *todoView) {
 	if v != nil {
 		v.win = w
 		v.SetVExpand(true)
+		w.showFeed()
 		w.todoBox.Append(v)
 	}
 }

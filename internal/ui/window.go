@@ -19,7 +19,9 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
-	feedHigh   int        // the height of the To Do sidebar's feed
+	feedHigh   int  // the height of the To Do sidebar's feed
+	feedHidden bool // the To Do sidebar's feed is hidden
+	feedBtn    *gtk.Button
 	agentSplit *gtk.Paned // the panes, and the agent sidebar at their right
 	agentBox   *gtk.Box
 	agent      *agentView        // the agent it shows, if any
@@ -86,6 +88,9 @@ func (a *App) newWindow() *Window {
 	w.todoBtn = iconButton("checkbox-checked-symbolic", w.app.withKey("To Do", "win.todo"), w.toggleTodo)
 	w.todoBtn.SetVisible(w.todoList() != nil)
 	header.PackEnd(w.todoBtn)
+	w.feedBtn = iconButton("preferences-system-notifications-symbolic", "Show or hide what is new in your mail, chat and Jira", w.toggleFeed)
+	w.feedBtn.SetVisible(false)
+	header.PackEnd(w.feedBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -769,7 +774,7 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh}
+		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh, FeedHidden: w.feedHidden}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -786,7 +791,7 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	w.todoRight, w.todoWide, w.feedHigh = st.TodoRight, st.TodoWidth, st.FeedHeight
+	w.todoRight, w.todoWide, w.feedHigh, w.feedHidden = st.TodoRight, st.TodoWidth, st.FeedHeight, st.FeedHidden
 	w.placeSide()
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())
