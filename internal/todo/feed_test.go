@@ -75,3 +75,42 @@ func newTestCompiler(t *testing.T) *Compiler {
 	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
 	return c
 }
+
+func TestFeedStar(t *testing.T) {
+	c := newTestCompiler(t)
+	now := time.Now()
+	c.store.addFeed([]FeedItem{{Key: "new", Title: "New", At: now}, {Key: "old", Title: "Old", At: now.Add(-time.Hour)}}, now)
+	c.StarFeed("old", true)
+	if f := c.Feed(); len(f) != 2 || f[0].Key != "old" || !f[0].Star {
+		t.Fatalf("the starred one is not on top: %+v", f)
+	}
+	c.DismissFeed("")
+	if f := c.Feed(); len(f) != 1 || f[0].Key != "old" {
+		t.Fatalf("Dismiss All took the starred one: %+v", f)
+	}
+	c.DismissFeed("old") // one by one, it goes
+	if f := c.Feed(); len(f) != 0 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestFeedArchive(t *testing.T) {
+	c := newTestCompiler(t)
+	now := time.Now()
+	c.store.addFeed([]FeedItem{{Key: "a", Title: "A", At: now}, {Key: "b", Title: "B", At: now}, {Key: "s", Title: "S", At: now}}, now)
+	c.StarFeed("s", true)
+	c.DismissFeed("a")
+	c.AddFeed(FeedItem{Key: "b", Title: "B"})
+	c.DismissFeed("") // all but the starred
+	var n int
+	c.store.db.QueryRow(`SELECT COUNT(*) FROM feed_archive`).Scan(&n)
+	var how string
+	c.store.db.QueryRow(`SELECT how FROM feed_archive WHERE key = 'b'`).Scan(&how)
+	if n != 2 || how != "task" {
+		t.Fatalf("archive: %d, b %q", n, how)
+	}
+	c.store.addFeed([]FeedItem{{Key: "a", Title: "A again", At: now}}, now) // found again: stays archived
+	if f := c.Feed(); len(f) != 1 || f[0].Key != "s" {
+		t.Fatalf("%+v", f)
+	}
+}

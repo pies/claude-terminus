@@ -14,7 +14,7 @@ import (
 )
 
 // The feed, under the list: what is new in the user's mail, chat, Jira and the like. Each can
-// become a task (with who it is from and through what), or be dismissed.
+// become a task (with who it is from and through what), be starred, or be archived.
 
 type feedView struct {
 	*gtk.Box
@@ -44,7 +44,7 @@ func (v *todoView) newFeed() *feedView {
 	})
 	refresh.AddCSSClass("flat")
 	head.Append(refresh)
-	f.clear = iconButton("edit-clear-all-symbolic", "Dismiss all", func() { v.later(func() { v.list.DismissFeed("") }) })
+	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { v.later(func() { v.list.DismissFeed("") }) })
 	f.clear.AddCSSClass("flat")
 	head.Append(f.clear)
 	f.Append(head)
@@ -150,13 +150,23 @@ func (f *feedView) row(it todo.FeedItem) *gtk.Box {
 		texts.Append(d)
 	}
 	row.Append(texts)
+	starIcon, starTip := "non-starred-symbolic", "Star it: important (it stays on top, and Archive All leaves it)"
+	if it.Star {
+		starIcon, starTip = "starred-symbolic", "Starred: important. Click to unstar"
+		row.AddCSSClass("todo-feed-starred")
+	}
+	star := iconButton(starIcon, starTip, func() { v.later(func() { v.list.StarFeed(it.Key, !it.Star) }) })
+	star.AddCSSClass("flat")
+	star.AddCSSClass("todo-feed-star")
+	star.SetVAlign(gtk.AlignStart)
+	row.Append(star)
 	add := iconButton("ct-add-symbolic", "Add it to the list as a task", func() { v.later(func() { v.list.AddFeed(it) }) })
 	add.AddCSSClass("flat")
 	add.SetVAlign(gtk.AlignStart)
 	row.Append(add)
-	dismiss := iconButton("window-close-symbolic", "Dismiss", func() { v.later(func() { v.list.DismissFeed(it.Key) }) })
+	dismiss := iconButton("ct-archive-symbolic", "Archive: it goes from the list (nothing changes in its source)", func() { v.later(func() { v.list.DismissFeed(it.Key) }) })
 	dismiss.AddCSSClass("flat")
-	dismiss.AddCSSClass("todo-close")
+	dismiss.AddCSSClass("todo-feed-archive")
 	dismiss.SetVAlign(gtk.AlignStart)
 	row.Append(dismiss)
 	return row

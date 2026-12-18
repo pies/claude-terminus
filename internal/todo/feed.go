@@ -17,7 +17,7 @@ import (
 // The feed: what is new for the user in their mail, chat, Jira and the like. A Claude session
 // without the app's tools (Haiku, every quarter of an hour) reads them through the MCP servers
 // of the account, only reading, and gives the new things; they show under the list until the
-// user adds one as a task or dismisses it.
+// user adds one as a task or archives it; both go to the archive, which is kept.
 
 const (
 	feedEvery   = 15 * time.Minute
@@ -36,6 +36,7 @@ type FeedItem struct {
 	Who    string    `json:"who"`
 	Link   string    `json:"link"`
 	At     time.Time `json:"at"`
+	Star   bool      `json:"star"` // the user marked it important
 }
 
 const feedSchema = `
@@ -48,12 +49,27 @@ CREATE TABLE IF NOT EXISTS feed (
 	link   TEXT NOT NULL DEFAULT '',
 	at     INTEGER NOT NULL DEFAULT 0, -- when it happened, Unix seconds
 	got    INTEGER NOT NULL DEFAULT 0, -- when the feed found it
-	gone   INTEGER NOT NULL DEFAULT 0  -- 1: dismissed, 2: added as a task
+	gone   INTEGER NOT NULL DEFAULT 0, -- (before feed_archive: 1 archived, 2 added as a task)
+	star   INTEGER NOT NULL DEFAULT 0  -- 1: the user marked it important
+);
+-- What the user archived, or added as a task: kept, and never shown again.
+CREATE TABLE IF NOT EXISTS feed_archive (
+	key      TEXT PRIMARY KEY,
+	source   TEXT NOT NULL DEFAULT '',
+	title    TEXT NOT NULL DEFAULT '',
+	detail   TEXT NOT NULL DEFAULT '',
+	who      TEXT NOT NULL DEFAULT '',
+	link     TEXT NOT NULL DEFAULT '',
+	at       INTEGER NOT NULL DEFAULT 0,
+	got      INTEGER NOT NULL DEFAULT 0,
+	star     INTEGER NOT NULL DEFAULT 0,
+	how      TEXT NOT NULL DEFAULT '',     -- archived, or task (added as one)
+	archived INTEGER NOT NULL DEFAULT 0    -- when, Unix seconds
 );
 CREATE TABLE IF NOT EXISTS feed_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);`
 
 func (s *store) feedItems() (out []FeedItem) {
-	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at FROM feed WHERE gone = 0 ORDER BY at DESC, got DESC LIMIT 100`)
+	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
 	if err != nil {
 		return nil
 	}
@@ -61,7 +77,7 @@ func (s *store) feedItems() (out []FeedItem) {
 	for rows.Next() {
 		var f FeedItem
 		var at int64
-		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at) == nil {
+		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star) == nil {
 			f.At = time.Unix(at, 0)
 			out = append(out, f)
 		}
@@ -72,6 +88,10 @@ func (s *store) feedItems() (out []FeedItem) {
 // addFeed keeps new things; one it has already keeps what the user did with it.
 func (s *store) addFeed(items []FeedItem, now time.Time) error {
 	for _, f := range items {
+		var archived int
+		if s.db.QueryRow(`SELECT 1 FROM feed_archive WHERE key = ?`, f.Key).Scan(&archived); archived == 1 {
+			continue // the user dealt with it
+		}
 		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link,
 			at = MAX(at, excluded.at)`,
@@ -80,16 +100,29 @@ func (s *store) addFeed(items []FeedItem, now time.Time) error {
 			return err
 		}
 	}
-	_, err := s.db.Exec(`DELETE FROM feed WHERE got < ?`, now.Add(-feedKeep).Unix())
+	_, err := s.db.Exec(`DELETE FROM feed WHERE got < ? AND star = 0`, now.Add(-feedKeep).Unix())
 	return err
 }
 
-func (s *store) dropFeed(key string, how int) {
+// archiveFeed moves it to the archive; an empty key: all but the starred. How: archived or task.
+func (s *store) archiveFeed(key, how string, now time.Time) error {
+	where, args := `key = ?`, []any{key}
 	if key == "" {
-		s.db.Exec(`UPDATE feed SET gone = ? WHERE gone = 0`, how)
-		return
+		where, args = `star = 0`, nil
 	}
-	s.db.Exec(`UPDATE feed SET gone = ? WHERE key = ?`, how, key)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO feed_archive (key, source, title, detail, who, link, at, got, star, how, archived)
+		SELECT key, source, title, detail, who, link, at, got, star, ?, ? FROM feed WHERE `+where, append([]any{how, now.Unix()}, args...)...); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM feed WHERE `+where, args...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *store) feedState(k string) string {
@@ -131,8 +164,19 @@ func (t *Compiler) FeedStatus() (at time.Time, looking bool, failed string, sour
 	return at, t.feeding, t.store.feedState("error"), sources
 }
 
-// DismissFeed: the user saw it, and it needs nothing. An empty key: all of them.
-func (t *Compiler) DismissFeed(key string) { t.dropFeed(key, 1) }
+// StarFeed marks it important, or not: it stays on top, and Archive All leaves it.
+func (t *Compiler) StarFeed(key string, on bool) {
+	if t.store == nil {
+		return
+	}
+	t.store.db.Exec(`UPDATE feed SET star = ? WHERE key = ?`, on, key)
+	t.feed = nil
+	t.feedVersion++
+	t.Changed()
+}
+
+// DismissFeed archives it: kept in feed_archive, and no longer shown. An empty key: all but the starred.
+func (t *Compiler) DismissFeed(key string) { t.dropFeed(key, "archived") }
 
 // AddFeed makes a task of it, with who it is from and through what.
 func (t *Compiler) AddFeed(f FeedItem) {
@@ -141,14 +185,16 @@ func (t *Compiler) AddFeed(f FeedItem) {
 		text += " | " + f.Detail
 	}
 	t.AddFrom(text, Origin{Who: f.Who, Via: f.Source, Link: f.Link})
-	t.dropFeed(f.Key, 2)
+	t.dropFeed(f.Key, "task")
 }
 
-func (t *Compiler) dropFeed(key string, how int) {
+func (t *Compiler) dropFeed(key, how string) {
 	if t.store == nil {
 		return
 	}
-	t.store.dropFeed(key, how)
+	if err := t.store.archiveFeed(key, how, time.Now()); err != nil {
+		t.Error = "Archive: " + err.Error()
+	}
 	t.feed = nil
 	t.feedVersion++
 	t.Changed()
@@ -165,7 +211,7 @@ func (t *Compiler) readFeed(now bool) {
 	if t.feeding || t.store == nil || t.Account == nil || t.Post == nil { // (tests have none)
 		return
 	}
-	if off := os.Getenv("CLAUDE_TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
+	if off := os.Getenv("TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
 		return
 	}
 	last, _ := time.Parse(time.RFC3339, t.store.feedState("at"))

@@ -103,6 +103,11 @@ var storeMigrations = []string{
 	`ALTER TABLE origins ADD COLUMN link TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE events ADD COLUMN after TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE events ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE feed ADD COLUMN star INTEGER NOT NULL DEFAULT 0`,
+	// What was dismissed before the archive: into it.
+	`INSERT OR IGNORE INTO feed_archive (key, source, title, detail, who, link, at, got, star, how, archived)
+		SELECT key, source, title, detail, who, link, at, got, star, CASE gone WHEN 2 THEN 'task' ELSE 'archived' END, got FROM feed WHERE gone > 0`,
+	`DELETE FROM feed WHERE gone > 0`,
 }
 
 type store struct {
