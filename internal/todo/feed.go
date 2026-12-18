@@ -231,9 +231,13 @@ func (t *Compiler) readFeed(now bool) {
 	t.store.setFeedState("tried", start.Format(time.RFC3339))
 	account, dir, o := t.Account(), t.dir(), t.FeedOptions()
 	go func() {
-		items, sources, err := readFeed(account, dir, since, o)
+		var servers []FeedServer
+		items, sources, err := readFeed(account, dir, since, o, &servers)
 		t.Post(func() {
 			t.feeding = false
+			if servers != nil {
+				t.keepServers(servers)
+			}
 			if err != nil {
 				t.store.setFeedState("error", err.Error())
 			} else {
@@ -301,7 +305,7 @@ func feedTools(tools []string, o FeedOptions) (read, other []string, sources []s
 		if !ok || !sourceServer.MatchString(server) {
 			continue
 		}
-		if slices.Contains(readVerbs, verb(tool)) && o.wants(kindOf(server)) {
+		if slices.Contains(readVerbs, verb(tool)) && o.wants(server, kindOf(server)) {
 			read = append(read, name)
 			s := strings.TrimPrefix(server, "claude_ai_")
 			if !slices.Contains(sources, s) {
@@ -316,7 +320,7 @@ func feedTools(tools []string, o FeedOptions) (read, other []string, sources []s
 
 // accountTools are the tools a Claude Code session of the account has: from the first line
 // that it writes, before it asks the model anything; then it is stopped.
-func accountTools(account, dir string) ([]string, error) {
+func accountTools(account, dir string) ([]string, []FeedServer, error) {
 	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "stream-json", "--verbose", "--no-session-persistence",
 		"--max-turns", "1", "--tools", "''"}
 	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
@@ -325,10 +329,10 @@ func accountTools(account, dir string) ([]string, error) {
 	cmd.Stdin = strings.NewReader("Answer only: ok")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	timer := time.AfterFunc(2*time.Minute, func() { cmd.Process.Kill() })
@@ -338,24 +342,26 @@ func accountTools(account, dir string) ([]string, error) {
 	for lines.Scan() {
 		var m struct {
 			Type, Subtype string
-			Tools         []string `json:"tools"`
+			Tools         []string     `json:"tools"`
+			Servers       []FeedServer `json:"mcp_servers"`
 		}
 		if json.Unmarshal(lines.Bytes(), &m) == nil && m.Type == "system" && m.Subtype == "init" {
-			return m.Tools, nil
+			return m.Tools, m.Servers, nil
 		}
 	}
-	return nil, fmt.Errorf("claude did not start")
+	return nil, nil, fmt.Errorf("claude did not start")
 }
 
 // readFeed asks a session with the sources' read-only tools what is new since then.
-func readFeed(account, dir string, since time.Time, o FeedOptions) ([]FeedItem, []string, error) {
+func readFeed(account, dir string, since time.Time, o FeedOptions, servers *[]FeedServer) ([]FeedItem, []string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
-	tools, err := accountTools(account, dir)
+	tools, all, err := accountTools(account, dir)
 	if err != nil {
 		return nil, nil, err
 	}
+	*servers = all
 	read, other, sources := feedTools(tools, o)
 	if len(read) == 0 {
 		if _, _, any := feedTools(tools, DefaultFeedOptions()); len(any) > 0 {
@@ -366,7 +372,7 @@ func readFeed(account, dir string, since time.Time, o FeedOptions) ([]FeedItem, 
 	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "json", "--no-session-persistence",
 		"--max-turns", "40", "--tools", "''", "--disable-slash-commands",
 		"--allowedTools=" + claude.ShellQuote(strings.Join(read, ",")),
-		"--system-prompt", claude.ShellQuote(o.prompt())}
+		"--system-prompt", claude.ShellQuote(o.prompt(kindsOf(read)))}
 	if len(other) > 0 {
 		words = append(words, "--disallowedTools="+claude.ShellQuote(strings.Join(other, ",")))
 	}
@@ -395,6 +401,16 @@ func readFeed(account, dir string, since time.Time, o FeedOptions) ([]FeedItem, 
 	}
 	items, err := parseFeed(r.Result)
 	return items, sources, err
+}
+
+// kindsOf are the kinds of the servers of these tools.
+func kindsOf(tools []string) map[string]bool {
+	kinds := map[string]bool{}
+	for _, name := range tools {
+		server, _, _ := strings.Cut(strings.TrimPrefix(name, "mcp__"), "__")
+		kinds[kindOf(server)] = true
+	}
+	return kinds
 }
 
 // parseFeed takes the JSON array out of the answer.
@@ -435,20 +451,19 @@ func cmpOr(s ...string) string {
 	return ""
 }
 
-// FeedOptions are what the feed looks for; all of it at first.
+// FeedOptions are what the feed looks for: from which of the account's sources (all of them
+// at first), and in chat and Jira, what.
 type FeedOptions struct {
-	Mail          bool   `json:"mail"`           // mail from people, or that needs the user
-	SlackDMs      bool   `json:"slack_dms"`      // direct and group messages
-	SlackMentions bool   `json:"slack_mentions"` // mentions, and replies in the user's threads
-	JiraAssigned  bool   `json:"jira_assigned"`  // issues given to the user
-	JiraChanges   bool   `json:"jira_changes"`   // comments and changes on the user's issues
-	Calendar      bool   `json:"calendar"`       // new or changed invitations
-	Other         bool   `json:"other"`          // any other source, the same way
-	Extra         string `json:"extra"`          // the user's own words: what else, or what not
+	Off           []string `json:"off"`            // the keys of the servers not to read
+	SlackDMs      bool     `json:"slack_dms"`      // direct and group messages
+	SlackMentions bool     `json:"slack_mentions"` // mentions, and replies in the user's threads
+	JiraAssigned  bool     `json:"jira_assigned"`  // issues given to the user
+	JiraChanges   bool     `json:"jira_changes"`   // comments and changes on the user's issues
+	Extra         string   `json:"extra"`          // the user's own words: what else, or what not
 }
 
 func DefaultFeedOptions() FeedOptions {
-	return FeedOptions{Mail: true, SlackDMs: true, SlackMentions: true, JiraAssigned: true, JiraChanges: true, Calendar: true, Other: true}
+	return FeedOptions{SlackDMs: true, SlackMentions: true, JiraAssigned: true, JiraChanges: true}
 }
 
 // FeedOptions are the list's, over the defaults.
@@ -474,6 +489,85 @@ func (t *Compiler) SetFeedOptions(o FeedOptions) {
 	t.Changed()
 }
 
+// FeedServer is an MCP server of the account that is a source: connected, or not (yet).
+type FeedServer struct {
+	Name   string `json:"name"`   // as Claude Code shows it: "claude.ai Slack"
+	Key    string `json:"key"`    // as its tools' names have it: "claude_ai_Slack"
+	Status string `json:"status"` // connected, needs-auth, failed, …
+	Kind   string `json:"kind"`   // mail, chat, jira, calendar or other
+}
+
+// Label is its name without "claude.ai ".
+func (s FeedServer) Label() string { return strings.TrimPrefix(s.Name, "claude.ai ") }
+
+// KnownSources are sources the feed can read once they are connected (claude.ai connectors,
+// or MCP servers of the same names).
+var KnownSources = []FeedServer{
+	{Name: "Gmail", Kind: "mail"}, {Name: "Outlook", Kind: "mail"}, {Name: "Slack", Kind: "chat"}, {Name: "Microsoft Teams", Kind: "chat"},
+	{Name: "Atlassian", Kind: "jira"}, {Name: "Linear", Kind: "jira"}, {Name: "Asana", Kind: "jira"},
+	{Name: "Google Calendar", Kind: "calendar"}, {Name: "GitHub", Kind: "other"}, {Name: "GitLab", Kind: "other"},
+	{Name: "Sentry", Kind: "other"}, {Name: "Notion", Kind: "other"}, {Name: "Intercom", Kind: "other"}, {Name: "Zendesk", Kind: "other"},
+}
+
+var keyChars = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+
+// serverKey is a server's name as its tools' names have it.
+func serverKey(name string) string { return keyChars.ReplaceAllString(name, "_") }
+
+// sourceServers are the account's servers that are sources.
+func sourceServers(servers []FeedServer) (out []FeedServer) {
+	for _, s := range servers {
+		if sourceServer.MatchString(s.Name) {
+			s.Key, s.Kind = serverKey(s.Name), kindOf(s.Name)
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// FeedServers are the account's sources as last seen, and whether it looks at them now.
+func (t *Compiler) FeedServers() ([]FeedServer, bool) {
+	var out []FeedServer
+	if t.store != nil {
+		json.Unmarshal([]byte(t.store.feedState("servers")), &out)
+	}
+	return out, t.serving
+}
+
+// LookAtServers finds out again which sources the account has (Claude Code's first line: no
+// model call), unless that was done in the last minutes.
+func (t *Compiler) LookAtServers() {
+	if t.serving || t.store == nil || t.Account == nil || t.Post == nil {
+		return
+	}
+	at, _ := time.Parse(time.RFC3339, t.store.feedState("servers_at"))
+	if time.Since(at) < 5*time.Minute {
+		return
+	}
+	t.serving = true
+	t.feedVersion++
+	account, dir := t.Account(), t.dir()
+	go func() {
+		os.MkdirAll(dir, 0o700)
+		_, servers, err := accountTools(account, dir)
+		t.Post(func() {
+			t.serving = false
+			if err == nil {
+				t.keepServers(servers)
+			}
+			t.feedVersion++
+			t.Changed()
+		})
+	}()
+}
+
+func (t *Compiler) keepServers(servers []FeedServer) {
+	if data, err := json.Marshal(sourceServers(servers)); err == nil {
+		t.store.setFeedState("servers", string(data))
+		t.store.setFeedState("servers_at", time.Now().Format(time.RFC3339))
+	}
+}
+
 // kindOf is what an MCP server is, as the options know it: mail, chat, jira, calendar or other.
 func kindOf(server string) string {
 	s := strings.ToLower(server)
@@ -490,44 +584,43 @@ func kindOf(server string) string {
 	return "other"
 }
 
-// wants is whether the options read a kind of source at all.
-func (o FeedOptions) wants(kind string) bool {
+// wants is whether the options read a server.
+func (o FeedOptions) wants(key, kind string) bool {
+	if slices.Contains(o.Off, key) {
+		return false
+	}
 	switch kind {
-	case "mail":
-		return o.Mail
 	case "chat":
 		return o.SlackDMs || o.SlackMentions
 	case "jira":
 		return o.JiraAssigned || o.JiraChanges
-	case "calendar":
-		return o.Calendar
 	}
-	return o.Other
+	return true
 }
 
-// prompt is what the session is told, for these options.
-func (o FeedOptions) prompt() string {
+// prompt is what the session is told, for these options and the kinds of sources it reads.
+func (o FeedOptions) prompt(kinds map[string]bool) string {
 	var look []string
-	if o.Mail {
+	if kinds["mail"] {
 		look = append(look, "- Mail: new messages to the user in the inbox that a person wrote, or that need the user (not newsletters, ads or automatic notices).")
 	}
-	if o.SlackDMs {
+	if kinds["chat"] && o.SlackDMs {
 		look = append(look, "- Chat direct messages: every new direct message and group direct message to the user. Don't rely on search alone: list the user's direct-message conversations (for Slack: slack_list_user_channels with the types of direct and group messages) and read those with new messages since then (slack_read_channel); search with \"to:me\" as well. Each conversation with new messages is one item.")
 	}
-	if o.SlackMentions {
+	if kinds["chat"] && o.SlackMentions {
 		look = append(look, "- Chat mentions: messages in channels that mention the user (or a group they are in), and replies in threads they started or wrote in.")
 	}
-	if o.JiraAssigned {
+	if kinds["jira"] && o.JiraAssigned {
 		look = append(look, "- Jira and the like: issues given to the user since then.")
 	}
-	if o.JiraChanges {
+	if kinds["jira"] && o.JiraChanges {
 		look = append(look, "- Jira and the like: new comments, and changes of status, on the user's issues, or where they are mentioned.")
 	}
-	if o.Calendar {
-		look = append(look, "- Calendar: new invitations, and meetings that were moved or cancelled.")
+	if kinds["calendar"] {
+		look = append(look, "- Calendar and meetings: new invitations, meetings that were moved or cancelled, and new notes or actions for the user from meetings.")
 	}
-	if o.Other {
-		look = append(look, "- Any other source you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.")
+	if kinds["other"] {
+		look = append(look, "- The other sources you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.")
 	}
 	text := strings.Replace(feedPrompt, "{{look}}", strings.Join(look, "\n"), 1)
 	if o.Extra != "" {

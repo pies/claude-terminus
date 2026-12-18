@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,13 +20,16 @@ import (
 
 type feedView struct {
 	*gtk.Box
-	v       *todoView
-	items   *gtk.Box
-	count   *gtk.Label
-	status  *gtk.Label
-	spinner *adw.Spinner
-	clear   *gtk.Button
-	shown   string
+	v            *todoView
+	items        *gtk.Box
+	count        *gtk.Label
+	status       *gtk.Label
+	spinner      *adw.Spinner
+	clear        *gtk.Button
+	shown        string
+	options      *gtk.Popover // what to show, while it is open
+	serversShown string       // the sources it shows
+	keepExtra    func()
 }
 
 func (v *todoView) newFeed() *feedView {
@@ -33,6 +38,7 @@ func (v *todoView) newFeed() *feedView {
 	head := hbox(8, "todo-feed-head")
 	title := label("New", "todo-feed-title")
 	head.Append(title)
+	f.count.SetVAlign(gtk.AlignCenter) // a small badge, not as tall as the bar
 	head.Append(f.count)
 	f.status.SetEllipsize(pango.EllipsizeEnd)
 	f.status.SetHExpand(true)
@@ -97,6 +103,11 @@ func (f *feedView) update() {
 	}
 	f.clear.SetVisible(len(items) > 0)
 
+	if f.options != nil {
+		if servers, looking := list.FeedServers(); fmt.Sprint(servers, looking) != f.serversShown {
+			f.fillOptions()
+		}
+	}
 	shown := fmt.Sprint(items)
 	if shown == f.shown {
 		return
@@ -216,54 +227,138 @@ func cmpOr(s ...string) string {
 	return ""
 }
 
-// optionsPopover says what the feed looks for. A change counts from the next look (↻: now).
+// optionsPopover says what the feed looks for: which of the account's sources, and what in
+// chat and Jira. Below, the sources it could read that need a login or aren't there.
 func (f *feedView) optionsPopover() *gtk.Popover {
-	v := f.v
+	pop := gtk.NewPopover()
+	f.options = pop
+	f.v.list.LookAtServers()
+	f.fillOptions()
+	pop.ConnectClosed(func() {
+		if f.keepExtra != nil {
+			f.keepExtra()
+		}
+		f.options = nil
+	})
+	return pop
+}
+
+// fillOptions (again, when the sources are known).
+func (f *feedView) fillOptions() {
+	v, pop := f.v, f.options
 	o := v.list.FeedOptions()
-	pop, box := gtk.NewPopover(), vbox(4, "todo-feed-options")
+	servers, looking := v.list.FeedServers()
+	f.serversShown = fmt.Sprint(servers, looking)
+	order := map[string]int{"mail": 0, "chat": 1, "jira": 2, "calendar": 3, "other": 4}
+	slices.SortStableFunc(servers, func(x, y todo.FeedServer) int {
+		return cmp.Or(order[x.Kind]-order[y.Kind], strings.Compare(strings.ToLower(x.Label()), strings.ToLower(y.Label())))
+	})
+	box := vbox(3, "todo-feed-options")
 	box.SetMarginTop(6)
 	box.SetMarginBottom(6)
 	box.SetMarginStart(6)
 	box.SetMarginEnd(6)
-	heading := label("Show what is new in", "heading")
-	heading.SetXAlign(0)
-	box.Append(heading)
 	save := func() { v.later(func() { v.list.SetFeedOptions(o) }) }
-	check := func(text, tip string, on *bool) {
+	heading := func(text string) {
+		l := label(text, "heading")
+		l.SetXAlign(0)
+		l.SetMarginTop(6)
+		box.Append(l)
+	}
+	check := func(text, tip string, on bool, set func(bool), indent int) {
 		b := gtk.NewCheckButtonWithLabel(text)
-		b.SetActive(*on)
+		b.SetActive(on)
 		b.SetTooltipText(tip)
-		b.ConnectToggled(func() { *on = b.Active(); save() })
+		b.SetMarginStart(indent)
+		b.ConnectToggled(func() { set(b.Active()); save() })
 		box.Append(b)
 	}
-	check("Mail", "Mail from people, or that needs you; not newsletters or automatic notices", &o.Mail)
-	check("Slack: direct messages", "Direct and group messages to you", &o.SlackDMs)
-	check("Slack: mentions and thread replies", "Messages in channels that mention you, and replies in your threads", &o.SlackMentions)
-	check("Jira: issues given to me", "", &o.JiraAssigned)
-	check("Jira: comments and changes on my issues", "Also where you are mentioned", &o.JiraChanges)
-	check("Calendar: invitations and changes", "", &o.Calendar)
-	check("Other sources", "Any other connected source (Sentry, Linear, …), the same way", &o.Other)
-	extra := label("Also (in your words)", "dim-label")
-	extra.SetXAlign(0)
-	extra.SetMarginTop(6)
-	box.Append(extra)
+	heading("Read new things in")
+	kinds := map[string]bool{}
+	var login []todo.FeedServer
+	for _, s := range servers {
+		if s.Status != "connected" {
+			login = append(login, s)
+			continue
+		}
+		kinds[s.Kind] = true
+		key := s.Key
+		check(s.Label(), kindText(s.Kind), !slices.Contains(o.Off, key), func(on bool) {
+			o.Off = slices.DeleteFunc(o.Off, func(k string) bool { return k == key })
+			if !on {
+				o.Off = append(o.Off, key)
+			}
+		}, 0)
+		switch s.Kind {
+		case "chat":
+			if !kinds["chat-shown"] {
+				kinds["chat-shown"] = true
+				check("Direct messages", "Direct and group messages to you", o.SlackDMs, func(on bool) { o.SlackDMs = on }, 24)
+				check("Mentions and thread replies", "Messages that mention you, and replies in your threads", o.SlackMentions, func(on bool) { o.SlackMentions = on }, 24)
+			}
+		case "jira":
+			if !kinds["jira-shown"] {
+				kinds["jira-shown"] = true
+				check("Issues given to me", "", o.JiraAssigned, func(on bool) { o.JiraAssigned = on }, 24)
+				check("Comments and changes on my issues", "Also where you are mentioned", o.JiraChanges, func(on bool) { o.JiraChanges = on }, 24)
+			}
+		}
+	}
+	switch {
+	case len(servers) == 0 && looking:
+		box.Append(dimLine("Looking at the account's MCP servers…"))
+	case len(kinds) == 0:
+		box.Append(dimLine("No source is connected."))
+	}
+	if len(login) > 0 {
+		heading("Need a login")
+		for _, s := range login {
+			l := dimLine(s.Label() + " · " + kindText(s.Kind))
+			l.SetTooltipText("Log in with /mcp in a session, or in claude.ai's settings (Connectors)")
+			box.Append(l)
+		}
+	}
+	var missing []string
+	for _, k := range todo.KnownSources {
+		if !slices.ContainsFunc(servers, func(s todo.FeedServer) bool {
+			return strings.Contains(strings.ToLower(s.Name), strings.ToLower(k.Name))
+		}) {
+			missing = append(missing, k.Name)
+		}
+	}
+	if len(missing) > 0 && len(servers) > 0 {
+		heading("Not connected")
+		l := dimLine(strings.Join(missing, ", "))
+		l.SetTooltipText("Connect one in claude.ai's settings (Connectors), or add its MCP server to Claude Code")
+		box.Append(l)
+	}
+	heading("Also, in your words")
 	e := gtk.NewEntry()
 	e.SetText(o.Extra)
 	e.SetPlaceholderText("e.g. leave out bots; include #releases")
 	e.SetWidthChars(34)
-	keep := func() {
+	f.keepExtra = func() {
 		if t := strings.TrimSpace(e.Text()); t != o.Extra {
 			o.Extra = t
 			save()
 		}
 	}
-	e.ConnectActivate(func() { keep(); pop.Popdown() })
-	pop.ConnectClosed(keep)
+	e.ConnectActivate(func() { f.keepExtra(); pop.Popdown() })
 	box.Append(e)
 	note := label("Changes count from the next look; ↻ looks now.", "dim-label", "caption")
 	note.SetXAlign(0)
 	note.SetMarginTop(4)
 	box.Append(note)
 	pop.SetChild(box)
-	return pop
+}
+
+func dimLine(text string) *gtk.Label {
+	l := wrapped(text, "dim-label")
+	l.SetXAlign(0)
+	l.SetMaxWidthChars(40)
+	return l
+}
+
+func kindText(kind string) string {
+	return map[string]string{"mail": "mail", "chat": "chat", "jira": "issues", "calendar": "calendar and meetings", "other": "other"}[kind]
 }

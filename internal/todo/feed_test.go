@@ -118,22 +118,28 @@ func TestFeedArchive(t *testing.T) {
 
 func TestFeedOptions(t *testing.T) {
 	o := DefaultFeedOptions()
-	o.Mail, o.SlackDMs, o.SlackMentions = false, false, false
+	o.Off = []string{"claude_ai_Gmail"}
+	o.SlackDMs, o.SlackMentions = false, false
 	read, _, _ := feedTools([]string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Atlassian__getJiraIssue"}, o)
 	if !slices.Equal(read, []string{"mcp__claude_ai_Atlassian__getJiraIssue"}) {
 		t.Errorf("%q", read)
 	}
-	p := o.prompt()
+	p := o.prompt(kindsOf(read))
 	if strings.Contains(p, "Mail:") || strings.Contains(p, "direct messages") || !strings.Contains(p, "issues given") {
 		t.Errorf("%s", p)
 	}
 	o.Extra = "leave out bots"
-	if !strings.Contains(o.prompt(), `"leave out bots"`) {
+	if !strings.Contains(o.prompt(nil), `"leave out bots"`) {
 		t.Error("no extra")
 	}
 	c := newTestCompiler(t)
 	c.SetFeedOptions(o)
-	if got := c.FeedOptions(); got != o {
+	if got := c.FeedOptions(); !slices.Equal(got.Off, o.Off) || got.Extra != o.Extra || got.SlackDMs {
 		t.Errorf("%+v", got)
+	}
+	servers := sourceServers([]FeedServer{{Name: "claude.ai Slack", Status: "connected"}, {Name: "claude.ai Atlassian MCP", Status: "connected"},
+		{Name: "claude.ai Google Calendar", Status: "needs-auth"}, {Name: "datagrip", Status: "connected"}})
+	if len(servers) != 3 || servers[1].Key != "claude_ai_Atlassian_MCP" || servers[1].Kind != "jira" || servers[2].Kind != "calendar" {
+		t.Errorf("%+v", servers)
 	}
 }

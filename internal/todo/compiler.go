@@ -131,7 +131,7 @@ type Compiler struct {
 	talks                                                    map[string]taskTalk // tasks' sessions, by ID
 	quick                                                    func(system, message string) (string, error)
 	feed                                                     []FeedItem // the feed as kept; nil: read it again
-	feeding                                                  bool
+	feeding, serving                                         bool       // the feed reads its sources; finds out which there are
 	feedVersion                                              int
 }
 
