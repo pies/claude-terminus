@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -91,14 +92,51 @@ func Points(id string) (out []Point) {
 // ReadHistory reads the conversation so far, or until the message at; an empty one if there
 // is none.
 func ReadHistory(id, at string) *History {
-	h := &History{}
 	path := FindTranscript(id)
 	if path == "" {
-		return h
+		return &History{}
 	}
+	h := readHistory(path, at, false)
 	if info, err := ReadInfo(path); err == nil {
 		h.Title, h.Color = info.Title, info.Color
 	}
+	return h
+}
+
+// ReadAgent is what an agent of a session did: its transcript (AgentTranscript).
+func ReadAgent(path string) *History { return readHistory(path, "", true) }
+
+// AgentTranscript is the file of a session's agent: by its ID, or by the Agent call that
+// started it; "" until Claude Code writes it.
+func AgentTranscript(session, agent, toolUse string) string {
+	path := FindTranscript(session)
+	if path == "" {
+		return ""
+	}
+	dir := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
+	if agent != "" {
+		if f := filepath.Join(dir, "agent-"+agent+".jsonl"); fileExists(f) {
+			return f
+		}
+	}
+	if toolUse == "" {
+		return ""
+	}
+	metas, _ := filepath.Glob(filepath.Join(dir, "agent-*.meta.json"))
+	for _, m := range metas {
+		var meta struct {
+			ToolUseID string `json:"toolUseId"`
+		}
+		if ReadJSON(m, &meta) && meta.ToolUseID == toolUse {
+			return strings.TrimSuffix(m, ".meta.json") + ".jsonl"
+		}
+	}
+	return ""
+}
+
+// readHistory reads a transcript; sidechain: an agent's, all of whose lines are on one.
+func readHistory(path, at string, sidechain bool) *History {
+	h := &History{}
 	f, err := os.Open(path)
 	if err != nil {
 		return h
@@ -117,7 +155,7 @@ func ReadHistory(id, at string) *History {
 			continue
 		}
 		var r record
-		if decode(line, &r) != nil || r.Message == nil || r.IsMeta || r.IsCompact || r.IsSidechain ||
+		if decode(line, &r) != nil || r.Message == nil || r.IsMeta || r.IsCompact || r.IsSidechain != sidechain ||
 			r.Type != "user" && r.Type != "assistant" {
 			continue
 		}

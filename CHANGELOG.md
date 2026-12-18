@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Agents: what an agent does shows in a sidebar at the right: its prompt, its tool calls and its texts, from the transcript Claude Code writes for it, updated each second while it works. A click on "2 agents" in the session's bar lists the running ones; one opens there. An Agent call in the conversation has an 👁 button that opens its agent, also once it is done.
 - To Do: the sidebar has a second part, **New**, under the list: what is new for you in your mail, Slack, Jira and other such sources. Every 15 minutes a Haiku session reads them through the account's connectors and MCP servers, using only their reading tools. ＋ makes a task of one (with who it is from and through what), ☆ stars it (starred things stay on top, and Archive All leaves them), and the archive button takes it off the list; ↻ looks now. Archived things, and those made tasks, are kept in todo.db (feed_archive) and never come back. Drag the line between the two parts to size them.
 - To Do: when the tab that shows is a task's session, the task is highlighted in the list (an accent bar at its left), and the list scrolls to it if it is out of sight.
 - To Do: what Claude asks or checks about a task (the orange cards) is no longer at the top of the list but with the task, in one frame with it, the task at its top. Only what is about no task in sight (or in a folded theme) stays at the top, under Needs you.

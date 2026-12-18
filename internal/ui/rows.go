@@ -280,6 +280,7 @@ type toolRow struct {
 	cwd      string
 	status   *gtk.Image
 	expander *gtk.Expander
+	head     *gtk.Box
 	built    bool
 	pressed  func(selected func() bool) // called for a press on its text
 }
@@ -300,6 +301,7 @@ func newToolRow(a *claude.Activity, cwd string) *toolRow {
 	sum.SetTooltipText(text)
 	head.Append(sum)
 	head.Append(t.status)
+	t.head = head
 	head.Append(label(a.Time, "caption", "numeric", "conv-time")) // shown on hover
 	t.expander.SetLabelWidget(head)
 	t.expander.NotifyProperty("expanded", func() {

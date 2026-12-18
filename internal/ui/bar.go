@@ -60,7 +60,7 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 	b.todo = label("", "success", "numeric")
 	b.todo.SetEllipsize(pango.EllipsizeEnd)
 	b.tasks = label("", "success")
-	b.tasks.SetTooltipText("Click to see what runs in the background")
+	b.tasks.SetTooltipText("Click to see what runs in the background: an agent opens at the right")
 	b.tasks.SetCursorFromName("pointer")
 	tasks := gtk.NewGestureClick()
 	tasks.ConnectReleased(func(int, float64, float64) {

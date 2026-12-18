@@ -187,7 +187,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 		}
 	})
 	c.bar.choice = func() string { return cmp.Or(c.model, "default") }
-	c.bar.showTasks = func() { c.tasks("") }
+	c.bar.showTasks = func() { c.agentsMenu(c.bar.tasks) }
 	c.Append(c.bar)
 	return c
 }
@@ -710,6 +710,17 @@ func (c *Conversation) ToolCall(a *claude.Activity) {
 	c.tools[a.ID] = r
 	c.add(r)
 	r.SetVisible(!c.messagesOnly)
+	if a.Name == "Agent" || a.Name == "Task" { // what it does: in the sidebar at the right
+		b := iconButton("view-reveal-symbolic", "Show what the agent does, at the right", func() {
+			if w := c.window(); w != nil {
+				w.showAgent(c, claude.Agent{Kind: a.Input.Str("subagent_type"), Text: a.Input.Str("description"), ToolUseID: a.ID})
+			}
+		})
+		b.AddCSSClass("flat")
+		b.AddCSSClass("conv-agent-show")
+		b.SetVAlign(gtk.AlignCenter)
+		r.head.InsertChildAfter(b, r.status)
+	}
 }
 
 // onlyMessages hides the tool calls, or shows them again.

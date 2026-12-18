@@ -19,7 +19,10 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
-	feedHigh   int               // the height of the To Do sidebar's feed
+	feedHigh   int        // the height of the To Do sidebar's feed
+	agentSplit *gtk.Paned // the panes, and the agent sidebar at their right
+	agentBox   *gtk.Box
+	agent      *agentView        // the agent it shows, if any
 	onlyAction *gio.SimpleAction // the tab menu's Only Messages
 	*adw.ApplicationWindow
 	id         string // for the tab menu
@@ -103,7 +106,7 @@ func (a *App) newWindow() *Window {
 	w.bugBar = newBugBar(w)
 	content.AddTopBar(w.bugBar)
 	w.toasts = adw.NewToastOverlay()
-	w.toasts.SetChild(newCopiedNote(w, w.newSide(w.stack)))
+	w.toasts.SetChild(newCopiedNote(w, w.newSide(w.newAgentSide(w.stack))))
 	clearSpanOnPress(w)
 	content.SetContent(w.toasts)
 	w.SetContent(content)

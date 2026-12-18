@@ -113,6 +113,8 @@ To Do is a sidebar: the ☑ button in the header (Ctrl+Shift+K) shows and hides 
 
 **New** is the sidebar's lower part: what is new for you in your mail, chat, Jira and the like. Every 15 minutes, a Claude session (Haiku) reads them through the MCP servers and claude.ai connectors of the account. It may use only the tools of those servers whose names start with a reading verb (search, read, get, list, …); the others are denied. Each thing found can become a task (＋, with who it is from and through what), be starred (it stays on top), or be archived: it goes from the list, but stays in `todo.db` (`feed_archive`), and is not shown again. The line above it says when it last looked, and ↻ looks now. Without such a connector, it says so.
 
+**Agents**: a click on "N agents" in a session's bar lists its running agents, and the 👁 button of an Agent call opens one; what it does shows in a sidebar at the right, updated while it works.
+
 **The Terminus MCP**: each session the app starts gets the `terminus` MCP server (`terminus mcp`), with tools for the To Do list of its project. A session started for a task (from the list) knows that task: it keeps its details current and ticks it when the work is done.
 
 | Tool | |

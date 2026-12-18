@@ -71,6 +71,7 @@ type Task struct{ ID, Kind, Text string }
 type Agent struct {
 	ID, Kind, Text string
 	Background     bool
+	ToolUseID      string // of the Agent call that started it
 }
 
 // Todo is an item of a to-do list.
@@ -584,7 +585,7 @@ func (s *Session) task(m *Message) {
 			if kind == "" {
 				kind = "agent"
 			}
-			s.Agents = append(s.Agents, Agent{m.TaskID, kind, m.Description, !waited})
+			s.Agents = append(s.Agents, Agent{m.TaskID, kind, m.Description, !waited, m.ToolUseID})
 		}
 	case "task_updated":
 		if m.Patch == nil {

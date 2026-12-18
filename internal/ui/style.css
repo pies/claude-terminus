@@ -181,3 +181,8 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-starred { background-color: alpha(@warning_bg_color, 0.08); }
 .todo-feed-row button.todo-feed-archive { opacity: 0.45; }
 .todo-feed-row:hover button.todo-feed-archive { opacity: 1; }
+/* The agent sidebar, at the right of the panes. */
+.agent-side { border-left: 1px solid alpha(currentColor, 0.12); }
+.agent-head { padding: 8px 8px 8px 14px; border-bottom: 1px solid alpha(currentColor, 0.08); }
+.conv-tool button.conv-agent-show { min-height: 0; min-width: 0; padding: 0 4px; opacity: 0.6; }
+.conv-tool button.conv-agent-show:hover { opacity: 1; }
