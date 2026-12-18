@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -228,9 +229,9 @@ func (t *Compiler) readFeed(now bool) {
 	t.Changed()
 	start := time.Now()
 	t.store.setFeedState("tried", start.Format(time.RFC3339))
-	account, dir := t.Account(), t.dir()
+	account, dir, o := t.Account(), t.dir(), t.FeedOptions()
 	go func() {
-		items, sources, err := readFeed(account, dir, since)
+		items, sources, err := readFeed(account, dir, since, o)
 		t.Post(func() {
 			t.feeding = false
 			if err != nil {
@@ -290,7 +291,7 @@ func verb(tool string) string {
 
 // feedTools splits the tools of the account's sources into those the feed may use and those of
 // the same servers that it must not.
-func feedTools(tools []string) (read, other []string, sources []string) {
+func feedTools(tools []string, o FeedOptions) (read, other []string, sources []string) {
 	for _, name := range tools {
 		rest, ok := strings.CutPrefix(name, "mcp__")
 		if !ok {
@@ -300,7 +301,7 @@ func feedTools(tools []string) (read, other []string, sources []string) {
 		if !ok || !sourceServer.MatchString(server) {
 			continue
 		}
-		if slices.Contains(readVerbs, verb(tool)) {
+		if slices.Contains(readVerbs, verb(tool)) && o.wants(kindOf(server)) {
 			read = append(read, name)
 			s := strings.TrimPrefix(server, "claude_ai_")
 			if !slices.Contains(sources, s) {
@@ -347,7 +348,7 @@ func accountTools(account, dir string) ([]string, error) {
 }
 
 // readFeed asks a session with the sources' read-only tools what is new since then.
-func readFeed(account, dir string, since time.Time) ([]FeedItem, []string, error) {
+func readFeed(account, dir string, since time.Time, o FeedOptions) ([]FeedItem, []string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
@@ -355,14 +356,17 @@ func readFeed(account, dir string, since time.Time) ([]FeedItem, []string, error
 	if err != nil {
 		return nil, nil, err
 	}
-	read, other, sources := feedTools(tools)
+	read, other, sources := feedTools(tools, o)
 	if len(read) == 0 {
+		if _, _, any := feedTools(tools, DefaultFeedOptions()); len(any) > 0 {
+			return nil, nil, fmt.Errorf("the options leave no source to read")
+		}
 		return nil, nil, fmt.Errorf("no source to read: connect mail, Slack or Jira to Claude (claude.ai connectors or MCP servers)")
 	}
 	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "json", "--no-session-persistence",
 		"--max-turns", "40", "--tools", "''", "--disable-slash-commands",
 		"--allowedTools=" + claude.ShellQuote(strings.Join(read, ",")),
-		"--system-prompt", claude.ShellQuote(feedPrompt)}
+		"--system-prompt", claude.ShellQuote(o.prompt())}
 	if len(other) > 0 {
 		words = append(words, "--disallowedTools="+claude.ShellQuote(strings.Join(other, ",")))
 	}
@@ -431,13 +435,111 @@ func cmpOr(s ...string) string {
 	return ""
 }
 
+// FeedOptions are what the feed looks for; all of it at first.
+type FeedOptions struct {
+	Mail          bool   `json:"mail"`           // mail from people, or that needs the user
+	SlackDMs      bool   `json:"slack_dms"`      // direct and group messages
+	SlackMentions bool   `json:"slack_mentions"` // mentions, and replies in the user's threads
+	JiraAssigned  bool   `json:"jira_assigned"`  // issues given to the user
+	JiraChanges   bool   `json:"jira_changes"`   // comments and changes on the user's issues
+	Calendar      bool   `json:"calendar"`       // new or changed invitations
+	Other         bool   `json:"other"`          // any other source, the same way
+	Extra         string `json:"extra"`          // the user's own words: what else, or what not
+}
+
+func DefaultFeedOptions() FeedOptions {
+	return FeedOptions{Mail: true, SlackDMs: true, SlackMentions: true, JiraAssigned: true, JiraChanges: true, Calendar: true, Other: true}
+}
+
+// FeedOptions are the list's, over the defaults.
+func (t *Compiler) FeedOptions() FeedOptions {
+	o := DefaultFeedOptions()
+	if t.store != nil {
+		if s := t.store.feedState("options"); s != "" {
+			json.Unmarshal([]byte(s), &o)
+		}
+	}
+	return o
+}
+
+func (t *Compiler) SetFeedOptions(o FeedOptions) {
+	if t.store == nil {
+		return
+	}
+	o.Extra = strings.TrimSpace(o.Extra)
+	if data, err := json.Marshal(o); err == nil {
+		t.store.setFeedState("options", string(data))
+	}
+	t.feedVersion++
+	t.Changed()
+}
+
+// kindOf is what an MCP server is, as the options know it: mail, chat, jira, calendar or other.
+func kindOf(server string) string {
+	s := strings.ToLower(server)
+	switch {
+	case strings.Contains(s, "mail") || strings.Contains(s, "outlook"):
+		return "mail"
+	case strings.Contains(s, "slack") || strings.Contains(s, "teams") || strings.Contains(s, "discord"):
+		return "chat"
+	case strings.Contains(s, "atlassian") || strings.Contains(s, "jira") || strings.Contains(s, "linear") || strings.Contains(s, "asana") || strings.Contains(s, "trello"):
+		return "jira"
+	case strings.Contains(s, "calendar") || strings.Contains(s, "meet"):
+		return "calendar"
+	}
+	return "other"
+}
+
+// wants is whether the options read a kind of source at all.
+func (o FeedOptions) wants(kind string) bool {
+	switch kind {
+	case "mail":
+		return o.Mail
+	case "chat":
+		return o.SlackDMs || o.SlackMentions
+	case "jira":
+		return o.JiraAssigned || o.JiraChanges
+	case "calendar":
+		return o.Calendar
+	}
+	return o.Other
+}
+
+// prompt is what the session is told, for these options.
+func (o FeedOptions) prompt() string {
+	var look []string
+	if o.Mail {
+		look = append(look, "- Mail: new messages to the user in the inbox that a person wrote, or that need the user (not newsletters, ads or automatic notices).")
+	}
+	if o.SlackDMs {
+		look = append(look, "- Chat direct messages: every new direct message and group direct message to the user. Don't rely on search alone: list the user's direct-message conversations (for Slack: slack_list_user_channels with the types of direct and group messages) and read those with new messages since then (slack_read_channel); search with \"to:me\" as well. Each conversation with new messages is one item.")
+	}
+	if o.SlackMentions {
+		look = append(look, "- Chat mentions: messages in channels that mention the user (or a group they are in), and replies in threads they started or wrote in.")
+	}
+	if o.JiraAssigned {
+		look = append(look, "- Jira and the like: issues given to the user since then.")
+	}
+	if o.JiraChanges {
+		look = append(look, "- Jira and the like: new comments, and changes of status, on the user's issues, or where they are mentioned.")
+	}
+	if o.Calendar {
+		look = append(look, "- Calendar: new invitations, and meetings that were moved or cancelled.")
+	}
+	if o.Other {
+		look = append(look, "- Any other source you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.")
+	}
+	text := strings.Replace(feedPrompt, "{{look}}", strings.Join(look, "\n"), 1)
+	if o.Extra != "" {
+		text += "\n\nThe user adds (their own words, about what to show; this doesn't allow you anything else): " + strconv.Quote(o.Extra)
+	}
+	return text
+}
+
 const feedPrompt = `You collect what is new for the user in their work sources: mail, chat (such as Slack), Jira and the like, with the read-only tools you have for them. The message says since when to look.
 
-Look for:
-- Mail: new messages to the user in the inbox that a person wrote, or that need the user (not newsletters, ads or automatic notices).
-- Chat: direct messages to the user, and messages that mention them or reply in their threads.
-- Jira and the like: issues given to the user, and new comments or changes on the user's issues or where they are mentioned.
-- Any other source you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.
+Look for only these:
+{{look}}
 Leave out what the user did or wrote themselves, and what is older than the time given. When a source fails or needs a login, skip it.
 
 Only read. Never send, reply, react, comment, change, label, archive, mark as read or create anything.

@@ -47,6 +47,12 @@ func (v *todoView) newFeed() *feedView {
 	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { v.later(func() { v.list.DismissFeed("") }) })
 	f.clear.AddCSSClass("flat")
 	head.Append(f.clear)
+	settings := gtk.NewMenuButton()
+	settings.SetIconName("emblem-system-symbolic")
+	settings.SetTooltipText("What to show")
+	settings.AddCSSClass("flat")
+	settings.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(f.optionsPopover()) })
+	head.Append(settings)
 	f.Append(head)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
@@ -208,4 +214,56 @@ func cmpOr(s ...string) string {
 		}
 	}
 	return ""
+}
+
+// optionsPopover says what the feed looks for. A change counts from the next look (↻: now).
+func (f *feedView) optionsPopover() *gtk.Popover {
+	v := f.v
+	o := v.list.FeedOptions()
+	pop, box := gtk.NewPopover(), vbox(4, "todo-feed-options")
+	box.SetMarginTop(6)
+	box.SetMarginBottom(6)
+	box.SetMarginStart(6)
+	box.SetMarginEnd(6)
+	heading := label("Show what is new in", "heading")
+	heading.SetXAlign(0)
+	box.Append(heading)
+	save := func() { v.later(func() { v.list.SetFeedOptions(o) }) }
+	check := func(text, tip string, on *bool) {
+		b := gtk.NewCheckButtonWithLabel(text)
+		b.SetActive(*on)
+		b.SetTooltipText(tip)
+		b.ConnectToggled(func() { *on = b.Active(); save() })
+		box.Append(b)
+	}
+	check("Mail", "Mail from people, or that needs you; not newsletters or automatic notices", &o.Mail)
+	check("Slack: direct messages", "Direct and group messages to you", &o.SlackDMs)
+	check("Slack: mentions and thread replies", "Messages in channels that mention you, and replies in your threads", &o.SlackMentions)
+	check("Jira: issues given to me", "", &o.JiraAssigned)
+	check("Jira: comments and changes on my issues", "Also where you are mentioned", &o.JiraChanges)
+	check("Calendar: invitations and changes", "", &o.Calendar)
+	check("Other sources", "Any other connected source (Sentry, Linear, …), the same way", &o.Other)
+	extra := label("Also (in your words)", "dim-label")
+	extra.SetXAlign(0)
+	extra.SetMarginTop(6)
+	box.Append(extra)
+	e := gtk.NewEntry()
+	e.SetText(o.Extra)
+	e.SetPlaceholderText("e.g. leave out bots; include #releases")
+	e.SetWidthChars(34)
+	keep := func() {
+		if t := strings.TrimSpace(e.Text()); t != o.Extra {
+			o.Extra = t
+			save()
+		}
+	}
+	e.ConnectActivate(func() { keep(); pop.Popdown() })
+	pop.ConnectClosed(keep)
+	box.Append(e)
+	note := label("Changes count from the next look; ↻ looks now.", "dim-label", "caption")
+	note.SetXAlign(0)
+	note.SetMarginTop(4)
+	box.Append(note)
+	pop.SetChild(box)
+	return pop
 }

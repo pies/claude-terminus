@@ -186,3 +186,6 @@ button.todo-attention { color: @accent_color; }
 .agent-head { padding: 8px 8px 8px 14px; border-bottom: 1px solid alpha(currentColor, 0.08); }
 .conv-tool button.conv-agent-show { min-height: 0; min-width: 0; padding: 0 4px; opacity: 0.6; }
 .conv-tool button.conv-agent-show:hover { opacity: 1; }
+/* A feed item's title is a link, but reads as a title. */
+label.todo-feed-item link, label.todo-feed-item link:visited { color: inherit; text-decoration-line: none; }
+label.todo-feed-item link:hover { text-decoration-line: underline; }

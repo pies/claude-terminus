@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -14,7 +15,7 @@ func TestFeedTools(t *testing.T) {
 		"mcp__claude_ai_Slack__slack_search_public_and_private", "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments",
 		"mcp__claude_ai_Atlassian_MCP__addCommentToJiraIssue", "mcp__claude_ai_Atlassian_MCP__transitionJiraIssue",
 		"mcp__claude_ai_Atlassian_MCP__authenticate", "mcp__datagrip__read_file", "mcp__claude_ai_Claude_Docs__read"}
-	read, other, sources := feedTools(tools)
+	read, other, sources := feedTools(tools, DefaultFeedOptions())
 	want := []string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Slack__slack_read_channel",
 		"mcp__claude_ai_Slack__slack_search_public_and_private", "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments"}
 	if !slices.Equal(read, want) {
@@ -112,5 +113,27 @@ func TestFeedArchive(t *testing.T) {
 	c.store.addFeed([]FeedItem{{Key: "a", Title: "A again", At: now}}, now) // found again: stays archived
 	if f := c.Feed(); len(f) != 1 || f[0].Key != "s" {
 		t.Fatalf("%+v", f)
+	}
+}
+
+func TestFeedOptions(t *testing.T) {
+	o := DefaultFeedOptions()
+	o.Mail, o.SlackDMs, o.SlackMentions = false, false, false
+	read, _, _ := feedTools([]string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Atlassian__getJiraIssue"}, o)
+	if !slices.Equal(read, []string{"mcp__claude_ai_Atlassian__getJiraIssue"}) {
+		t.Errorf("%q", read)
+	}
+	p := o.prompt()
+	if strings.Contains(p, "Mail:") || strings.Contains(p, "direct messages") || !strings.Contains(p, "issues given") {
+		t.Errorf("%s", p)
+	}
+	o.Extra = "leave out bots"
+	if !strings.Contains(o.prompt(), `"leave out bots"`) {
+		t.Error("no extra")
+	}
+	c := newTestCompiler(t)
+	c.SetFeedOptions(o)
+	if got := c.FeedOptions(); got != o {
+		t.Errorf("%+v", got)
 	}
 }
