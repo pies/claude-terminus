@@ -11,25 +11,25 @@ Ideas for later, from a comparison with similar apps (Herdr, Paradev, Orca, Agen
 ## To try
 
 - **A worktree for each session.** A session gets its own checkout and branch of the repo, so sessions that work in parallel in one repo don't change each other's files. Claude Code can already make worktrees itself. This is separate from the user's other wish: a local copy of all the company's repos, for quick searching and reading.
+- **Ask on the side:** a read-only copy of the session answers a question in a panel while the session works (like `/btw`, but it stays open).
+- **Tab groups, as in Chrome and Firefox:** name a group of tabs, fold it, save it and open it again later.
 - **Diff review with comments**, as a special mode. Select lines in a session's changes, write a note, and the session gets it. Commit, push and the MR from there. Unclear how it fits into the app; the user is happy to test it.
 
 ## Maybe later
 
 - **Race or compare:** the same prompt to 2–4 sessions or models, each in its own worktree, then compare the changes.
-- **Other agents than Claude Code** (Codex, Gemini and others), and switching to another agent in a session.
+- **Other agents than Claude Code** (Codex, Gemini and others), and switching to another agent in a session. With them: usage and reset times for all accounts and agents at once.
 
 ## Not discussed yet
 
-- Usage and reset times for all accounts at once
-- Jump to any session or tab in any project
-- Ask on the side: a read-only copy of the session answers while it works (like `/btw`, in a panel)
-- Dictation into the prompt
+- Jump to any session or tab in any project: a search box (a shortcut such as Ctrl+K) that finds tabs and past sessions by name in all windows
 - Prompts that are sent at a time, or when the session finishes
-- Which files each session read and wrote
-- Saved pane and tab layouts
-- Hand over: continue in a new session with a summary when the context is long
+- Hand over: continue in a new session with a summary when the context is long (close to `/compact`)
 - MCP tools for sessions to start and steer other tabs
 
 ## Not wanted
 
 - A browser in the app, with a design mode that sends a clicked element to the session
+- Dictation into the prompt
+- A list of the files each session read and wrote
+- Saved pane layouts
