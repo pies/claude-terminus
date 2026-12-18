@@ -19,6 +19,7 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
+	feedHigh   int               // the height of the To Do sidebar's feed
 	onlyAction *gio.SimpleAction // the tab menu's Only Messages
 	*adw.ApplicationWindow
 	id         string // for the tab menu
@@ -765,7 +766,7 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide}
+		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -782,7 +783,7 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	w.todoRight, w.todoWide = st.TodoRight, st.TodoWidth
+	w.todoRight, w.todoWide, w.feedHigh = st.TodoRight, st.TodoWidth, st.FeedHeight
 	w.placeSide()
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())

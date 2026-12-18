@@ -1,0 +1,401 @@
+package todo
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"claude-terminus/internal/claude"
+)
+
+// The feed: what is new for the user in their mail, chat, Jira and the like. A Claude session
+// without the app's tools (Haiku, every quarter of an hour) reads them through the MCP servers
+// of the account, only reading, and gives the new things; they show under the list until the
+// user adds one as a task or dismisses it.
+
+const (
+	feedEvery   = 15 * time.Minute
+	feedFirst   = 24 * time.Hour // how far back the first look goes
+	feedKeep    = 14 * 24 * time.Hour
+	feedTimeout = 6 * time.Minute
+	feedModel   = "haiku"
+)
+
+// FeedItem is one new thing in a source.
+type FeedItem struct {
+	Key    string    `json:"key"`    // stable: the Jira key, the message's link, the thread's ID
+	Source string    `json:"source"` // Email, Slack, Jira, …
+	Title  string    `json:"title"`
+	Detail string    `json:"detail"`
+	Who    string    `json:"who"`
+	Link   string    `json:"link"`
+	At     time.Time `json:"at"`
+}
+
+const feedSchema = `
+CREATE TABLE IF NOT EXISTS feed (
+	key    TEXT PRIMARY KEY,
+	source TEXT NOT NULL DEFAULT '',
+	title  TEXT NOT NULL DEFAULT '',
+	detail TEXT NOT NULL DEFAULT '',
+	who    TEXT NOT NULL DEFAULT '',
+	link   TEXT NOT NULL DEFAULT '',
+	at     INTEGER NOT NULL DEFAULT 0, -- when it happened, Unix seconds
+	got    INTEGER NOT NULL DEFAULT 0, -- when the feed found it
+	gone   INTEGER NOT NULL DEFAULT 0  -- 1: dismissed, 2: added as a task
+);
+CREATE TABLE IF NOT EXISTS feed_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);`
+
+func (s *store) feedItems() (out []FeedItem) {
+	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at FROM feed WHERE gone = 0 ORDER BY at DESC, got DESC LIMIT 100`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f FeedItem
+		var at int64
+		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at) == nil {
+			f.At = time.Unix(at, 0)
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// addFeed keeps new things; one it has already keeps what the user did with it.
+func (s *store) addFeed(items []FeedItem, now time.Time) error {
+	for _, f := range items {
+		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link,
+			at = MAX(at, excluded.at)`,
+			f.Key, f.Source, f.Title, f.Detail, f.Who, f.Link, f.At.Unix(), now.Unix())
+		if err != nil {
+			return err
+		}
+	}
+	_, err := s.db.Exec(`DELETE FROM feed WHERE got < ?`, now.Add(-feedKeep).Unix())
+	return err
+}
+
+func (s *store) dropFeed(key string, how int) {
+	if key == "" {
+		s.db.Exec(`UPDATE feed SET gone = ? WHERE gone = 0`, how)
+		return
+	}
+	s.db.Exec(`UPDATE feed SET gone = ? WHERE key = ?`, how, key)
+}
+
+func (s *store) feedState(k string) string {
+	var v string
+	s.db.QueryRow(`SELECT v FROM feed_state WHERE k = ?`, k).Scan(&v)
+	return v
+}
+
+func (s *store) setFeedState(k, v string) {
+	s.db.Exec(`INSERT INTO feed_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
+}
+
+// Feed is what is new and not dealt with yet, the newest first.
+func (t *Compiler) Feed() []FeedItem {
+	if t.store == nil {
+		return nil
+	}
+	if t.feed == nil {
+		t.feed = t.store.feedItems()
+		if t.feed == nil {
+			t.feed = []FeedItem{}
+		}
+	}
+	return t.feed
+}
+
+// FeedStatus is when the feed last looked, whether it looks now, what failed, and the
+// sources it read.
+func (t *Compiler) FeedStatus() (at time.Time, looking bool, failed string, sources []string) {
+	if t.store == nil {
+		return time.Time{}, false, "", nil
+	}
+	if s := t.store.feedState("at"); s != "" {
+		at, _ = time.Parse(time.RFC3339, s)
+	}
+	if s := t.store.feedState("sources"); s != "" {
+		sources = strings.Split(s, ",")
+	}
+	return at, t.feeding, t.store.feedState("error"), sources
+}
+
+// DismissFeed: the user saw it, and it needs nothing. An empty key: all of them.
+func (t *Compiler) DismissFeed(key string) { t.dropFeed(key, 1) }
+
+// AddFeed makes a task of it, with who it is from and through what.
+func (t *Compiler) AddFeed(f FeedItem) {
+	text := f.Title
+	if f.Detail != "" {
+		text += " | " + f.Detail
+	}
+	t.AddFrom(text, Origin{Who: f.Who, Via: f.Source, Link: f.Link})
+	t.dropFeed(f.Key, 2)
+}
+
+func (t *Compiler) dropFeed(key string, how int) {
+	if t.store == nil {
+		return
+	}
+	t.store.dropFeed(key, how)
+	t.feed = nil
+	t.feedVersion++
+	t.Changed()
+}
+
+// FeedVersion is one more at each change of the feed.
+func (t *Compiler) FeedVersion() int { return t.feedVersion }
+
+// LookAtFeed looks now, unless it does already.
+func (t *Compiler) LookAtFeed() { t.readFeed(true) }
+
+// readFeed looks for new things when it is time (or now).
+func (t *Compiler) readFeed(now bool) {
+	if t.feeding || t.store == nil || t.Account == nil || t.Post == nil { // (tests have none)
+		return
+	}
+	if off := os.Getenv("CLAUDE_TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
+		return
+	}
+	last, _ := time.Parse(time.RFC3339, t.store.feedState("at"))
+	tried, _ := time.Parse(time.RFC3339, t.store.feedState("tried"))
+	if !now && (time.Since(last) < feedEvery || time.Since(tried) < feedEvery) {
+		return
+	}
+	since := last.Add(-5 * time.Minute) // a little overlap: what came while it looked
+	if last.IsZero() {
+		since = time.Now().Add(-feedFirst)
+	}
+	t.feeding = true
+	t.feedVersion++
+	t.Changed()
+	start := time.Now()
+	t.store.setFeedState("tried", start.Format(time.RFC3339))
+	account, dir := t.Account(), t.dir()
+	go func() {
+		items, sources, err := readFeed(account, dir, since)
+		t.Post(func() {
+			t.feeding = false
+			if err != nil {
+				t.store.setFeedState("error", err.Error())
+			} else {
+				t.store.setFeedState("error", "")
+				t.store.setFeedState("at", start.Format(time.RFC3339))
+				t.store.setFeedState("sources", strings.Join(sources, ","))
+				if err := t.store.addFeed(items, start); err != nil {
+					t.store.setFeedState("error", err.Error())
+				}
+			}
+			t.feed = nil
+			t.feedVersion++
+			t.Changed()
+		})
+	}()
+}
+
+// AddFrom adds a task on top, with who it is from and through what.
+func (t *Compiler) AddFrom(text string, o Origin) {
+	text = strings.Join(strings.Fields(text), " ")
+	t.Add(text)
+	if o.Label() == "" || t.store == nil {
+		return
+	}
+	for _, it := range Parse(t.Text()) {
+		if it.Text == text && it.ID != "" {
+			t.store.setOrigin(it.ID, o)
+			return
+		}
+	}
+}
+
+// --- reading the sources ---------------------------------------------------------------
+
+// sourceServer: an MCP server that is a place where things come to the user.
+var sourceServer = regexp.MustCompile(`(?i)mail|slack|atlassian|jira|confluence|calendar|outlook|teams|linear|github|gitlab|sentry|notion|discord|asana|trello|zendesk|intercom|meet`)
+
+// readVerbs: a tool whose name starts with one of these only reads ("search_threads",
+// "slack_read_channel", "getJiraIssue"); any other may send or change something.
+var readVerbs = []string{"search", "read", "get", "list", "fetch", "find", "query", "lookup", "view", "show"}
+
+// verb is the first word of a tool's name, past a name of its server: "slack_send_message" is
+// "send", "listJiraIssueComments" is "list".
+func verb(tool string) string {
+	words := strings.FieldsFunc(regexp.MustCompile(`([a-z])([A-Z])`).ReplaceAllString(tool, "${1}_${2}"), func(r rune) bool { return r == '_' || r == '-' })
+	for i, w := range words {
+		w = strings.ToLower(w)
+		if i == 0 && len(words) > 1 && sourceServer.MatchString(w) {
+			continue
+		}
+		return w
+	}
+	return ""
+}
+
+// feedTools splits the tools of the account's sources into those the feed may use and those of
+// the same servers that it must not.
+func feedTools(tools []string) (read, other []string, sources []string) {
+	for _, name := range tools {
+		rest, ok := strings.CutPrefix(name, "mcp__")
+		if !ok {
+			continue
+		}
+		server, tool, ok := strings.Cut(rest, "__")
+		if !ok || !sourceServer.MatchString(server) {
+			continue
+		}
+		if slices.Contains(readVerbs, verb(tool)) {
+			read = append(read, name)
+			s := strings.TrimPrefix(server, "claude_ai_")
+			if !slices.Contains(sources, s) {
+				sources = append(sources, s)
+			}
+		} else {
+			other = append(other, name)
+		}
+	}
+	return read, other, sources
+}
+
+// accountTools are the tools a Claude Code session of the account has: from the first line
+// that it writes, before it asks the model anything; then it is stopped.
+func accountTools(account, dir string) ([]string, error) {
+	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+		"--max-turns", "1", "--tools", "''"}
+	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), claude.AccountEnv(account)...)
+	cmd.Stdin = strings.NewReader("Answer only: ok")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	timer := time.AfterFunc(2*time.Minute, func() { cmd.Process.Kill() })
+	defer timer.Stop()
+	lines := bufio.NewScanner(out)
+	lines.Buffer(make([]byte, 1<<20), 1<<24)
+	for lines.Scan() {
+		var m struct {
+			Type, Subtype string
+			Tools         []string `json:"tools"`
+		}
+		if json.Unmarshal(lines.Bytes(), &m) == nil && m.Type == "system" && m.Subtype == "init" {
+			return m.Tools, nil
+		}
+	}
+	return nil, fmt.Errorf("claude did not start")
+}
+
+// readFeed asks a session with the sources' read-only tools what is new since then.
+func readFeed(account, dir string, since time.Time) ([]FeedItem, []string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	tools, err := accountTools(account, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	read, other, sources := feedTools(tools)
+	if len(read) == 0 {
+		return nil, nil, fmt.Errorf("no source to read: connect mail, Slack or Jira to Claude (claude.ai connectors or MCP servers)")
+	}
+	words := []string{"exec", "claude", "-p", "--model", feedModel, "--output-format", "json", "--no-session-persistence",
+		"--max-turns", "40", "--tools", "''", "--disable-slash-commands",
+		"--allowedTools=" + claude.ShellQuote(strings.Join(read, ",")),
+		"--system-prompt", claude.ShellQuote(feedPrompt)}
+	if len(other) > 0 {
+		words = append(words, "--disallowedTools="+claude.ShellQuote(strings.Join(other, ",")))
+	}
+	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), claude.AccountEnv(account)...)
+	cmd.Stdin = strings.NewReader(fmt.Sprintf("Now: %s. Look at what came since %s (my time zone: %s). The sources you have: %s.",
+		time.Now().Format(time.RFC3339), since.Format(time.RFC3339), time.Now().Format("MST"), strings.Join(sources, ", ")))
+	cmd.WaitDelay = time.Second
+	timer := time.AfterFunc(feedTimeout, func() { cmd.Process.Kill() })
+	defer timer.Stop()
+	out, err := cmd.Output()
+	var r struct {
+		Result  string `json:"result"`
+		IsError bool   `json:"is_error"`
+	}
+	i := strings.Index(string(out), "{")
+	if i < 0 || json.Unmarshal(out[i:], &r) != nil {
+		if err == nil {
+			err = fmt.Errorf("claude gave no answer")
+		}
+		return nil, nil, fmt.Errorf("%.300s", err.Error())
+	}
+	if r.IsError {
+		return nil, nil, fmt.Errorf("%.300s", "Claude: "+r.Result)
+	}
+	items, err := parseFeed(r.Result)
+	return items, sources, err
+}
+
+// parseFeed takes the JSON array out of the answer.
+func parseFeed(answer string) ([]FeedItem, error) {
+	start, end := strings.Index(answer, "["), strings.LastIndex(answer, "]")
+	if start < 0 || end < start {
+		return nil, fmt.Errorf("%.200s", "the answer has no list: "+answer)
+	}
+	var raw []struct {
+		Key, Source, Title, Detail, Who, Link, At string
+	}
+	if err := json.Unmarshal([]byte(answer[start:end+1]), &raw); err != nil {
+		return nil, fmt.Errorf("the answer's list: %w", err)
+	}
+	var out []FeedItem
+	for _, r := range raw {
+		f := FeedItem{Key: strings.TrimSpace(r.Key), Source: strings.TrimSpace(r.Source), Title: strings.TrimSpace(r.Title),
+			Detail: strings.TrimSpace(r.Detail), Who: strings.TrimSpace(r.Who), Link: strings.TrimSpace(r.Link)}
+		if f.Title == "" {
+			continue
+		}
+		f.Key = cmpOr(f.Key, f.Link, f.Source+"|"+f.Title)
+		f.At, _ = time.Parse(time.RFC3339, strings.TrimSpace(r.At))
+		if f.At.IsZero() {
+			f.At = time.Now()
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+func cmpOr(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+const feedPrompt = `You collect what is new for the user in their work sources: mail, chat (such as Slack), Jira and the like, with the read-only tools you have for them. The message says since when to look.
+
+Look for:
+- Mail: new messages to the user in the inbox that a person wrote, or that need the user (not newsletters, ads or automatic notices).
+- Chat: direct messages to the user, and messages that mention them or reply in their threads.
+- Jira and the like: issues given to the user, and new comments or changes on the user's issues or where they are mentioned.
+- Any other source you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.
+Leave out what the user did or wrote themselves, and what is older than the time given. When a source fails or needs a login, skip it.
+
+Only read. Never send, reply, react, comment, change, label, archive, mark as read or create anything.
+
+Answer with only a JSON array, the newest first, at most 30 items, and no other text:
+[{"key": "<what stays the same for this thing: the Jira key, the message's link, the mail thread's ID>", "source": "<Email, Slack, Jira, Calendar, …>", "title": "<what it is, at most 10 words>", "detail": "<one short sentence: what is asked or what changed>", "who": "<the person, by name>", "link": "<a URL to open it, if any>", "at": "<when, RFC 3339>"}]
+When nothing is new: [].`

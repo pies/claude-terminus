@@ -56,8 +56,9 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
-	current           string        // the ID of the task whose session the window's tab shows
-	currentRow        gtk.Widgetter // its row (or frame) in the list
+	feed              *feedView                         // under the list: what is new in the sources
+	current           string                            // the ID of the task whose session the window's tab shows
+	currentRow        gtk.Widgetter                     // its row (or frame) in the list
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
 	placed            map[string]bool                   // the tasks whose asks are in their frame
 	toComposer        bool                              // the composer was just opened: scroll to it
@@ -448,7 +449,38 @@ func (w *Window) newTodoView() *todoView {
 	searchRow := hbox(8, "todo-bar", "todo-search-row") // narrow, the search is on a row of its own
 	searchRow.SetVisible(false)
 	column.Append(searchRow)
-	column.Append(over)
+	// Below the list, what is new in the sources: a pane of its own, its height kept.
+	v.feed = v.newFeed()
+	split := gtk.NewPaned(gtk.OrientationVertical)
+	split.SetStartChild(over)
+	split.SetEndChild(v.feed)
+	split.SetResizeStartChild(true)
+	split.SetResizeEndChild(false)
+	split.SetShrinkStartChild(false)
+	split.SetShrinkEndChild(false)
+	split.SetVExpand(true)
+	v.feed.SetSizeRequest(-1, 90)
+	placed := false
+	split.ConnectMap(func() {
+		after(100, func() bool {
+			h := 260
+			if v.win != nil && v.win.feedHigh > 0 {
+				h = v.win.feedHigh
+			}
+			if total := split.Height(); total > 0 {
+				split.SetPosition(max(120, total-h))
+			}
+			placed = true
+			return false
+		})
+	})
+	split.NotifyProperty("position", func() {
+		if total := split.Height(); placed && total > 0 && v.win != nil {
+			v.win.feedHigh = total - split.Position()
+			v.app.Save()
+		}
+	})
+	column.Append(split)
 	bin := adw.NewBreakpointBin()
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
@@ -501,6 +533,7 @@ func (w *Window) newTodoView() *todoView {
 			seen = now
 			v.render()
 		}
+		v.feed.update()
 		if ticks++; ticks%30 == 3 {
 			list.Look()
 			v.showStatus()

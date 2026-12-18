@@ -130,6 +130,9 @@ type Compiler struct {
 	jiraAt, linksAt, retryAt, triedAt, pokedAt               time.Time
 	talks                                                    map[string]taskTalk // tasks' sessions, by ID
 	quick                                                    func(system, message string) (string, error)
+	feed                                                     []FeedItem // the feed as kept; nil: read it again
+	feeding                                                  bool
+	feedVersion                                              int
 }
 
 func NewCompiler(c *Config) *Compiler {
@@ -335,6 +338,7 @@ func (t *Compiler) readJira() {
 // Look compiles if a source changed, not too often. Called every half minute while it shows.
 func (t *Compiler) Look() {
 	now := time.Now()
+	t.readFeed(false)
 	if now.Sub(t.jiraAt) > jiraEvery {
 		t.readJira()
 	}

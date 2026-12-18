@@ -84,16 +84,17 @@ type tabState struct {
 }
 
 type windowState struct {
-	ID        string           `json:"id,omitempty"`
-	Project   *project.Project `json:"project,omitempty"`
-	Closed    int64            `json:"closed,omitempty"` // when
-	Width     int              `json:"width"`
-	Height    int              `json:"height"`
-	Maximized bool             `json:"maximized,omitempty"`
-	Layout    *layoutState     `json:"layout,omitempty"`
-	TodoOpen  bool             `json:"todo_open,omitempty"`  // the To Do sidebar shows
-	TodoRight bool             `json:"todo_right,omitempty"` // it is at the right
-	TodoWidth int              `json:"todo_width,omitempty"`
+	ID         string           `json:"id,omitempty"`
+	Project    *project.Project `json:"project,omitempty"`
+	Closed     int64            `json:"closed,omitempty"` // when
+	Width      int              `json:"width"`
+	Height     int              `json:"height"`
+	Maximized  bool             `json:"maximized,omitempty"`
+	Layout     *layoutState     `json:"layout,omitempty"`
+	TodoOpen   bool             `json:"todo_open,omitempty"`  // the To Do sidebar shows
+	TodoRight  bool             `json:"todo_right,omitempty"` // it is at the right
+	TodoWidth  int              `json:"todo_width,omitempty"`
+	FeedHeight int              `json:"feed_height,omitempty"` // of the To Do sidebar's feed
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`
 	Tabs     []tabState `json:"tabs,omitempty"`

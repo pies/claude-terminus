@@ -166,3 +166,12 @@ button.todo-attention { color: @accent_color; }
 .todo-prio-row button { min-width: 0; padding: 2px 7px; font-weight: normal; }
 .todo-prio-row button.todo-prio-now { background-color: alpha(@accent_bg_color, 0.35); font-weight: bold; }
 .todo-prio-head { margin-top: 0; margin-right: 6px; }
+/* The To Do sidebar's feed: what is new in the sources, under the list. */
+.todo-feed { border-top: 1px solid alpha(currentColor, 0.12); background-color: alpha(@window_fg_color, 0.025); }
+.todo-feed-head { padding: 4px 8px 4px 16px; }
+.todo-feed-title { font-weight: bold; }
+.todo-feed-count { font-size: 0.85em; font-weight: bold; padding: 0 7px; border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
+.todo-feed-status { font-size: 0.85em; }
+.todo-feed-row { padding: 8px 8px 8px 16px; }
+.todo-feed-row:not(:first-child) { border-top: 1px solid alpha(currentColor, 0.07); }
+.todo-feed-icon { opacity: 0.7; margin-top: 2px; }
