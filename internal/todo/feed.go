@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"claude-terminus/internal/claude"
 )
@@ -498,7 +500,13 @@ type FeedServer struct {
 }
 
 // Label is its name without "claude.ai ".
-func (s FeedServer) Label() string { return strings.TrimPrefix(s.Name, "claude.ai ") }
+func (s FeedServer) Label() string {
+	name := strings.TrimPrefix(s.Name, "claude.ai ")
+	if r, n := utf8.DecodeRuneInString(name); unicode.IsLower(r) { // a server of the user's: "sentry"
+		name = string(unicode.ToUpper(r)) + name[n:]
+	}
+	return name
+}
 
 // KnownSources are sources the feed can read once they are connected (claude.ai connectors,
 // or MCP servers of the same names).
@@ -568,7 +576,7 @@ func (t *Compiler) keepServers(servers []FeedServer) {
 	}
 }
 
-// kindOf is what an MCP server is, as the options know it: mail, chat, jira, calendar or other.
+// kindOf is what an MCP server is, as the options know it: mail, chat, jira, calendar, meetings or other.
 func kindOf(server string) string {
 	s := strings.ToLower(server)
 	switch {
@@ -578,8 +586,10 @@ func kindOf(server string) string {
 		return "chat"
 	case strings.Contains(s, "atlassian") || strings.Contains(s, "jira") || strings.Contains(s, "linear") || strings.Contains(s, "asana") || strings.Contains(s, "trello"):
 		return "jira"
-	case strings.Contains(s, "calendar") || strings.Contains(s, "meet"):
+	case strings.Contains(s, "calendar"):
 		return "calendar"
+	case strings.Contains(s, "meet"): // recorded meetings: transcripts and action items
+		return "meetings"
 	}
 	return "other"
 }
@@ -617,7 +627,10 @@ func (o FeedOptions) prompt(kinds map[string]bool) string {
 		look = append(look, "- Jira and the like: new comments, and changes of status, on the user's issues, or where they are mentioned.")
 	}
 	if kinds["calendar"] {
-		look = append(look, "- Calendar and meetings: new invitations, meetings that were moved or cancelled, and new notes or actions for the user from meetings.")
+		look = append(look, "- Calendar: new invitations, and meetings that were moved or cancelled.")
+	}
+	if kinds["meetings"] {
+		look = append(look, "- Recorded meetings: meetings since then with action items for the user, or where the user was asked something; one item per meeting, saying what is theirs to do.")
 	}
 	if kinds["other"] {
 		look = append(look, "- The other sources you have tools for, the same way: what a person wants from the user, or what changed in the user's own work.")
@@ -638,5 +651,5 @@ Leave out what the user did or wrote themselves, and what is older than the time
 Only read. Never send, reply, react, comment, change, label, archive, mark as read or create anything.
 
 Answer with only a JSON array, the newest first, at most 30 items, and no other text:
-[{"key": "<what stays the same for this thing: the Jira key, the message's link, the mail thread's ID>", "source": "<Email, Slack, Jira, Calendar, …>", "title": "<what it is, at most 10 words>", "detail": "<one short sentence: what is asked or what changed>", "who": "<the person, by name>", "link": "<a URL to open it, if any>", "at": "<when, RFC 3339>"}]
+[{"key": "<what stays the same for this thing: the Jira key, the message's link, the mail thread's ID>", "source": "<Email, Slack, Jira, Calendar, Meetings, …>", "title": "<what it is, at most 10 words>", "detail": "<one short sentence: what is asked or what changed>", "who": "<the person, by name>", "link": "<a URL to open it, if any>", "at": "<when, RFC 3339>"}]
 When nothing is new: [].`

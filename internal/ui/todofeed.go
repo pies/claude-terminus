@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -249,9 +248,8 @@ func (f *feedView) fillOptions() {
 	o := v.list.FeedOptions()
 	servers, looking := v.list.FeedServers()
 	f.serversShown = fmt.Sprint(servers, looking)
-	order := map[string]int{"mail": 0, "chat": 1, "jira": 2, "calendar": 3, "other": 4}
 	slices.SortStableFunc(servers, func(x, y todo.FeedServer) int {
-		return cmp.Or(order[x.Kind]-order[y.Kind], strings.Compare(strings.ToLower(x.Label()), strings.ToLower(y.Label())))
+		return strings.Compare(strings.ToLower(x.Label()), strings.ToLower(y.Label()))
 	})
 	box := vbox(3, "todo-feed-options")
 	box.SetMarginTop(6)
@@ -360,5 +358,5 @@ func dimLine(text string) *gtk.Label {
 }
 
 func kindText(kind string) string {
-	return map[string]string{"mail": "mail", "chat": "chat", "jira": "issues", "calendar": "calendar and meetings", "other": "other"}[kind]
+	return map[string]string{"mail": "mail", "chat": "chat", "jira": "issues", "calendar": "calendar", "meetings": "meeting notes and action items", "other": "other"}[kind]
 }
