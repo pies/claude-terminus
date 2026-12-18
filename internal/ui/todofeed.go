@@ -310,11 +310,14 @@ func (f *feedView) fillOptions() {
 	}
 	if len(login) > 0 {
 		heading("Need a login")
+		var names []string
 		for _, s := range login {
-			l := dimLine(s.Label() + " · " + kindText(s.Kind))
-			l.SetTooltipText("Log in with /mcp in a session, or in claude.ai's settings (Connectors)")
-			box.Append(l)
+			names = append(names, s.Label())
 		}
+		slices.SortFunc(names, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+		l := dimLine(strings.Join(names, ", "))
+		l.SetTooltipText("Log in with /mcp in a session, or in claude.ai's settings (Connectors)")
+		box.Append(l)
 	}
 	var missing []string
 	for _, k := range todo.KnownSources {
