@@ -60,6 +60,13 @@ func TestFeedStore(t *testing.T) {
 	if top := Parse(c.Text())[0]; top.Text != "B | do it" || c.Origins()[top.ID].Label() != "from Ann via Slack" {
 		t.Errorf("the task: %q %+v", top.Text, c.Origins()[top.ID])
 	}
+	if f := c.Feed(); f[0].Got.Unix() != now.Unix() || !c.FeedSeen().Before(f[0].Got) {
+		t.Errorf("unseen: got %v, seen %v", f[0].Got, c.FeedSeen())
+	}
+	c.SeeFeed()
+	if f := c.Feed(); c.FeedSeen().Before(f[0].Got) {
+		t.Errorf("seen: got %v, seen %v", f[0].Got, c.FeedSeen())
+	}
 	c.store.addFeed([]FeedItem{{Key: "b", Title: "B again", At: now}}, now) // seen again: stays added
 	c.DismissFeed("")
 	if f := c.Feed(); len(f) != 0 {

@@ -41,6 +41,7 @@ type FeedItem struct {
 	Link   string    `json:"link"`
 	At     time.Time `json:"at"`
 	Star   bool      `json:"star"` // the user marked it important
+	Got    time.Time `json:"-"`    // when the feed found it
 }
 
 const feedSchema = `
@@ -73,16 +74,16 @@ CREATE TABLE IF NOT EXISTS feed_archive (
 CREATE TABLE IF NOT EXISTS feed_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);`
 
 func (s *store) feedItems() (out []FeedItem) {
-	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
+	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star, got FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var f FeedItem
-		var at int64
-		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star) == nil {
-			f.At = time.Unix(at, 0)
+		var at, got int64
+		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star, &got) == nil {
+			f.At, f.Got = time.Unix(at, 0), time.Unix(got, 0)
 			out = append(out, f)
 		}
 	}
@@ -166,6 +167,25 @@ func (t *Compiler) FeedStatus() (at time.Time, looking bool, failed string, sour
 		sources = strings.Split(s, ",")
 	}
 	return at, t.feeding, t.store.feedState("error"), sources
+}
+
+// FeedSeen is when the user last reset the count of new things; those found after it are unseen.
+func (t *Compiler) FeedSeen() time.Time {
+	if t.store == nil {
+		return time.Time{}
+	}
+	n, _ := strconv.ParseInt(t.store.feedState("seen"), 10, 64)
+	return time.Unix(n, 0)
+}
+
+// SeeFeed resets the count of new things: all there is now has been seen.
+func (t *Compiler) SeeFeed() {
+	if t.store == nil {
+		return
+	}
+	t.store.setFeedState("seen", strconv.FormatInt(time.Now().Unix(), 10))
+	t.feedVersion++
+	t.Changed()
 }
 
 // StarFeed marks it important, or not: it stays on top, and Archive All leaves it.

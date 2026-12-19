@@ -38,6 +38,11 @@ func (v *todoView) newFeed() *feedView {
 	title := label("New", "todo-feed-title")
 	head.Append(title)
 	f.count.SetVAlign(gtk.AlignCenter) // a small badge, not as tall as the bar
+	f.count.SetTooltipText("New since you last looked. Click: mark them all seen")
+	f.count.SetCursorFromName("pointer")
+	seen := gtk.NewGestureClick()
+	seen.ConnectReleased(func(int, float64, float64) { v.later(v.list.SeeFeed) })
+	f.count.AddController(seen)
 	head.Append(f.count)
 	f.status.SetEllipsize(pango.EllipsizeEnd)
 	f.status.SetHExpand(true)
@@ -103,8 +108,15 @@ func (f *feedView) update() {
 	} else {
 		f.status.RemoveCSSClass("error")
 	}
-	f.count.SetText(fmt.Sprint(len(items)))
-	f.count.SetVisible(len(items) > 0)
+	seenAt := list.FeedSeen()
+	unseen := 0
+	for _, it := range items {
+		if it.Got.After(seenAt) {
+			unseen++
+		}
+	}
+	f.count.SetText(fmt.Sprint(unseen))
+	f.count.SetVisible(unseen > 0)
 	f.clear.SetVisible(len(items) > 0)
 
 	if f.options != nil {
@@ -112,7 +124,7 @@ func (f *feedView) update() {
 			f.fillOptions()
 		}
 	}
-	shown := fmt.Sprint(items, status)
+	shown := fmt.Sprint(items, status, seenAt)
 	if shown == f.shown {
 		return
 	}
@@ -140,7 +152,11 @@ func (f *feedView) update() {
 		return
 	}
 	for _, it := range items {
-		f.items.Append(f.row(it))
+		row := f.row(it)
+		if it.Got.After(seenAt) {
+			row.AddCSSClass("todo-feed-unseen")
+		}
+		f.items.Append(row)
 	}
 }
 
