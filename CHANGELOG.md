@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: the To Do and 🔔 (New) buttons are independent. The sidebar shows the list, New, or both, and each window keeps what it shows.
 - To Do New: the number next to New counts only what came since you last clicked it, and those things show in bold. A click on it marks them all seen.
 - To Do New: with no source connected, it no longer says "Failed: no source to read". It says what it is for and how to connect a source. The 🔔 button next to the To Do button shows or hides it, and the window keeps the setting.
 - To Do New: ⚙ says what it shows. It lists the account's connected sources (its MCP servers and claude.ai connectors: Gmail, Slack, Atlassian, Meetings, …) by name, each with a tick, and for Slack (direct messages; mentions and thread replies) and Jira (issues given to you; comments and changes) what in them; then the sources it could read that need a login, and known ones that aren't connected; and a line in your own words. A source that is off isn't read at all. Meetings (recorded meetings) brings meetings with action items for you; Google Calendar, new invitations and moved or cancelled meetings. Slack direct messages now come in: it lists your direct and group conversations and reads the new messages, rather than relying on search. A thing's title is still a link, but no longer orange and underlined, and the count next to New is a small badge.

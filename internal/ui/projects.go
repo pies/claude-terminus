@@ -134,6 +134,7 @@ func (w *Window) showProject() {
 	}
 	if w.todoBtn != nil {
 		w.todoBtn.SetVisible(w.todoList() != nil)
+		w.feedBtn.SetVisible(w.todoList() != nil)
 	}
 }
 

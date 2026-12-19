@@ -20,7 +20,8 @@ import (
 // Window has one or more panes with conversations in tabs.
 type Window struct {
 	feedHigh   int  // the height of the To Do sidebar's feed
-	feedHidden bool // the To Do sidebar's feed is hidden
+	listOn     bool // the sidebar shows the To Do list
+	feedOn     bool // the sidebar shows the feed (New), under the list or alone
 	feedBtn    *gtk.Button
 	agentSplit *gtk.Paned // the panes, and the agent sidebar at their right
 	agentBox   *gtk.Box
@@ -89,7 +90,7 @@ func (a *App) newWindow() *Window {
 	w.todoBtn.SetVisible(w.todoList() != nil)
 	header.PackEnd(w.todoBtn)
 	w.feedBtn = iconButton("preferences-system-notifications-symbolic", "Show or hide what is new in your mail, chat and Jira", w.toggleFeed)
-	w.feedBtn.SetVisible(false)
+	w.feedBtn.SetVisible(w.todoList() != nil)
 	header.PackEnd(w.feedBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
@@ -774,7 +775,8 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		TodoOpen: w.todo != nil && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh, FeedHidden: w.feedHidden}
+		TodoOpen: w.listOn && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh,
+		FeedHidden: !w.feedOn, FeedAlone: w.feedOn && !w.listOn}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -791,7 +793,8 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	w.todoRight, w.todoWide, w.feedHigh, w.feedHidden = st.TodoRight, st.TodoWidth, st.FeedHeight, st.FeedHidden
+	w.todoRight, w.todoWide, w.feedHigh = st.TodoRight, st.TodoWidth, st.FeedHeight
+	w.feedOn = st.FeedAlone || st.TodoOpen && !st.FeedHidden
 	w.placeSide()
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())
@@ -800,6 +803,8 @@ func (w *Window) restore(st windowState) {
 	}
 	if st.TodoOpen || w.todoWanted { // or it was a tab
 		w.showTodo(false)
+	} else if w.feedOn {
+		w.showSide()
 	}
 	w.showTitle()
 	w.Present()

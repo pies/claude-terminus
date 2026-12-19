@@ -81,9 +81,9 @@ func (w *Window) sizeSide() {
 	})
 }
 
-// toggleTodo shows the sidebar, or hides it.
+// toggleTodo shows the list in the sidebar, or hides it; the feed under it stays as it is.
 func (w *Window) toggleTodo() {
-	if w.todoBox.Visible() && w.todo != nil {
+	if w.listOn && w.todoBox.Visible() && w.todo != nil {
 		w.hideTodo()
 		return
 	}
@@ -94,8 +94,44 @@ func (w *Window) toggleTodo() {
 func (w *Window) openTodo() { w.showTodo(true) }
 
 func (w *Window) showTodo(focus bool) {
+	w.listOn = true
+	w.showSide()
+	if focus && w.todo != nil && w.todoBox.Visible() {
+		w.todo.Focus()
+	}
+}
+
+// hideTodo hides the list; the sidebar stays while it shows the feed.
+func (w *Window) hideTodo() {
+	w.listOn = false
+	w.showSide()
+}
+
+// toggleFeed shows the feed (what is new in the sources), or hides it; the list stays as it is.
+func (w *Window) toggleFeed() {
+	w.feedOn = !w.feedOn
+	w.showSide()
+}
+
+// showSide shows the sidebar with the list, the feed or both, as they are on; with neither, hides it.
+func (w *Window) showSide() {
+	defer w.app.Save()
+	setClass(w.todoBtn, "todo-shown", w.listOn)
+	setClass(w.feedBtn, "todo-shown", w.feedOn)
+	if !w.listOn && !w.feedOn {
+		if w.todoBox.HasFocus() || w.todoBox.StateFlags()&gtk.StateFlagFocusWithin != 0 {
+			if w.active != nil {
+				w.activate(w.active)
+			}
+		}
+		w.todoBox.SetVisible(false)
+		return
+	}
 	if w.todo == nil || w.todo.list != w.todoList() {
 		if w.todoList() == nil {
+			w.listOn, w.feedOn = false, false
+			setClass(w.todoBtn, "todo-shown", false)
+			setClass(w.feedBtn, "todo-shown", false)
 			w.noTodoFile()
 			return
 		}
@@ -104,47 +140,19 @@ func (w *Window) showTodo(focus bool) {
 	if w.todo == nil {
 		return
 	}
+	w.todo.showParts(w.listOn, w.feedOn)
 	w.todoBox.SetVisible(true)
-	w.todoBtn.AddCSSClass("todo-shown")
-	w.feedBtn.SetVisible(true)
-	w.todoBtn.RemoveCSSClass("todo-attention")
+	if w.listOn {
+		w.todoBtn.RemoveCSSClass("todo-attention")
+	}
 	w.sizeSide()
-	if focus {
-		w.todo.Focus()
-	}
-	w.app.Save()
 }
 
-func (w *Window) hideTodo() {
-	if w.todoBox.HasFocus() || w.todoBox.StateFlags()&gtk.StateFlagFocusWithin != 0 {
-		if w.active != nil {
-			w.activate(w.active)
-		}
-	}
-	w.todoBox.SetVisible(false)
-	w.todoBtn.RemoveCSSClass("todo-shown")
-	w.feedBtn.SetVisible(false)
-	w.app.Save()
-}
-
-// toggleFeed shows the To Do sidebar's feed (what is new in the sources), or hides it.
-func (w *Window) toggleFeed() {
-	w.feedHidden = !w.feedHidden
-	w.showFeed()
-	w.app.Save()
-}
-
-func (w *Window) showFeed() {
-	if w.todo != nil && w.todo.feed != nil {
-		w.todo.feed.SetVisible(!w.feedHidden)
-		if !w.feedHidden && w.todo.placeFeed != nil {
-			w.todo.placeFeed() // at the height it had
-		}
-	}
-	if w.feedHidden {
-		w.feedBtn.RemoveCSSClass("todo-shown")
+func setClass(wd gtk.Widgetter, class string, on bool) {
+	if on {
+		gtk.BaseWidget(wd).AddCSSClass(class)
 	} else {
-		w.feedBtn.AddCSSClass("todo-shown")
+		gtk.BaseWidget(wd).RemoveCSSClass(class)
 	}
 }
 
@@ -158,13 +166,13 @@ func (w *Window) setTodo(v *todoView) {
 	if v != nil {
 		v.win = w
 		v.SetVExpand(true)
-		w.showFeed()
+		v.showParts(w.listOn, w.feedOn)
 		w.todoBox.Append(v)
 	}
 }
 
 // todoSeen: the sidebar is in sight, in the window in use.
-func (w *Window) todoSeen() bool { return w.IsActive() && w.todoBox.Visible() }
+func (w *Window) todoSeen() bool { return w.IsActive() && w.todoBox.Visible() && w.listOn }
 
 // moveTodo puts the sidebar at the other side.
 func (w *Window) moveTodo() {

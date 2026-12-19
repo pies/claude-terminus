@@ -58,6 +58,7 @@ type todoView struct {
 	themesBtn         *gtk.MenuButton
 	feed              *feedView                         // under the list: what is new in the sources
 	placeFeed         func()                            // gives the feed the height it had
+	showParts         func(list, feed bool)             // shows the list, the feed, or both
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
@@ -115,7 +116,7 @@ func (a *App) todoChanged() {
 			shown := w.todoBox.Visible()
 			w.setTodo(nil)
 			if shown {
-				w.showTodo(false)
+				w.showSide()
 			}
 		}
 	}
@@ -344,7 +345,7 @@ func (w *Window) newTodoView() *todoView {
 			v.win.moveTodo()
 		}
 	})
-	item("Hide To Do", func() {
+	item("Hide To Do List", func() {
 		if v.win != nil {
 			v.win.hideTodo()
 		}
@@ -446,10 +447,12 @@ func (w *Window) newTodoView() *todoView {
 	over.SetVExpand(true)
 	over.AddCSSClass("todo-body")
 	column := vbox(0)
-	column.Append(bar)
+	top := vbox(0) // the list's bars: hidden with it
+	top.Append(bar)
 	searchRow := hbox(8, "todo-bar", "todo-search-row") // narrow, the search is on a row of its own
 	searchRow.SetVisible(false)
-	column.Append(searchRow)
+	top.Append(searchRow)
+	column.Append(top)
 	// Below the list, what is new in the sources: a pane of its own, its height kept.
 	v.feed = v.newFeed()
 	split := gtk.NewPaned(gtk.OrientationVertical)
@@ -477,8 +480,16 @@ func (w *Window) newTodoView() *todoView {
 		})
 	}
 	split.ConnectMap(v.placeFeed)
+	v.showParts = func(list, feed bool) {
+		top.SetVisible(list)
+		over.SetVisible(list)
+		v.feed.SetVisible(feed)
+		if list && feed && split.Mapped() {
+			v.placeFeed() // at the height it had
+		}
+	}
 	split.NotifyProperty("position", func() {
-		if total := split.Height(); placed && total > 0 && v.win != nil && v.feed.Visible() {
+		if total := split.Height(); placed && total > 0 && v.win != nil && v.feed.Visible() && over.Visible() {
 			v.win.feedHigh = total - split.Position()
 			v.app.Save()
 		}
