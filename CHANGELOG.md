@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do New: a thing you archive or add as a task goes from the list at once, without waiting for the next refresh.
 - To Do: the To Do and 🔔 (New) buttons are independent. The sidebar shows the list, New, or both, and each window keeps what it shows.
 - To Do New: the number next to New counts only what came since you last clicked it, and those things show in bold. A click on it marks them all seen.
 - To Do New: with no source connected, it no longer says "Failed: no source to read". It says what it is for and how to connect a source. The 🔔 button next to the To Do button shows or hides it, and the window keeps the setting.

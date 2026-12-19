@@ -41,7 +41,7 @@ func (v *todoView) newFeed() *feedView {
 	f.count.SetTooltipText("New since you last looked. Click: mark them all seen")
 	f.count.SetCursorFromName("pointer")
 	seen := gtk.NewGestureClick()
-	seen.ConnectReleased(func(int, float64, float64) { v.later(v.list.SeeFeed) })
+	seen.ConnectReleased(func(int, float64, float64) { f.do(v.list.SeeFeed) })
 	f.count.AddController(seen)
 	head.Append(f.count)
 	f.status.SetEllipsize(pango.EllipsizeEnd)
@@ -54,7 +54,7 @@ func (v *todoView) newFeed() *feedView {
 	})
 	refresh.AddCSSClass("flat")
 	head.Append(refresh)
-	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { v.later(func() { v.list.DismissFeed("") }) })
+	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { f.do(func() { v.list.DismissFeed("") }) })
 	f.clear.AddCSSClass("flat")
 	head.Append(f.clear)
 	settings := gtk.NewMenuButton()
@@ -182,6 +182,14 @@ func (f *feedView) welcome() *gtk.Box {
 	return box
 }
 
+// do changes the feed, then shows it as it is now, not at the next tick.
+func (f *feedView) do(change func()) {
+	f.v.later(func() {
+		change()
+		f.update()
+	})
+}
+
 func (f *feedView) row(it todo.FeedItem) *gtk.Box {
 	v := f.v
 	row := hbox(10, "todo-feed-row")
@@ -225,16 +233,16 @@ func (f *feedView) row(it todo.FeedItem) *gtk.Box {
 		starIcon, starTip = "starred-symbolic", "Starred: important. Click to unstar"
 		row.AddCSSClass("todo-feed-starred")
 	}
-	star := iconButton(starIcon, starTip, func() { v.later(func() { v.list.StarFeed(it.Key, !it.Star) }) })
+	star := iconButton(starIcon, starTip, func() { f.do(func() { v.list.StarFeed(it.Key, !it.Star) }) })
 	star.AddCSSClass("flat")
 	star.AddCSSClass("todo-feed-star")
 	star.SetVAlign(gtk.AlignStart)
 	row.Append(star)
-	add := iconButton("ct-add-symbolic", "Add it to the list as a task", func() { v.later(func() { v.list.AddFeed(it) }) })
+	add := iconButton("ct-add-symbolic", "Add it to the list as a task", func() { row.SetVisible(false); f.do(func() { v.list.AddFeed(it) }) })
 	add.AddCSSClass("flat")
 	add.SetVAlign(gtk.AlignStart)
 	row.Append(add)
-	dismiss := iconButton("ct-archive-symbolic", "Archive: it goes from the list (nothing changes in its source)", func() { v.later(func() { v.list.DismissFeed(it.Key) }) })
+	dismiss := iconButton("ct-archive-symbolic", "Archive: it goes from the list (nothing changes in its source)", func() { row.SetVisible(false); f.do(func() { v.list.DismissFeed(it.Key) }) })
 	dismiss.AddCSSClass("flat")
 	dismiss.AddCSSClass("todo-feed-archive")
 	dismiss.SetVAlign(gtk.AlignStart)
