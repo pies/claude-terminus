@@ -29,6 +29,7 @@ type feedView struct {
 	options      *gtk.Popover // what to show, while it is open
 	serversShown string       // the sources it shows
 	keepExtra    func()
+	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 }
 
 func (v *todoView) newFeed() *feedView {
@@ -57,6 +58,29 @@ func (v *todoView) newFeed() *feedView {
 	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { f.do(func() { v.list.DismissFeed("") }) })
 	f.clear.AddCSSClass("flat")
 	head.Append(f.clear)
+	f.find = gtk.NewSearchEntry()
+	f.find.SetPlaceholderText("Search New")
+	f.find.AddCSSClass("todo-feed-find")
+	findRow := hbox(0, "todo-feed-find-row")
+	findRow.Append(f.find)
+	f.find.SetHExpand(true)
+	findRow.SetVisible(false)
+	findBtn := gtk.NewToggleButton()
+	findBtn.SetIconName("system-search-symbolic")
+	findBtn.SetTooltipText("Search in New: titles, details, who and where from")
+	findBtn.AddCSSClass("flat")
+	findBtn.SetVAlign(gtk.AlignCenter)
+	findBtn.ConnectToggled(func() {
+		findRow.SetVisible(findBtn.Active())
+		if findBtn.Active() {
+			f.find.GrabFocus()
+		} else {
+			f.find.SetText("")
+		}
+	})
+	f.find.ConnectSearchChanged(f.update)
+	f.find.ConnectStopSearch(func() { findBtn.SetActive(false) })
+	head.Append(findBtn)
 	settings := gtk.NewMenuButton()
 	settings.SetIconName("emblem-system-symbolic")
 	settings.SetTooltipText("What to show")
@@ -64,6 +88,7 @@ func (v *todoView) newFeed() *feedView {
 	settings.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(f.optionsPopover()) })
 	head.Append(settings)
 	f.Append(head)
+	f.Append(findRow)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	scroll.SetVExpand(true)
@@ -124,7 +149,17 @@ func (f *feedView) update() {
 			f.fillOptions()
 		}
 	}
-	shown := fmt.Sprint(items, status, seenAt)
+	all := len(items)
+	if terms := strings.Fields(strings.ToLower(f.find.Text())); len(terms) > 0 {
+		var found []todo.FeedItem
+		for _, it := range items {
+			if matches(strings.Join([]string{it.Title, it.Detail, it.Who, it.Source}, " "), terms) {
+				found = append(found, it)
+			}
+		}
+		items = found
+	}
+	shown := fmt.Sprint(items, status, seenAt, all)
 	if shown == f.shown {
 		return
 	}
@@ -146,6 +181,9 @@ func (f *feedView) update() {
 	}
 	if len(items) == 0 {
 		l := label("Nothing new", "dim-label")
+		if all > 0 {
+			l.SetText("Nothing matches")
+		}
 		l.SetMarginTop(12)
 		l.SetMarginBottom(12)
 		f.items.Append(l)
