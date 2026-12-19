@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -148,5 +149,41 @@ func TestFeedOptions(t *testing.T) {
 		{Name: "claude.ai Google Calendar", Status: "needs-auth"}, {Name: "datagrip", Status: "connected"}})
 	if len(servers) != 3 || servers[1].Key != "claude_ai_Atlassian_MCP" || servers[1].Kind != "jira" || servers[2].Kind != "calendar" {
 		t.Errorf("%+v", servers)
+	}
+}
+
+func TestFeedRhythm(t *testing.T) {
+	c := newTestCompiler(t)
+	mon10 := time.Date(2026, 12, 14, 10, 20, 0, 0, time.Local) // a Monday
+	var items []FeedItem
+	for i := range 4 {
+		items = append(items, FeedItem{Key: fmt.Sprint("m", i), Title: "M", At: mon10.Add(time.Duration(i) * time.Minute)})
+	}
+	items = append(items, FeedItem{Key: "t", Title: "T", At: mon10.Add(24 * time.Hour)}) // Tuesday 10:20
+	c.store.addFeed(items, mon10)
+	c.store.addFeed(items[:1], mon10) // seen again: not counted again
+	counts, weeks := c.store.feedStats(mon10.Add(time.Hour))
+	if counts[1][10] != 4 || counts[2][10] != 1 || weeks != 1 {
+		t.Fatalf("counts %v %v, weeks %v", counts[1][10], counts[2][10], weeks)
+	}
+	if got := feedInterval(counts, weeks, mon10); got != 5*time.Minute {
+		t.Errorf("Monday 10: %v", got)
+	}
+	if got := feedInterval(counts, weeks, mon10.Add(24*time.Hour)); got != 10*time.Minute {
+		t.Errorf("Tuesday 10: %v", got)
+	}
+	if got := feedInterval(counts, weeks, mon10.Add(3*time.Hour)); got != 15*time.Minute {
+		t.Errorf("Monday 13: %v", got)
+	}
+	if _, busy := c.FeedRhythm(); len(busy) != 2 || busy[0] != "Mon 10:00" {
+		t.Errorf("busy %v", busy)
+	}
+	// Made from the archive the first time.
+	c2 := newTestCompiler(t)
+	c2.store.addFeed(items[:1], mon10)
+	c2.store.db.Exec(`DELETE FROM feed_stats; DELETE FROM feed_state WHERE k = 'stats_since'`)
+	c2.DismissFeed("")
+	if counts, _ := c2.store.feedStats(mon10); counts[1][10] != 1 {
+		t.Errorf("from the archive: %v", counts[1][10])
 	}
 }

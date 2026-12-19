@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- To Do New: it counts when new things come, by day of the week and hour, and looks more often at the busy hours: every 5 minutes where 2 or more come in an hour, every 10 where one comes every hour or two, else every 15 minutes as before. ⚙ shows the busy hours. The counts start from what the feed and its archive already have.
+- To Do: the sessions that check tasks (did the event happen, is the task done) run on Sonnet, not the account's default model. They come often and don't need more.
 - To Do New: 🔍 opens a search field over the list. It finds things by title, detail, who and source; Esc closes it.
 - To Do New: a thing you archive or add as a task goes from the list at once, without waiting for the next refresh.
 - To Do: the To Do and 🔔 (New) buttons are independent. The sidebar shows the list, New, or both, and each window keeps what it shows.

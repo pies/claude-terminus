@@ -30,6 +30,9 @@ func (a *App) endHidden(c *Conversation) {
 
 // --- checks --------------------------------------------------------------------------------
 
+// checkModel runs the sessions that check tasks: they come often, and need no more.
+const checkModel = "sonnet"
+
 func (v *todoView) startCheck(q todo.Question) {
 	a, list := v.app, v.list
 	w := a.workWindow(list)
@@ -39,7 +42,7 @@ func (v *todoView) startCheck(q todo.Question) {
 	if w == nil {
 		return
 	}
-	c := NewConversation(newID(), cmp.Or(list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
+	c := NewConversation(newID(), cmp.Or(list.Folder, w.projectFolder(), claude.Home), w.Account(), checkModel, false)
 	c.home = w
 	c.S.Title = firstWords(cmp.Or(q.About, q.Label))
 	c.first = q.Told()

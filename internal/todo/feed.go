@@ -2,6 +2,8 @@ package todo
 
 import (
 	"bufio"
+	"cmp"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +26,8 @@ import (
 // user adds one as a task or archives it; both go to the archive, which is kept.
 
 const (
-	feedEvery   = 15 * time.Minute
-	feedFirst   = 24 * time.Hour // how far back the first look goes
+	feedEvery   = 15 * time.Minute // at the latest; more often at the times things come (feedInterval)
+	feedFirst   = 24 * time.Hour   // how far back the first look goes
 	feedKeep    = 14 * 24 * time.Hour
 	feedTimeout = 6 * time.Minute
 	feedModel   = "haiku"
@@ -56,6 +58,13 @@ CREATE TABLE IF NOT EXISTS feed (
 	got    INTEGER NOT NULL DEFAULT 0, -- when the feed found it
 	gone   INTEGER NOT NULL DEFAULT 0, -- (before feed_archive: 1 archived, 2 added as a task)
 	star   INTEGER NOT NULL DEFAULT 0  -- 1: the user marked it important
+);
+-- When new things come: how many happened at each hour of each day of the week (local time).
+CREATE TABLE IF NOT EXISTS feed_stats (
+	day  INTEGER NOT NULL, -- 0 Sunday … 6 Saturday
+	hour INTEGER NOT NULL, -- 0 … 23
+	n    INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (day, hour)
 );
 -- What the user archived, or added as a task: kept, and never shown again.
 CREATE TABLE IF NOT EXISTS feed_archive (
@@ -92,10 +101,16 @@ func (s *store) feedItems() (out []FeedItem) {
 
 // addFeed keeps new things; one it has already keeps what the user did with it.
 func (s *store) addFeed(items []FeedItem, now time.Time) error {
+	s.statsSince(now) // made from what there was, before these are counted
 	for _, f := range items {
 		var archived int
 		if s.db.QueryRow(`SELECT 1 FROM feed_archive WHERE key = ?`, f.Key).Scan(&archived); archived == 1 {
 			continue // the user dealt with it
+		}
+		var known int
+		s.db.QueryRow(`SELECT 1 FROM feed WHERE key = ?`, f.Key).Scan(&known)
+		if known == 0 && !f.At.IsZero() && f.At.Unix() > 0 {
+			s.countFeed(f.At)
 		}
 		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link,
@@ -107,6 +122,93 @@ func (s *store) addFeed(items []FeedItem, now time.Time) error {
 	}
 	_, err := s.db.Exec(`DELETE FROM feed WHERE got < ? AND star = 0`, now.Add(-feedKeep).Unix())
 	return err
+}
+
+// countFeed adds a new thing to the statistics of when things come.
+func (s *store) countFeed(at time.Time) {
+	at = at.Local()
+	s.db.Exec(`INSERT INTO feed_stats (day, hour, n) VALUES (?, ?, 1) ON CONFLICT(day, hour) DO UPDATE SET n = n + 1`,
+		int(at.Weekday()), at.Hour())
+}
+
+// statsSince is when the statistics begin. The first time, they are made from what the feed
+// and its archive have.
+func (s *store) statsSince(now time.Time) int64 {
+	since, _ := strconv.ParseInt(s.feedState("stats_since"), 10, 64)
+	if since == 0 {
+		var first sql.NullInt64
+		s.db.QueryRow(`SELECT MIN(at) FROM (SELECT at FROM feed WHERE at > 0 UNION ALL SELECT at FROM feed_archive WHERE at > 0)`).Scan(&first)
+		rows, err := s.db.Query(`SELECT at FROM feed WHERE at > 0 UNION ALL SELECT at FROM feed_archive WHERE at > 0`)
+		if err == nil {
+			var ats []int64
+			for rows.Next() {
+				var at int64
+				if rows.Scan(&at) == nil {
+					ats = append(ats, at)
+				}
+			}
+			rows.Close()
+			for _, at := range ats {
+				s.countFeed(time.Unix(at, 0))
+			}
+		}
+		since = cmp.Or(first.Int64, now.Unix())
+		s.setFeedState("stats_since", strconv.FormatInt(since, 10))
+	}
+	return since
+}
+
+// feedStats are the counts of when things came, [day][hour], and over how many weeks.
+func (s *store) feedStats(now time.Time) (counts [7][24]int, weeks float64) {
+	since := s.statsSince(now)
+	rows, err := s.db.Query(`SELECT day, hour, n FROM feed_stats`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var d, h, n int
+			if rows.Scan(&d, &h, &n) == nil && d >= 0 && d < 7 && h >= 0 && h < 24 {
+				counts[d][h] = n
+			}
+		}
+	}
+	return counts, max(1, now.Sub(time.Unix(since, 0)).Hours()/(7*24))
+}
+
+// feedInterval is how long to wait between looks at this time: every 15 minutes at most, and
+// more often at the hours of the week when new things usually come.
+func feedInterval(counts [7][24]int, weeks float64, at time.Time) time.Duration {
+	at = at.Local()
+	perHour := float64(counts[at.Weekday()][at.Hour()]) / weeks
+	switch {
+	case perHour >= 2:
+		return 5 * time.Minute
+	case perHour >= 0.5:
+		return 10 * time.Minute
+	}
+	return feedEvery
+}
+
+// FeedRhythm is how often the feed looks now, and the busiest hours of the week, the busiest first.
+func (t *Compiler) FeedRhythm() (every time.Duration, busy []string) {
+	if t.store == nil {
+		return feedEvery, nil
+	}
+	now := time.Now()
+	counts, weeks := t.store.feedStats(now)
+	type slot struct{ d, h, n int }
+	var slots []slot
+	for d := range 7 {
+		for h := range 24 {
+			if feedInterval(counts, weeks, time.Date(2026, 1, 4+d, h, 0, 0, 0, time.Local)) < feedEvery { // 4 Jan 2026: a Sunday
+				slots = append(slots, slot{d, h, counts[d][h]})
+			}
+		}
+	}
+	slices.SortFunc(slots, func(a, b slot) int { return b.n - a.n })
+	for _, s := range slots {
+		busy = append(busy, fmt.Sprintf("%s %d:00", time.Weekday(s.d).String()[:3], s.h))
+	}
+	return feedInterval(counts, weeks, now), busy
 }
 
 // archiveFeed moves it to the archive; an empty key: all but the starred. How: archived or task.
@@ -240,7 +342,9 @@ func (t *Compiler) readFeed(now bool) {
 	}
 	last, _ := time.Parse(time.RFC3339, t.store.feedState("at"))
 	tried, _ := time.Parse(time.RFC3339, t.store.feedState("tried"))
-	if !now && (time.Since(last) < feedEvery || time.Since(tried) < feedEvery) {
+	counts, weeks := t.store.feedStats(time.Now())
+	every := feedInterval(counts, weeks, time.Now())
+	if !now && (time.Since(last) < every || time.Since(tried) < every) {
 		return
 	}
 	since := last.Add(-5 * time.Minute) // a little overlap: what came while it looked

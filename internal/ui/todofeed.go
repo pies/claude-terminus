@@ -30,6 +30,8 @@ type feedView struct {
 	serversShown string       // the sources it shows
 	keepExtra    func()
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
+	every        time.Duration    // how often it looks now, as of everyAt
+	everyAt      time.Time
 }
 
 func (v *todoView) newFeed() *feedView {
@@ -123,11 +125,16 @@ func (f *feedView) update() {
 	if failed == todo.FeedNoSources || failed == todo.FeedAllOff {
 		failed = "" // not a failure: says so below
 	}
+	if time.Since(f.everyAt) > time.Minute {
+		f.every, _ = list.FeedRhythm()
+		f.everyAt = time.Now()
+	}
+	every := f.every
 	tip := failed
 	if len(sources) > 0 {
-		tip = strings.TrimSpace("Reads " + strings.Join(sources, ", ") + " every 15 minutes, only reading.\n" + failed)
+		tip = strings.TrimSpace("Reads " + strings.Join(sources, ", ") + fmt.Sprintf(" every %d minutes now (more often at busy hours), only reading.\n", int(every.Minutes())) + failed)
 	}
-	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes, a session (Haiku) reads the mail, chat and Jira connectors of the account, only reading."))
+	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes or more often, a session (Haiku) reads the mail, chat and Jira connectors of the account, only reading."))
 	if failed != "" {
 		f.status.AddCSSClass("error")
 	} else {
@@ -209,7 +216,7 @@ func (f *feedView) welcome() *gtk.Box {
 	title.SetXAlign(0)
 	box.Append(title)
 	for _, t := range []string{
-		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes a small session (Haiku) looks at them and lists here what needs you. It only reads.",
+		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes (more often at your busy hours) a small session (Haiku) looks at them and lists here what needs you. It only reads.",
 		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then ↻.",
 		"Add a thing to your list with ＋, star it, or archive it. Hide this part with the 🔔 button at the top.",
 	} {
@@ -433,6 +440,20 @@ func (f *feedView) fillOptions() {
 		l.SetTooltipText("Connect one in claude.ai's settings (Connectors), or add its MCP server to Claude Code")
 		box.Append(l)
 	}
+	heading("When it looks")
+	every, busy := f.v.list.FeedRhythm()
+	when := "Every 15 minutes. At the hours of the week when new things usually come, every 5 or 10; it learns them as they come."
+	if len(busy) > 0 {
+		if len(busy) > 6 {
+			busy = append(busy[:6], "…")
+		}
+		when = "Every 15 minutes; every 5 or 10 at the busy hours: " + strings.Join(busy, ", ") + "."
+	}
+	wl := dimLine(when)
+	wl.SetWrap(true)
+	wl.SetMaxWidthChars(40)
+	wl.SetTooltipText(fmt.Sprintf("Now: every %d minutes", int(every.Minutes())))
+	box.Append(wl)
 	heading("Also, in your words")
 	e := gtk.NewEntry()
 	e.SetText(o.Extra)
