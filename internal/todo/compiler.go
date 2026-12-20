@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -731,6 +732,27 @@ func parseQuestions(text string, past map[string]bool) (out []Question) {
 	return out
 }
 
+// maxLevel is how many open tasks one theme, or one task, should have at most, before they are
+// divided.
+const maxLevel = 6
+
+// crowded are the themes and tasks with more than maxLevel open items right under them, as
+// lines for Claude: "- Shop (9 open tasks)".
+func crowded(items []*Item) (out []string) {
+	var walk func([]*Item)
+	walk = func(items []*Item) {
+		for _, it := range items {
+			if n := it.Open(); n > maxLevel {
+				title, _ := Split(it.Text)
+				out = append(out, fmt.Sprintf("- %s (%d open items under it)", title, n))
+			}
+			walk(it.Children)
+		}
+	}
+	walk(items)
+	return out
+}
+
 func (t *Compiler) message(notes, old string) string {
 	s := &t.State
 	list := func(entries []Entry) string {
@@ -746,6 +768,9 @@ func (t *Compiler) message(notes, old string) string {
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
 		"## The file as it is now, its lines numbered for the edits\n\n" + numbered(old),
 		"## notes.md, the user's own list\n\n" + notes}
+	if c := crowded(Parse(old)); len(c) > 0 {
+		parts = append(parts, "## Too many open items in one place (more than "+strconv.Itoa(maxLevel)+"): divide them\n\n"+strings.Join(c, "\n"))
+	}
 	if s.Notes != nil {
 		changes := changedLines(*s.Notes, notes)
 		if changes == "" {

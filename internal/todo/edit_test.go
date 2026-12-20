@@ -40,3 +40,11 @@ func TestAddUnder(t *testing.T) {
 		t.Fatal(e.line())
 	}
 }
+
+func TestCrowded(t *testing.T) {
+	list := "- Shop\n" + strings.Repeat("  - a task\n", 7) + "  + done one\n\n- Home\n" + strings.Repeat("  - b task\n", 6)
+	got := crowded(Parse(list))
+	if len(got) != 1 || got[0] != "- Shop (7 open items under it)" {
+		t.Fatalf("%q", got)
+	}
+}
