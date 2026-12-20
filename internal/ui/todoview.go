@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/graphene"
@@ -22,7 +20,6 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/claude"
-	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/todo"
 )
@@ -44,8 +41,7 @@ type todoView struct {
 	status, errorText *gtk.Label
 	spinner           *adw.Spinner
 	search            *gtk.SearchEntry
-	add               *gtk.MenuButton   // it opens the field to add a task
-	pending, all      *gtk.ToggleButton // which items show: the open ones, or the done too
+	add               *gtk.MenuButton // it opens the field to add a task
 	body, nav         *gtk.Box
 	scroll            *gtk.ScrolledWindow
 	themes            []gtk.Widgetter // what the navigation's buttons go to
@@ -56,8 +52,7 @@ type todoView struct {
 	themesBtn         *gtk.Button
 	bar               *gtk.Box // its buttons: in the tool window's header
 	more              *gtk.MenuButton
-	searchBox         *gtk.Box // the search field, or narrow, its button
-	searchBtn         *gtk.MenuButton
+	searchSw          *searchSwitch                     // the search field, or narrow, its button
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
@@ -268,7 +263,7 @@ func (w *Window) newTodoView() *todoView {
 		return nil
 	}
 	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
-		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(), pending: gtk.NewToggleButtonWithLabel("Open"), all: gtk.NewToggleButtonWithLabel("All"),
+		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(),
 		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
@@ -292,48 +287,14 @@ func (w *Window) newTodoView() *todoView {
 	v.add.SetIconName("ct-add-symbolic")
 	v.add.SetTooltipText("Add a task")
 	v.add.SetPopover(addPop)
-	// The search is a field in the bar, in the room that is left.
-	v.search.SetPlaceholderText("Search")
+	// The search: a field in the header, in the room that is left; narrow, a button.
+	v.searchSw = newSearchSwitch(v.search, "Search (Ctrl+F)", 260, nil)
 	v.search.SetTooltipText("Search (Ctrl+F); Esc ends it")
-	v.search.SetObjectProperty("width-chars", 6)
-	v.search.SetHExpand(true)
-	v.search.SetVAlign(gtk.AlignCenter)
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
-	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.searchBtn.Popdown(); v.Focus() })
-	// Narrow, the search is a button, and the field is in its popover; with room, a field.
-	v.searchBox = hbox(0)
-	v.searchBox.SetHExpand(true)
-	v.searchBox.Append(v.search)
-	v.searchBtn = gtk.NewMenuButton()
-	v.searchBtn.SetIconName("system-search-symbolic")
-	v.searchBtn.SetTooltipText("Search (Ctrl+F)")
-	v.searchBtn.AddCSSClass("flat")
-	v.searchBtn.SetVAlign(gtk.AlignCenter)
-	v.searchBtn.SetVisible(false)
-	searchPop, popBox := gtk.NewPopover(), hbox(0, "todo-search-pop")
-	popBox.SetSizeRequest(260, -1)
-	searchPop.SetChild(popBox)
-	searchPop.ConnectShow(func() { idle(func() { v.search.GrabFocus() }) })
-	v.searchBtn.SetPopover(searchPop)
-	v.searchBox.Append(v.searchBtn)
-	v.search.ConnectSearchChanged(func() { setClass(v.searchBtn, "todo-shown", v.searching()) })
+	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.searchSw.btn.Popdown(); v.Focus() })
 	addPop.SetHAlign(gtk.AlignStart)     // it is near the left edge: it opens to the right
 	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All
 	v.add.SetVAlign(gtk.AlignCenter)
-
-	// Open | All: the open items only, or the done ones too. Not shown: "Show Done Tasks" in
-	// the ⋮ menu sets them.
-	v.pending.SetTooltipText("Only what is still to do")
-	v.all.SetTooltipText("Done items too, and those closed in the last 7 days")
-	v.all.SetGroup(v.pending)
-	v.pending.SetActive(list.State.HideDone)
-	v.all.SetActive(!list.State.HideDone)
-	v.pending.NotifyProperty("active", func() {
-		if hide := v.pending.Active(); hide != list.State.HideDone {
-			list.State.HideDone = hide
-			idle(list.SaveView)
-		}
-	})
 
 	// While the list updates, a spinner at the start of the line that says so.
 	v.spinner.SetVisible(false)
@@ -423,10 +384,9 @@ func (w *Window) newTodoView() *todoView {
 		done.SetTooltipText("Done tasks too, and those closed in the last 7 days")
 		done.SetActive(!v.list.State.HideDone)
 		done.ConnectToggled(func() {
-			if done.Active() {
-				v.all.SetActive(true)
-			} else {
-				v.pending.SetActive(true)
+			if hide := !done.Active(); hide != v.list.State.HideDone {
+				v.list.State.HideDone = hide
+				idle(v.list.SaveView)
 			}
 		})
 		done.AddCSSClass("todo-menu-check")
@@ -445,7 +405,7 @@ func (w *Window) newTodoView() *todoView {
 		pop.SetChild(items)
 		b.SetPopover(pop)
 	})
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.searchBox, more} {
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.searchSw.box, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -480,18 +440,14 @@ func (w *Window) newTodoView() *todoView {
 	over.AddOverlay(nav)
 	over.SetVExpand(true)
 	over.AddCSSClass("todo-body")
-	column := vbox(0)
-	top := vbox(0) // the list's bars: hidden with it
-	v.bar = bar    // in the To Do tool window's header
+	v.bar = bar // in the To Do tool window's header
 	bar.SetHExpand(true)
-	column.Append(top)
 	// What is new in the sources: the New tool window shows it.
 	v.feed = v.newFeed()
-	column.Append(over)
-	bin := adw.NewBreakpointBin()
+	bin := adw.NewBreakpointBin() // for how wide it is: the search's form
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
-	bin.SetChild(column)
+	bin.SetChild(over)
 	// The navigation, when the user wants it.
 	showNav := func() {
 		on := list.State.ShowNav
@@ -510,21 +466,7 @@ func (w *Window) newTodoView() *todoView {
 		showNav()
 		idle(list.SaveView)
 	})
-	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchField)))
-	narrow.ConnectApply(func() {
-		v.searchBox.Remove(v.search)
-		popBox.Append(v.search)
-		v.searchBtn.SetVisible(true)
-		v.searchBox.SetHExpand(false)
-	})
-	narrow.ConnectUnapply(func() {
-		v.searchBtn.Popdown()
-		popBox.Remove(v.search)
-		v.searchBox.Prepend(v.search)
-		v.searchBtn.SetVisible(false)
-		v.searchBox.SetHExpand(true)
-	})
-	bin.AddBreakpoint(narrow)
+	bin.AddBreakpoint(v.searchSw.breakpoint(searchField))
 	v.Append(bin)
 	adj := v.scroll.VAdjustment()
 	adj.ConnectValueChanged(v.showPlace)
@@ -566,20 +508,14 @@ func (v *todoView) Focus() { v.add.GrabFocus() }
 // searchField: up to this width the search is a button (its field in a popover), not a field.
 const searchField = 460
 
-func (v *todoView) startSearch() {
-	if v.searchBtn.Visible() {
-		v.searchBtn.Popup()
-		return
-	}
-	v.search.GrabFocus()
-}
+func (v *todoView) startSearch()    { v.searchSw.start() }
 func (v *todoView) searching() bool { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.search.Text())) }
 
 // headParts are what of the header the user may hide.
 func (v *todoView) headParts() []toolPart {
 	return []toolPart{{"themes", "Themes", v.themesBtn}, {"add", "Add", v.add}, {"sort", "Sort", v.sortHere},
-		{"search", "Search", v.searchBox}, {"options", "Options", v.more}}
+		{"search", "Search", v.searchSw.box}, {"options", "Options", v.more}}
 }
 
 // menuItems are the list's own options, in its ⋮ menu.
@@ -709,8 +645,6 @@ func (v *todoView) render() {
 	if v.win != nil { // the header's button says what waits for the user
 		v.win.todoBtn.SetTooltipText(v.win.app.withKey(v.Label(), "win.todo"))
 	}
-	v.pending.SetActive(t.State.HideDone)
-	v.all.SetActive(!t.State.HideDone)
 	items, terms := todo.Parse(text), v.terms()
 	all := len(items)
 	var closed []todo.Entry
@@ -730,23 +664,7 @@ func (v *todoView) render() {
 	}
 	// The app's own checks of whether a task is done show under the task once they are over.
 	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return (k.IsResolve() || k.IsEvent()) && k.State == "done" })
-	v.subs = map[string][2]int{} // before the filters: all the subtasks count
-	var count func([]*todo.Item)
-	count = func(items []*todo.Item) {
-		for _, it := range items {
-			if it.Depth > 0 && len(it.Children) > 0 {
-				n := 0
-				for _, c := range it.Children {
-					if c.Done {
-						n++
-					}
-				}
-				v.subs[it.ID] = [2]int{n, len(it.Children)}
-			}
-			count(it.Children)
-		}
-	}
-	count(items)
+	v.subs = subCounts(items) // before the filters: all the subtasks count
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms, t.Origins())
 	}
@@ -945,6 +863,22 @@ func (v *todoView) filter(items []*todo.Item, path string, terms []string, origi
 }
 
 // openOnly leaves out done items, and themes that have nothing open.
+// subCounts are, for each task with subtasks (not a theme), how many are done, of how many.
+func subCounts(items []*todo.Item) map[string][2]int {
+	out := map[string][2]int{}
+	var walk func([]*todo.Item)
+	walk = func(items []*todo.Item) {
+		for _, it := range items {
+			if it.Depth > 0 && len(it.Children) > 0 {
+				out[it.ID] = [2]int{len(it.Children) - it.Open(), len(it.Children)}
+			}
+			walk(it.Children)
+		}
+	}
+	walk(items)
+	return out
+}
+
 func openOnly(items []*todo.Item) (out []*todo.Item) {
 	for _, it := range items {
 		if it.Done || it.Depth == 0 && len(it.Children) > 0 && it.Open() == 0 {
@@ -1028,807 +962,6 @@ func (v *todoView) showPlace() {
 
 // --- themes and tasks ------------------------------------------------------------------
 
-func (v *todoView) heading(name, note string, folded bool, count int, click func()) (*gtk.Box, *gtk.Button) {
-	titles := vbox(0)
-	titles.SetHExpand(true)
-	// One line at most; all of it on hover.
-	title := label(capital(name), "todo-name")
-	title.SetXAlign(0)
-	title.SetEllipsize(pango.EllipsizeEnd)
-	title.SetTooltipText(capital(name))
-	titles.Append(title)
-	if note != "" {
-		titles.Append(wrapped(note, "todo-quiet"))
-	}
-	arrow := gtk.NewImageFromIconName("pan-down-symbolic")
-	if folded {
-		arrow.SetFromIconName("pan-end-symbolic")
-	}
-	arrow.AddCSSClass("todo-fold")
-	arrow.SetVAlign(gtk.AlignStart)
-	n := label(fmt.Sprint(count), "todo-quiet", "numeric")
-	n.SetVAlign(gtk.AlignStart)
-	line := hbox(6)
-	line.Append(titles)
-	line.Append(arrow)
-	line.Append(n)
-	b := gtk.NewButton()
-	b.SetCSSClasses([]string{"flat", "todo-head"})
-	b.SetHExpand(true)
-	b.SetChild(line)
-	b.ConnectClicked(click)
-	top := hbox(0, "todo-top")
-	top.Append(b)
-	return top, b
-}
-
-func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
-	box, name := vbox(0, "todo-theme"), ""
-	if it == nil {
-		box.AddCSSClass("todo-loose") // no heading: a line, not a heading's gap, sets it apart
-	} else {
-		var note string
-		name, note, _ = strings.Cut(it.Text, " - ")
-		links := v.links(note)
-		if len(links) > 0 && todo.Key.ReplaceAllString(note, "") == "" {
-			note = "" // nothing but its Jira task, which gets a button
-		}
-		folded := slices.Contains(v.list.State.Collapsed, name) && !v.searching()
-		open := 0
-		for _, i := range items {
-			if !i.Done {
-				open++
-			}
-		}
-		top, _ := v.heading(name, note, folded, open, func() {
-			// A double click (which folds it and opens it again) starts a session for all its
-			// tasks. The button takes the clicks, and the list is drawn anew after each.
-			if now := time.Now(); v.headClicked == name && now.Sub(v.headAt) < doubleClick() {
-				v.headClicked = ""
-				theme := it
-				v.later(func() { v.app.startWork(v, theme, v.brief(theme, "")+"\n\nWhat should I do first?", false); v.render() })
-			} else {
-				v.headClicked, v.headAt = name, now
-			}
-			list := &v.list.State.Collapsed
-			if i := slices.Index(*list, name); i >= 0 {
-				*list = slices.Delete(*list, i, i+1)
-			} else {
-				*list = append(*list, name)
-			}
-			v.later(v.list.SaveView)
-		})
-		if len(links) > 0 {
-			top.Append(column(links))
-		}
-		if dot := v.sessionDot(it); dot != nil {
-			dot.SetVAlign(gtk.AlignCenter)
-			top.Append(dot)
-		}
-		if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
-			chip.SetVAlign(gtk.AlignCenter)
-			chip.AddCSSClass("todo-prio-head")
-			top.Prepend(chip)
-		}
-		theme := it
-		menu := gtk.NewGestureClick() // a right click: its priority
-		menu.SetButton(3)
-		menu.ConnectPressed(func(_ int, x, y float64) {
-			pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-			pop.SetHasArrow(false)
-			items.Append(label("Priority", "dim-label", "caption-heading", "menu-heading"))
-			items.Append(v.priorityRow(theme, pop.Popdown))
-			pop.SetChild(items)
-			pop.SetParent(top)
-			at := gdk.NewRectangle(int(x), int(y), 1, 1)
-			pop.SetPointingTo(&at)
-			pop.ConnectClosed(func() { idle(pop.Unparent) })
-			pop.Popup()
-		})
-		top.AddController(menu)
-		v.dragTask(top, theme, "")
-		box.Append(top)
-		if folded {
-			return box
-		}
-	}
-	events := v.list.Events()
-	ready := func(it *todo.Item) bool { e, ok := events[it.ID]; return ok && !e.Waiting() && !it.Done }
-	items = append(slices.DeleteFunc(slices.Clone(items), func(it *todo.Item) bool { return !ready(it) }),
-		slices.DeleteFunc(slices.Clone(items), ready)...) // a task whose event happened: on top
-	for _, i := range items {
-		v.rows(box, i, name, 0)
-	}
-	return box
-}
-
-// column puts the links of a row one under the other.
-func column(links []gtk.Widgetter) *gtk.Box {
-	box := vbox(0)
-	box.SetVAlign(gtk.AlignStart)
-	for _, l := range links {
-		gtk.BaseWidget(l).SetHAlign(gtk.AlignEnd)
-		box.Append(l)
-	}
-	return box
-}
-
-// linkRow puts a task's Jira tasks and merge requests side by side, on more lines if need be.
-func linkRow(links []gtk.Widgetter) *gtk.FlowBox {
-	f := gtk.NewFlowBox()
-	f.SetSelectionMode(gtk.SelectionNone)
-	f.SetHomogeneous(false)
-	f.SetMaxChildrenPerLine(30)
-	f.SetColumnSpacing(2)
-	f.SetRowSpacing(0)
-	f.SetHAlign(gtk.AlignStart)
-	f.AddCSSClass("todo-links")
-	for _, l := range links {
-		f.Append(l)
-	}
-	return f
-}
-
-func tickBox(on bool, tip string, f func()) *gtk.CheckButton {
-	b := gtk.NewCheckButton()
-	b.SetActive(on)
-	b.SetVAlign(gtk.AlignStart)
-	b.SetTooltipText(tip)
-	b.ConnectToggled(f)
-	return b
-}
-
-var urlRE = regexp.MustCompile(`https?://[^\s<>"]+[^\s<>".,;:)]`)
-
-func urlMarkup(text string) string {
-	out, at := "", 0
-	for _, m := range urlRE.FindAllStringIndex(text, -1) {
-		u := markdown.Escape(text[m[0]:m[1]])
-		out += markdown.Escape(text[at:m[0]]) + `<a href="` + u + `">` + u + "</a>"
-		at = m[1]
-	}
-	return out + markdown.Escape(text[at:])
-}
-
-var (
-	keyAtEnd = regexp.MustCompile(`\s+[-–—]\s+` + todo.Key.String() + `$`)
-	dashes   = regexp.MustCompile(`\s+[-–—](\s+[-–—]\s)`)
-	dashEnd  = regexp.MustCompile(`[\s,]+[-–—]?\s*$`)
-)
-
-// bare is a task's text without the merge requests and Jira keys that are shown as buttons.
-func bare(text string) string {
-	if todo.MR.MatchString(text) {
-		text = dashes.ReplaceAllString(strings.Join(strings.Fields(todo.MR.ReplaceAllString(text, " ")), " "), "$1")
-	}
-	for keyAtEnd.MatchString(text) {
-		text = keyAtEnd.ReplaceAllString(text, "")
-	}
-	return dashEnd.ReplaceAllString(text, "")
-}
-
-// links are the buttons for a text's Jira tasks and merge requests.
-func (v *todoView) links(text string) (out []gtk.Widgetter) {
-	seen := map[string]bool{}
-	button := func(icon, name, tip, url string) {
-		if seen[name] {
-			return
-		}
-		seen[name] = true
-		line := hbox(5)
-		if icon != "" {
-			i := gtk.NewImageFromIconName(icon)
-			i.SetPixelSize(11)
-			line.Append(i)
-		}
-		line.Append(label(name))
-		b := gtk.NewButton()
-		b.SetCSSClasses([]string{"flat", "todo-key"})
-		b.SetVAlign(gtk.AlignStart)
-		b.SetTooltipText(tip)
-		b.SetChild(line)
-		b.SetSensitive(url != "")
-		b.ConnectClicked(func() { v.openURL(url) })
-		out = append(out, b)
-	}
-	for _, key := range todo.Key.FindAllString(todo.MR.ReplaceAllString(text, " "), -1) {
-		if i := v.issue(key); i != nil {
-			icon := map[string]string{"new": "ct-task-new", "done": "ct-task-done"}[v.list.Stage(*i)]
-			if icon == "" {
-				icon = "ct-task-started"
-			}
-			button(icon, key, i.Summary+"\n"+i.Status.Name+" · open in the browser", i.URL)
-		} else if strings.HasSuffix(strings.TrimSpace(todo.MR.ReplaceAllString(text, " ")), key) { // finished, or someone else's
-			url := ""
-			for _, i := range v.list.Issues {
-				if at := strings.LastIndex(i.URL, "/"); at > 0 {
-					url = i.URL[:at+1] + key
-				}
-			}
-			button("", key, "Open in the browser", url)
-		}
-	}
-	for _, m := range todo.MR.FindAllStringSubmatch(text, -1) {
-		name := m[1] + "!" + m[2]
-		mr, icon := v.list.State.MRs[name], ""
-		state := map[string]string{"opened": "Open", "merged": "Merged", "closed": "Closed"}[mr.State]
-		if state != "" {
-			icon = "ct-mr-" + mr.State
-		}
-		if mr.Draft && mr.State == "opened" {
-			state = "Draft"
-		}
-		button(icon, m[1][strings.LastIndex(m[1], "/")+1:]+" !"+m[2], strings.TrimSpace(mr.Title+"\n"+strings.TrimPrefix(state+" · "+name, " · ")), m[0])
-	}
-	return out
-}
-
-func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
-	row := hbox(10, "todo-row")
-	row.SetMarginStart(24 * level)
-	if level > 0 {
-		row.AddCSSClass("todo-sub")
-	}
-	tip := "Done"
-	if it.Done {
-		row.AddCSSClass("todo-done")
-		tip = "Not done after all"
-	}
-	row.Append(tickBox(it.Done, tip, func() { v.later(func() { v.list.Toggle(it, theme) }) }))
-	title, details := todo.Split(it.Text)
-	text := vbox(2)
-	text.SetHExpand(true)
-	text.SetVAlign(gtk.AlignStart)
-	l := wrapped("")
-	l.SetMarkup(urlMarkup(capital(bare(title))))
-	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
-	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
-		line := hbox(6)
-		chip.SetVAlign(gtk.AlignStart)
-		l.SetHExpand(true)
-		line.Append(chip)
-		line.Append(l)
-		text.Append(line)
-	} else {
-		text.Append(l)
-	}
-	if details = bare(details); details != "" {
-		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
-		d := wrapped("", "todo-more")
-		d.SetMarkup(urlMarkup(capital(details)))
-		d.SetLines(2)
-		d.SetEllipsize(pango.EllipsizeEnd)
-		d.SetTooltipText(capital(details))
-		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
-		text.Append(d)
-	}
-	if o := v.list.Origins()[it.ID]; o.Label() != "" {
-		f := label("", "todo-more", "todo-origin")
-		f.SetEllipsize(pango.EllipsizeEnd)
-		f.SetXAlign(0)
-		if o.Link != "" { // a click opens where it came from
-			f.SetMarkup(`<a href="` + markdown.Escape(o.Link) + `">` + markdown.Escape(o.Label()) + `</a>`)
-			f.ConnectActivateLink(func(uri string) bool { openLink(uri, f); return true })
-			f.SetTooltipText("Who asked for it, and how: " + o.Link)
-		} else {
-			f.SetText(o.Label())
-			f.SetTooltipText("Who asked for it, and how")
-		}
-		text.Append(f)
-	}
-	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
-		text.Append(linkRow(links))
-	}
-	if e, ok := v.list.Events()[it.ID]; ok && !it.Done {
-		text.Append(v.eventLine(it, e))
-		if !e.Waiting() {
-			row.AddCSSClass("todo-ready")
-		}
-	}
-	if why, at := v.list.NotDoneWhy(it); why != "" {
-		n := label("✗ "+why, "todo-more", "todo-not-done")
-		n.SetEllipsize(pango.EllipsizeEnd)
-		n.SetXAlign(0)
-		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nClick to check again; else a session checks after a day.")
-		click := gtk.NewGestureClick()
-		click.ConnectReleased(func(int, float64, float64) {
-			if !v.list.Checking(it) { // once, also on a double click
-				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
-			}
-		})
-		n.AddController(click)
-		n.SetCursorFromName("pointer")
-		text.Append(n)
-	}
-	row.Append(text)
-	folded := false
-	if subs, ok := v.subs[it.ID]; ok && it.ID != "" {
-		// Its subtasks: how many are done (also those not shown), and a click folds them away.
-		key := "^" + it.ID
-		folded = slices.Contains(v.list.State.Collapsed, key) && !v.searching()
-		done, all := subs[0], subs[1]
-		icon := "pan-down-symbolic"
-		if folded {
-			icon = "pan-end-symbolic"
-		}
-		in := hbox(2)
-		in.Append(label(fmt.Sprintf("%d/%d", done, all), "numeric"))
-		in.Append(gtk.NewImageFromIconName(icon))
-		b := gtk.NewButton()
-		b.SetChild(in)
-		b.AddCSSClass("flat")
-		b.AddCSSClass("todo-subs")
-		b.SetVAlign(gtk.AlignStart)
-		b.SetTooltipText(map[bool]string{false: "Subtasks done; click to hide them", true: "Subtasks done; click to show them"}[folded])
-		b.ConnectClicked(func() {
-			list := &v.list.State.Collapsed
-			if i := slices.Index(*list, key); i >= 0 {
-				*list = slices.Delete(*list, i, i+1)
-			} else {
-				*list = append(*list, key)
-			}
-			v.later(v.list.SaveView)
-		})
-		row.Append(b)
-	}
-	full := it.Text
-	if theme != "" {
-		full = theme + ": " + it.Text
-	}
-	startNow := func() {
-		v.composing = ""
-		v.later(func() { v.app.startWork(v, it, v.brief(it, theme)+"\n\nWhat should I do next?", false); v.render() })
-	}
-	compose := func() {
-		if v.composing == full {
-			v.composing = ""
-		} else {
-			v.composing = full
-			v.composer = nil
-			v.toComposer = true
-		}
-		v.redraw()
-	}
-	if dot := v.sessionDot(it); dot != nil {
-		dot.SetVAlign(gtk.AlignStart)
-		row.Append(dot)
-	}
-	if todo.CanResolve(it) {
-		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
-		// tasks have none (the menu starts a session for any). While it checks, a spinner; when
-		// it found the task not done, a button that checks again.
-		why, _ := v.list.NotDoneWhy(it)
-		var start gtk.Widgetter
-		switch {
-		case v.list.Checking(it):
-			s := gtk.NewSpinner()
-			s.Start()
-			s.SetTooltipText("Checking whether this is done…")
-			s.AddCSSClass("todo-checking")
-			s.SetVAlign(gtk.AlignStart)
-			start = s
-		case why != "":
-			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to check again (a double click on the task starts a session for it)",
-				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
-			b.AddCSSClass("todo-go")
-			b.AddCSSClass("todo-not-done-go")
-			b.SetVAlign(gtk.AlignStart)
-			start = b
-		default:
-			b := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
-				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
-			b.AddCSSClass("todo-go")
-			b.SetVAlign(gtk.AlignStart)
-			start = b
-		}
-		row.Append(start)
-	}
-	// A double click starts a session for it at once, without asking for details.
-	twice := gtk.NewGestureClick()
-	twice.SetButton(1)
-	twice.ConnectPressed(func(n int, _, _ float64) {
-		if n == 2 {
-			twice.SetState(gtk.EventSequenceClaimed)
-			startNow()
-		}
-	})
-	row.AddController(twice)
-	menu := gtk.NewGestureClick()
-	menu.SetButton(3)
-	menu.ConnectPressed(func(_ int, x, y float64) {
-		menu.SetState(gtk.EventSequenceClaimed)
-		v.taskMenu(row, x, y, it, theme, compose)
-	})
-	row.AddController(menu)
-	v.dragTask(row, it, theme)
-	if asks := v.asks[it.ID]; v.composing == full || it.ID != "" && len(asks) > 0 {
-		// The task and what Claude asks about it, checks for it or starts on it are one
-		// frame, the task at its top.
-		frame := vbox(0, "todo-framed")
-		frame.SetMarginStart(24 * level)
-		row.SetMarginStart(0)
-		frame.Append(row)
-		if it.ID != "" {
-			v.placed[it.ID] = true
-		}
-		for _, f := range asks {
-			frame.Append(f())
-		}
-		if v.composing == full {
-			frame.Append(v.composerBox(it, full, v.brief(it, theme), 0))
-		}
-		box.Append(frame)
-		if v.composing == full && v.toComposer { // just opened: the frame goes to the top of the list
-			v.toComposer = false
-			after(60, func() bool {
-				adj := v.scroll.VAdjustment()
-				adj.SetValue(math.Max(0, v.top(frame)-12))
-				return false
-			})
-		}
-	} else {
-		box.Append(row)
-	}
-	if it.ID != "" && it.ID == v.current {
-		mark := gtk.Widgetter(row)
-		if p := row.Parent(); p != nil && gtk.BaseWidget(p).HasCSSClass("todo-framed") {
-			mark = p
-		}
-		gtk.BaseWidget(mark).AddCSSClass("todo-current")
-		v.currentRow = mark
-	}
-	if folded {
-		return
-	}
-	for _, c := range it.Children {
-		v.rows(box, c, full, level+1)
-	}
-}
-
-// idOf is " ^k3f9", the item's ID as the Terminus MCP's tools know it; "" if it has none.
-func idOf(it *todo.Item) string {
-	if it.ID == "" {
-		return ""
-	}
-	return " ^" + it.ID
-}
-
-// brief is what a session started for a task is told.
-func (v *todoView) brief(it *todo.Item, theme string) string {
-	var out []string
-	var subs func(it *todo.Item, depth int)
-	subs = func(it *todo.Item, depth int) {
-		for _, c := range it.Children {
-			line := strings.Repeat("  ", depth) + "- " + c.Text + idOf(c)
-			if c.Done {
-				line += " (done)"
-			}
-			out = append(out, line)
-			subs(c, depth+1)
-		}
-	}
-	// All of them, also those that aren't shown.
-	var find func(items []*todo.Item) *todo.Item
-	find = func(items []*todo.Item) *todo.Item {
-		for _, i := range items {
-			if i.Line == it.Line && i.Text == it.Text {
-				return i
-			}
-			if f := find(i.Children); f != nil {
-				return f
-			}
-		}
-		return nil
-	}
-	if whole := find(todo.Parse(v.list.Text())); whole != nil {
-		it = whole
-	}
-	whole := theme == "" && it.Depth == 0 && len(it.Children) > 0 // a theme, with all its tasks
-	switch {
-	case whole:
-		out = append(out, "Work on the tasks of the theme"+idOf(it)+" from my to-do list: "+it.Text, "Its tasks:")
-		subs(it, 0)
-	default:
-		out = append(out, "Work on the task"+idOf(it)+" from my to-do list: "+it.Text)
-		if theme != "" {
-			out = append(out, "It is under: "+theme)
-		}
-		if len(it.Children) > 0 {
-			out = append(out, "Its subitems:")
-			subs(it, 0)
-		}
-	}
-	if why, at := v.list.NotDoneWhy(it); why != "" {
-		out = append(out, "A check on "+at.Format("2 Jan")+" found it not done yet: "+why)
-	}
-	text := it.Text
-	if whole {
-		var all []string // the Jira tasks of all of them
-		var walk func([]*todo.Item)
-		walk = func(items []*todo.Item) {
-			for _, c := range items {
-				all = append(all, c.Text)
-				walk(c.Children)
-			}
-		}
-		walk([]*todo.Item{it})
-		text = strings.Join(all, "\n")
-	}
-	for _, key := range slices.Compact(slices.Sorted(slices.Values(todo.Key.FindAllString(text, -1)))) {
-		if i := v.issue(key); i != nil {
-			out = append(out, fmt.Sprintf("Jira %s: %s (%s)", key, i.Summary, i.URL))
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-// draft is a field whose text stays when the list is drawn again.
-func (v *todoView) draft(key, hint string, css string, f func(text string)) *gtk.Entry {
-	e := gtk.NewEntry()
-	e.SetPlaceholderText(hint)
-	e.SetText(v.drafts[key])
-	e.AddCSSClass(css)
-	e.ConnectChanged(func() { v.drafts[key] = e.Text() })
-	e.ConnectActivate(func() { f(strings.TrimSpace(e.Text())) })
-	return e
-}
-
-func (v *todoView) composerBox(it *todo.Item, full, brief string, margin int) *gtk.Box {
-	start := func(details string) {
-		delete(v.drafts, full)
-		v.composing = ""
-		if details != "" {
-			brief += "\n\n" + details
-		}
-		v.app.startWork(v, it, brief+"\n\nWhat should I do next?", true)
-		v.redraw()
-	}
-	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
-	v.composer.SetHExpand(true)
-	v.composer.SetWidthChars(10)
-	v.composer.SetTooltipText(brief)
-	keys := gtk.NewEventControllerKey()
-	keys.ConnectKeyPressed(func(key, _ uint, _ gdk.ModifierType) bool {
-		if key == gdk.KEY_Escape {
-			v.composing = ""
-			v.redraw()
-			return true
-		}
-		return false
-	})
-	v.composer.AddController(keys)
-	entry := v.composer
-	b := gtk.NewButtonWithLabel("Start Session")
-	b.SetCSSClasses([]string{"pill", "todo-run"})
-	b.SetVAlign(gtk.AlignCenter)
-	b.ConnectClicked(func() { start(strings.TrimSpace(entry.Text())) })
-	box := hbox(8)
-	box.SetMarginStart(margin + 24)
-	box.SetMarginTop(4)
-	box.SetMarginBottom(8)
-	box.Append(v.composer)
-	box.Append(b)
-	return box
-}
-
-func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme string, compose func()) {
-	pop, box := gtk.NewPopover(), vbox(0, "split-menu")
-	pop.SetHasArrow(false)
-	item := func(text string, f func()) {
-		l := label(text)
-		l.SetEllipsize(pango.EllipsizeEnd)
-		l.SetMaxWidthChars(50)
-		b := gtk.NewButton()
-		b.AddCSSClass("flat")
-		b.SetChild(l)
-		b.ConnectClicked(func() { pop.Popdown(); f() })
-		box.Append(b)
-	}
-	box.Append(v.priorityRow(it, pop.Popdown))
-	box.Append(separator())
-	item("Edit…", func() { v.askEdit(it, theme) })
-	if it.ID != "" {
-		item("Add Subtask…", func() { v.askSub(it) })
-	}
-	item("History…", func() { v.showHistory(it) })
-	item("Copy", func() { copyText(v, it.Text) })
-	item("Start a Session for This", compose)
-	e, waits := v.list.Events()[it.ID]
-	item("Wait For…", func() { v.askEvent(it, e) })
-	if waits && e.ToCheck() && !it.Done {
-		item("Check If It Happened", func() { v.startCheck(v.list.EventCheck(it, e)) })
-	}
-	if waits {
-		item("Stop Waiting", func() { v.list.ClearEvent(it.ID) })
-	}
-	if todo.CanResolve(it) {
-		// What the app does by itself for a task once its MRs are merged, now. It runs hidden,
-		// with its card in the list; the task is ticked, or says why it is not done.
-		item("Check If It's Done", func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
-	}
-	first := true
-	for _, w := range v.app.windows {
-		for _, c := range w.conversations() {
-			if c.S.Out == nil {
-				continue // it was not opened yet
-			}
-			if first {
-				first = false
-				box.Append(separator())
-				box.Append(label("Send to", "dim-label", "caption-heading", "menu-heading"))
-			}
-			name := c.Label()
-			if w.project != nil {
-				name += " · " + w.project.Label()
-			}
-			item(name, func() {
-				if c.S.Out != nil && !c.closed {
-					c.send(v.brief(it, theme))
-					v.app.focus(c)
-				}
-			})
-		}
-	}
-	pop.SetChild(box)
-	pop.SetParent(v)
-	if p, ok := row.ComputePoint(v, graphene.NewPointAlloc().Init(float32(x), float32(y))); ok {
-		at := gdk.NewRectangle(int(p.X()), int(p.Y()), 1, 1)
-		pop.SetPointingTo(&at)
-	}
-	pop.ConnectClosed(func() { idle(pop.Unparent) })
-	pop.Popup()
-}
-
-// closedBox is what was finished in the last days; its tick puts a thing back on the list.
-func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
-	box := vbox(0, "todo-theme", "todo-closed")
-	top, _ := v.heading("Closed in the last 7 days", "", !v.openClosed, len(entries), func() {
-		v.openClosed = !v.openClosed
-		v.redraw()
-	})
-	box.Append(top)
-	if !v.openClosed && !v.searching() {
-		return box
-	}
-	for _, e := range entries {
-		row := hbox(10, "todo-row")
-		row.Append(tickBox(true, "Put it back on the list", func() { v.later(func() { v.list.Reopen(e) }) }))
-		l := wrapped("")
-		theme := ""
-		if e.Theme != "" {
-			theme = `<span alpha="65%">` + markdown.Escape(capital(e.Theme)) + " · </span>"
-		}
-		l.SetMarkup(theme + urlMarkup(bare(e.Text)))
-		l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
-		l.SetHExpand(true)
-		l.SetVAlign(gtk.AlignStart)
-		row.Append(l)
-		if links := v.links(e.Text); len(links) > 0 {
-			row.Append(column(links))
-		}
-		day := label(e.Time().Format("Mon"), "todo-quiet")
-		day.SetVAlign(gtk.AlignStart)
-		day.SetTooltipText(e.Time().Format("Monday, 2 January"))
-		row.Append(day)
-		box.Append(row)
-	}
-	return box
-}
-
-// --- questions -------------------------------------------------------------------------
-
-func (v *todoView) question(q todo.Question, framed bool) *gtk.Box {
-	box, top, texts := vbox(8, "todo-ask"), hbox(8), vbox(2)
-	texts.SetHExpand(true)
-	if q.About != "" && !framed { // in its task's frame the task says it
-		texts.Append(wrapped(q.About, "todo-about"))
-	}
-	texts.Append(wrapped(q.Text))
-	top.Append(texts)
-	settle := func(how, said string) {
-		delete(v.drafts, q.ID)
-		v.later(func() { v.list.Settle(q, how, said) })
-	}
-	dismiss := iconButton("window-close-symbolic", "Dismiss: don't ask again", func() { settle("dismissed", "") })
-	dismiss.AddCSSClass("todo-close")
-	dismiss.SetVAlign(gtk.AlignStart)
-	top.Append(dismiss)
-	box.Append(top)
-	buttons := adw.NewWrapBox()
-	buttons.SetChildSpacing(6)
-	buttons.SetLineSpacing(6)
-	box.Append(buttons)
-	if q.Kind == "run" {
-		told := q.Told()
-		b := gtk.NewButtonWithLabel(q.Label)
-		b.SetCSSClasses([]string{"pill", "todo-run"})
-		b.SetTooltipText("A session looks into it in the background, in the mode new tabs start in. It is told to only look and report")
-		b.ConnectClicked(func() {
-			delete(v.drafts, q.ID)
-			v.later(func() { v.startCheck(q) })
-		})
-		buttons.Append(b)
-		// All of it, so that the user knows what they approve.
-		l := wrapped(told, "todo-quiet")
-		l.SetSelectable(true)
-		l.SetMarginStart(18)
-		l.SetMarginTop(6)
-		box.Append(fold("What it will be told", l))
-		return box
-	}
-	for _, o := range q.Options {
-		l := gtk.NewLabel(o)
-		l.SetWrap(true)
-		l.SetNaturalWrapMode(gtk.NaturalWrapNone)
-		b := gtk.NewButton()
-		b.SetCSSClasses([]string{"pill", "todo-option"})
-		b.SetChild(l)
-		b.ConnectClicked(func() { settle("answered", o) })
-		buttons.Append(b)
-	}
-	e := v.draft(q.ID, "Something else…", "todo-other", func(text string) {
-		if text != "" {
-			settle("answered", text)
-		}
-	})
-	e.SetWidthChars(16)
-	buttons.Append(e)
-	return box
-}
-
-// sessionDot shows that the session of a task (or a theme) is open: whether Claude works on it
-// or waits for you. A click goes there. nil without one.
-func (v *todoView) sessionDot(it *todo.Item) *gtk.Button {
-	c := v.app.session(v.list.SessionOf(it.ID))
-	if c == nil {
-		return nil
-	}
-	st := c.taskState()
-	tip := map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}[st]
-	b := iconButton("media-record-symbolic", tip+"\nClick to go there", func() { v.app.focus(c) })
-	b.AddCSSClass("todo-session")
-	b.AddCSSClass("todo-session-" + st)
-	return b
-}
-
-// startWork opens a session that works on a task (or a theme), in the window of the list's
-// project. The task keeps it: unless fresh, its session goes on if it has one.
-func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) {
-	w := a.workWindow(from.list)
-	if w == nil {
-		w = from.win
-	}
-	if w == nil {
-		return
-	}
-	w.Present()
-	place := workPlace(from, w)
-	if id := from.list.SessionOf(it.ID); id != "" && !fresh {
-		if c := a.session(id); c != nil {
-			a.focus(c)
-			return
-		}
-		if path := claude.FindTranscript(id); path != "" {
-			if i, err := claude.ReadInfo(path); err == nil && claude.IsDir(i.Cwd) {
-				w.openSession(i, w.Account(), "", func(c *Conversation) {
-					c.todoList = from.list.Target
-					place(c)
-				})
-				return
-			}
-		}
-	}
-	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
-	c.todoList = from.list.Target
-	from.list.LinkSession(it.ID, c.S.ID)
-	c.first = text
-	c.entry.set(text, true)
-	place(c)
-}
-
-// workPlace puts a task's session in the pane used last.
-func workPlace(from *todoView, w *Window) placer { return w.inTab }
-
 // capital starts a theme with a capital letter, unless its first word is not a plain lowercase
 // word: a name written otherwise ("iPhone"), or a file or a site ("go.mod", "ninozaur.com").
 func capital(name string) string {
@@ -1873,361 +1006,6 @@ func withOthers(items []*todo.Item) []*todo.Item {
 }
 
 // --- events: what a task waits for ----------------------------------------------------------
-
-// eventLine says what a task waits for, or that it happened (with a button to say it was seen).
-func (v *todoView) eventLine(it *todo.Item, e todo.Event) *gtk.Box {
-	line := hbox(4)
-	var text, tip string
-	switch {
-	case !e.Waiting() && !e.ToCheck() && e.At.IsZero():
-		text = "✓ " + e.Label()
-		tip = "The task it waited for is done. ✕ when you have seen it."
-	case !e.Waiting() && !e.ToCheck():
-		text = "⏰ " + e.Label()
-		tip = "The time it waited for came. ✕ when you have seen it."
-	case !e.Waiting():
-		text = "✓ " + e.Label()
-		tip = "Happened (found " + e.Happened.Format("Mon 15:04") + ")"
-		if e.Note != "" {
-			tip += ": " + e.Note
-		}
-		tip += "\n✕ when you have seen it."
-	case e.Email != "":
-		text = "✉ " + e.Label()
-		tip = "Waits for a reply: a session looks in your email every half hour (the task's menu looks now)."
-		switch {
-		case v.list.CheckingEvent(it):
-			text += " · checking…"
-		case !e.Checked.IsZero():
-			tip += "\nChecked " + e.Checked.Format("Mon 15:04")
-			if e.Note != "" {
-				tip += ": " + e.Note
-			}
-		}
-	case e.What != "":
-		text = "🚀 " + e.Label()
-		tip = "Waits for it: a session checks every half hour (the task's menu checks now)."
-		switch {
-		case v.list.CheckingEvent(it):
-			text += " · checking…"
-		case !e.Checked.IsZero():
-			tip += "\nChecked " + e.Checked.Format("Mon 15:04")
-			if e.Note != "" {
-				tip += ": " + e.Note
-			}
-		}
-	case e.At.IsZero():
-		text = "⏳ " + e.Label()
-		tip = "Waits for that task: you are told when it is ticked."
-	default:
-		text = "⏰ " + e.Label()
-		tip = "Waits for this time: you are told when it comes."
-	}
-	l := label(text, "todo-more", "todo-event")
-	l.SetEllipsize(pango.EllipsizeEnd)
-	l.SetXAlign(0)
-	l.SetTooltipText(tip)
-	l.SetHExpand(true)
-	line.Append(l)
-	if !e.Waiting() {
-		l.AddCSSClass("todo-event-happened")
-		b := iconButton("window-close-symbolic", "Seen: the task no longer shows it", func() { v.later(func() { v.list.ClearEvent(it.ID) }) })
-		b.AddCSSClass("todo-go")
-		b.SetVAlign(gtk.AlignStart)
-		line.Append(b)
-	}
-	return line
-}
-
-// askEvent asks what a task waits for: a time, something to check, or both.
-func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
-	title, _ := todo.Split(it.Text)
-	when, what := gtk.NewEntry(), gtk.NewEntry()
-	when.SetPlaceholderText("A time: 2026-12-16 09:00, 16.12, 09:00")
-	what.SetPlaceholderText("Or something to check: odyssey-go 1.10.0 on prod")
-	if !e.At.IsZero() {
-		when.SetText(e.At.Format("2006-01-02 15:04"))
-	}
-	what.SetText(e.What)
-	email := gtk.NewEntry()
-	email.SetPlaceholderText("Or a reply to an email: its subject, who, when, or its link")
-	email.SetText(e.Email)
-	for _, f := range []*gtk.Entry{when, what, email} {
-		f.SetActivatesDefault(true)
-	}
-	fail := wrapped("", "error")
-	fail.SetVisible(false)
-	// Or another task, to be done first: the open ones, by their titles.
-	ids, names := []string{""}, []string{"No other task first"}
-	var walk func(items []*todo.Item, theme string)
-	walk = func(items []*todo.Item, theme string) {
-		for _, o := range items {
-			if !o.Done && o.ID != "" && o.ID != it.ID && len(o.Children) == 0 {
-				t, _ := todo.Split(o.Text)
-				if theme != "" {
-					t = theme + ": " + t
-				}
-				ids, names = append(ids, o.ID), append(names, "After: "+bare(t))
-			}
-			name := theme
-			if len(o.Children) > 0 && o.Depth == 0 {
-				name, _ = todo.Split(o.Text)
-			}
-			walk(o.Children, name)
-		}
-	}
-	walk(todo.Parse(v.list.Text()), "")
-	after := gtk.NewDropDownFromStrings(names)
-	if i := slices.Index(ids, e.After); i > 0 {
-		after.SetSelected(uint(i))
-	}
-	after.SetTooltipText("A task to be done first: you are told when it is ticked")
-	box := vbox(8)
-	box.Append(when)
-	box.Append(what)
-	box.Append(email)
-	box.Append(after)
-	box.Append(fail)
-	d := adw.NewAlertDialog("Wait For…", title+"\n\nYou are told when it happens. A time is watched by the app, and so is a task to be done first; something to check, or a reply to an email, is looked into every half hour, from then on.")
-	d.SetExtraChild(box)
-	d.AddResponse("cancel", "Cancel")
-	d.AddResponse("ok", "Wait")
-	d.SetResponseAppearance("ok", adw.ResponseSuggested)
-	d.SetDefaultResponse("ok")
-	d.SetCloseResponse("cancel")
-	d.SetResponseEnabled("ok", true)
-	d.ConnectResponse(func(r string) {
-		defer v.Focus()
-		if r != "ok" {
-			return
-		}
-		var at time.Time
-		if text := strings.TrimSpace(when.Text()); text != "" {
-			t, err := todo.ParseWhen(text, time.Now())
-			if err != nil {
-				if v.win != nil {
-					v.win.say("Not a time", err.Error())
-				}
-				return
-			}
-			at = t
-		}
-		v.list.SetEvent(it.ID, at, what.Text(), ids[after.Selected()], email.Text())
-	})
-	d.Present(v)
-	when.GrabFocus()
-}
-
-// priorityChip is a small coloured "P2" for an item's priority; nil for none.
-func priorityChip(p int) *gtk.Label {
-	if p < 1 || p > 5 {
-		return nil
-	}
-	l := label(fmt.Sprintf("P%d", p), "todo-prio", fmt.Sprintf("todo-p%d", p))
-	l.SetTooltipText(fmt.Sprintf("Priority %d of 5 (P1 is the most urgent)", p))
-	return l
-}
-
-// priorityRow sets an item's priority: P1 to P5, or none (–), the one it has marked.
-func (v *todoView) priorityRow(it *todo.Item, done func()) *gtk.Box {
-	row := hbox(2, "todo-prio-row")
-	now := v.list.Priorities()[it.ID]
-	for p := 1; p <= 6; p++ {
-		text, set := fmt.Sprintf("P%d", p), p
-		if p == 6 {
-			text, set = "–", 0
-		}
-		b := gtk.NewButtonWithLabel(text)
-		b.AddCSSClass("flat")
-		if set == now {
-			b.AddCSSClass("todo-prio-now")
-		}
-		if set == 0 {
-			b.SetTooltipText("No priority")
-		} else {
-			b.SetTooltipText(fmt.Sprintf("Priority %d of 5 (P1 is the most urgent)", set))
-		}
-		b.ConnectClicked(func() {
-			done()
-			v.later(func() { v.list.SetPriority(it.ID, set) })
-		})
-		row.Append(b)
-	}
-	return row
-}
-
-// showHistory shows what happened to a task, and who did it, the newest first.
-func (v *todoView) showHistory(it *todo.Item) {
-	title, _ := todo.Split(it.Text)
-	h := v.list.History(it.ID)
-	box := vbox(6)
-	if len(h) == 0 {
-		box.Append(wrapped("Nothing yet: the history starts with the next change.", "dim-label"))
-	}
-	for i := len(h) - 1; i >= 0; i-- {
-		c := h[i]
-		line := vbox(0)
-		head := label(c.At.Format("Mon 2 Jan 15:04")+" · "+v.who(c.Who), "caption", "dim-label")
-		head.SetXAlign(0)
-		line.Append(head)
-		line.Append(wrapped(capital(c.What)))
-		box.Append(line)
-	}
-	scroll := gtk.NewScrolledWindow()
-	scroll.SetChild(box)
-	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
-	scroll.SetMaxContentHeight(420)
-	scroll.SetPropagateNaturalHeight(true)
-	d := adw.NewAlertDialog("History", title)
-	d.SetExtraChild(scroll)
-	d.AddResponse("close", "Close")
-	d.SetCloseResponse("close")
-	d.ConnectResponse(func(string) { v.Focus() })
-	d.Present(v)
-}
-
-// who names who changed a task, for its history.
-func (v *todoView) who(who string) string {
-	if id, ok := strings.CutPrefix(who, "session:"); ok {
-		for c := range v.app.conversations() {
-			if c.S.ID == id {
-				return "session “" + c.Label() + "”"
-			}
-		}
-		return "a session"
-	}
-	switch who {
-	case "you":
-		return "you"
-	case "update":
-		return "the list's update"
-	case "check":
-		return "a check"
-	case "app":
-		return "the app"
-	}
-	return who
-}
-
-// askEdit changes a task: its title and details, its theme, and who it came from.
-func (v *todoView) askEdit(it *todo.Item, theme string) {
-	title, details := todo.Split(it.Text)
-	o := v.list.Origins()[it.ID]
-	rows := gtk.NewListBox()
-	rows.AddCSSClass("boxed-list")
-	rows.SetSelectionMode(gtk.SelectionNone)
-	field := func(name, text string) *adw.EntryRow {
-		e := adw.NewEntryRow()
-		e.SetTitle(name)
-		e.SetText(text)
-		e.SetActivatesDefault(true)
-		rows.Append(e)
-		return e
-	}
-	titleF := field("Task", title)
-	detailsF := field("Details", details)
-	// The themes, by their names; the one it is under first chosen.
-	names := []string{"No theme"}
-	at := 0
-	for _, t := range todo.Parse(v.list.Text()) {
-		if len(t.Children) == 0 || t.ID == it.ID {
-			continue
-		}
-		name, _ := todo.Split(t.Text)
-		name, _, _ = strings.Cut(name, " - ")
-		names = append(names, capital(strings.TrimSpace(name)))
-		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(theme)) {
-			at = len(names) - 1
-		}
-	}
-	prioF := adw.NewComboRow()
-	prioF.SetTitle("Priority")
-	prioF.SetModel(gtk.NewStringList([]string{"None", "P1 (the most urgent)", "P2", "P3", "P4", "P5"}))
-	prioF.SetSelected(uint(v.list.Priorities()[it.ID]))
-	themeF := adw.NewComboRow()
-	themeF.SetTitle("Theme")
-	themeF.SetModel(gtk.NewStringList(names))
-	themeF.SetSelected(uint(at))
-	rows.Append(themeF)
-	rows.Append(prioF)
-	whoF := field("From: who asked for it", o.Who)
-	viaF := field("Via: Slack, email, a meeting", o.Via)
-	linkF := field("Link: the message it came in", o.Link)
-	d := adw.NewAlertDialog("Edit Task", "")
-	d.SetExtraChild(rows)
-	d.AddResponse("cancel", "Cancel")
-	d.AddResponse("ok", "Save")
-	d.SetResponseAppearance("ok", adw.ResponseSuggested)
-	d.SetDefaultResponse("ok")
-	d.SetCloseResponse("cancel")
-	d.ConnectResponse(func(r string) {
-		defer v.Focus()
-		if r != "ok" {
-			return
-		}
-		text := strings.TrimSpace(titleF.Text())
-		if d := strings.TrimSpace(detailsF.Text()); d != "" {
-			text += " | " + d
-		}
-		to := ""
-		if i := themeF.Selected(); i > 0 {
-			to = names[i]
-		}
-		was := theme
-		if at == 0 {
-			was = ""
-		}
-		err := v.list.EditItem(it.ID, text, was, to, todo.Origin{Who: whoF.Text(), Via: viaF.Text(), Link: linkF.Text()})
-		if err == nil {
-			err = v.list.SetPriority(it.ID, int(prioF.Selected()))
-		}
-		if err != nil && v.win != nil {
-			v.win.say("Not saved", err.Error())
-		}
-	})
-	d.Present(v)
-	titleF.GrabFocus()
-}
-
-// askSub asks for a subtask of a task, and puts it under it.
-func (v *todoView) askSub(it *todo.Item) {
-	rows := gtk.NewListBox()
-	rows.AddCSSClass("boxed-list")
-	rows.SetSelectionMode(gtk.SelectionNone)
-	field := func(name string) *adw.EntryRow {
-		e := adw.NewEntryRow()
-		e.SetTitle(name)
-		e.SetActivatesDefault(true)
-		rows.Append(e)
-		return e
-	}
-	titleF, detailsF := field("Subtask"), field("Details")
-	title, _ := todo.Split(it.Text)
-	d := adw.NewAlertDialog("Add Subtask", "Under “"+capital(bare(title))+"”")
-	d.SetExtraChild(rows)
-	d.AddResponse("cancel", "Cancel")
-	d.AddResponse("ok", "Add")
-	d.SetResponseAppearance("ok", adw.ResponseSuggested)
-	d.SetDefaultResponse("ok")
-	d.SetCloseResponse("cancel")
-	d.ConnectResponse(func(r string) {
-		defer v.Focus()
-		text := strings.TrimSpace(titleF.Text())
-		if r != "ok" || text == "" {
-			return
-		}
-		if d := strings.TrimSpace(detailsF.Text()); d != "" {
-			text += " | " + d
-		}
-		// It shows under its task, unfolded.
-		v.list.State.Collapsed = slices.DeleteFunc(v.list.State.Collapsed, func(k string) bool { return k == "^"+it.ID })
-		if _, err := v.list.AddUnder(it, text); err != nil && v.win != nil {
-			v.win.say("Not added", err.Error())
-		}
-	})
-	d.Present(v)
-	titleF.GrabFocus()
-}
 
 // eventHappened tells the user that what a task waited for happened.
 func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {

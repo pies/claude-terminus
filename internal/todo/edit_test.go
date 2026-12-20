@@ -1,8 +1,11 @@
 package todo
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMoveTo(t *testing.T) {
@@ -46,5 +49,53 @@ func TestCrowded(t *testing.T) {
 	got := crowded(Parse(list))
 	if len(got) != 1 || got[0] != "- Shop (7 open items under it)" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestAddUnderInCompiler(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	target := filepath.Join(dir, "notes-claude.md")
+	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
+	os.WriteFile(target, []byte("- Shop\n  - Release | 1.2 on stage\n  - Logo\n"), 0o644)
+	c := NewCompiler(LoadConfig())
+	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	release := Parse(c.Text())[0].Children[0]
+	id, err := c.AddUnder(release, "  Write   the email ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.Text(), "  - Release | 1.2 on stage ^"+release.ID+"\n    - Write the email ^"+id+"\n  - Logo") {
+		t.Errorf("%s", c.Text())
+	}
+	// Claude is told it is the user's, and under what.
+	if n := len(c.State.Added); n != 1 || c.State.Added[0].line() != `Write the email (a subtask of "Release")` {
+		t.Errorf("%+v", c.State.Added)
+	}
+	if msg := c.message("", c.Text()); !strings.Contains(msg, `- Write the email (a subtask of "Release")`) {
+		t.Errorf("not in the message:\n%s", msg)
+	}
+	if _, err := c.AddUnder(release, " "); err == nil {
+		t.Error("no text")
+	}
+	if _, err := c.AddUnder(&Item{ID: "zzzz"}, "x"); err == nil {
+		t.Error("no such task")
+	}
+}
+
+func TestCrowdedInMessage(t *testing.T) {
+	c := &Compiler{Config: &Config{}}
+	full := "- Shop\n" + strings.Repeat("  - a task\n", 8)
+	if msg := c.message("", full); !strings.Contains(msg, "## Too many open items in one place (more than 6): divide them\n\n- Shop (8 open items under it)") {
+		t.Errorf("%s", msg)
+	}
+	if msg := c.message("", "- Shop\n  - one\n"); strings.Contains(msg, "Too many") {
+		t.Error("not crowded")
+	}
+	// Steps count too: a task with more than 6 subtasks.
+	if got := crowded(Parse("- Shop\n  - Release\n" + strings.Repeat("    - step\n", 7))); len(got) != 1 || got[0] != "- Release (7 open items under it)" {
+		t.Errorf("%q", got)
 	}
 }

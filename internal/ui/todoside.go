@@ -60,9 +60,6 @@ func (w *Window) showTodo(focus bool) {
 
 func (w *Window) hideTodo() { w.tools.hide("todo") }
 
-// toggleFeed shows New (what is new in the sources), or hides it.
-func (w *Window) toggleFeed() { w.tools.toggle("feed") }
-
 // ensureTodo makes the view of the window's list, if it has none or another's; false: there is no list.
 func (w *Window) ensureTodo() bool {
 	if w.todo == nil || w.todo.list != w.todoList() {

@@ -96,9 +96,18 @@ func TestCLI(t *testing.T) {
 	if out, code := run("done", "zzzz"); code != 1 || !strings.Contains(out, "no item") {
 		t.Errorf("%d %s", code, out)
 	}
+	// A subtask, under a task by its ID (with or without its "^").
+	logo := items[1].Children[1].ID
+	if _, code := run("add", "--parent", "^"+logo, "find the svg"); code != 0 {
+		t.Fatal(code)
+	}
+	if out, code := run("add", "--parent", "zzzz", "x"); code != 1 || !strings.Contains(out, "no item has the ID zzzz") {
+		t.Errorf("%d %s", code, out)
+	}
 	// The app sees it all.
 	text := c.Text()
-	if !strings.Contains(text, "  + fix totals ^"+id) || !strings.HasPrefix(text, "- call the bakery | about flour ^") {
+	if !strings.Contains(text, "  + fix totals ^"+id) || !strings.HasPrefix(text, "- call the bakery | about flour ^") ||
+		!strings.Contains(text, "^"+logo+"\n    - find the svg ^") {
 		t.Errorf("%s", text)
 	}
 }

@@ -52,11 +52,7 @@ func (p *pane) takeTasks() {
 		if t == nil || !ok || c.closed {
 			return false
 		}
-		ask := "What should I do next?"
-		if t.theme == "" && t.it.Depth == 0 && len(t.it.Children) > 0 { // a theme, as a double click on its heading
-			ask = "What should I do first?"
-		}
-		text := t.from.brief(t.it, t.theme) + "\n\n" + ask
+		text := t.from.workText(t.it, t.theme)
 		if t.it.ID != "" {
 			t.from.list.LinkSession(t.it.ID, c.S.ID)
 		}

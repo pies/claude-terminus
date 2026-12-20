@@ -34,8 +34,7 @@ type feedView struct {
 	countBox     *gtk.Box
 	refresh      *gtk.Button
 	clearBox     *gtk.Box
-	findBtn      *gtk.MenuButton
-	findBox      *gtk.Box // the search field, or narrow, its button
+	findSw       *searchSwitch // the search field, or narrow, its button
 	optionsBtn   *gtk.MenuButton
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 	every        time.Duration    // how often it looks now, as of everyAt
@@ -77,34 +76,12 @@ func (v *todoView) newFeed() *feedView {
 	head.Append(f.clearBox)
 	// The search: a field where there is room, else a button with the field in its popover (as To Do's).
 	f.find = gtk.NewSearchEntry()
-	f.find.SetPlaceholderText("Search")
-	f.find.SetTooltipText("Search in New: titles, details, who and where from")
-	f.find.SetObjectProperty("width-chars", 6)
-	f.find.SetHExpand(true)
-	f.find.SetVAlign(gtk.AlignCenter)
-	f.findBox = hbox(0)
-	f.findBox.SetHExpand(true)
-	f.findBox.Append(f.find)
-	findBtn := gtk.NewMenuButton()
-	f.findBtn = findBtn
-	findBtn.SetIconName("system-search-symbolic")
-	findBtn.SetTooltipText("Search in New: titles, details, who and where from")
-	findBtn.AddCSSClass("flat")
-	findBtn.SetVAlign(gtk.AlignCenter)
-	findBtn.SetVisible(false)
-	findPop, popBox := gtk.NewPopover(), hbox(0)
-	popBox.SetSizeRequest(240, -1)
-	findPop.SetChild(popBox)
-	findPop.ConnectShow(func() { idle(func() { f.find.GrabFocus() }) })
-	findBtn.SetPopover(findPop)
-	f.findBox.Append(findBtn)
-	f.find.ConnectSearchChanged(func() {
-		setClass(findBtn, "todo-shown", strings.TrimSpace(f.find.Text()) != "")
-		f.update()
-	})
-	f.find.ConnectStopSearch(func() { f.find.SetText(""); findBtn.Popdown() })
-	gap.SetHExpand(false) // the field takes the room; narrow, the gap does
-	head.Append(f.findBox)
+	const findTip = "Search in New: titles, details, who and where from"
+	f.findSw = newSearchSwitch(f.find, findTip, 240, gap)
+	f.find.SetTooltipText(findTip)
+	f.find.ConnectSearchChanged(f.update)
+	f.find.ConnectStopSearch(func() { f.find.SetText(""); f.findSw.btn.Popdown() })
+	head.Append(f.findSw.box)
 	settings := gtk.NewMenuButton()
 	settings.SetIconName("view-more-symbolic")
 	settings.SetTooltipText("Options: what to show")
@@ -125,23 +102,7 @@ func (v *todoView) newFeed() *feedView {
 	bin.SetSizeRequest(150, 90)
 	bin.SetVExpand(true)
 	bin.SetChild(body)
-	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", feedSearchField)))
-	narrow.ConnectApply(func() {
-		f.findBox.Remove(f.find)
-		popBox.Append(f.find)
-		findBtn.SetVisible(true)
-		f.findBox.SetHExpand(false)
-		gap.SetHExpand(true)
-	})
-	narrow.ConnectUnapply(func() {
-		findBtn.Popdown()
-		popBox.Remove(f.find)
-		f.findBox.Prepend(f.find)
-		findBtn.SetVisible(false)
-		f.findBox.SetHExpand(true)
-		gap.SetHExpand(false)
-	})
-	bin.AddBreakpoint(narrow)
+	bin.AddBreakpoint(f.findSw.breakpoint(feedSearchField))
 	f.Append(bin)
 	f.update()
 	return f
@@ -153,22 +114,9 @@ func (f *feedView) update() {
 	at, looking, failed, sources := list.FeedStatus()
 	items := list.Feed()
 	f.spinner.SetVisible(looking)
-	status := ""
-	switch {
-	case looking:
-		status = "Looking…"
-	case failed == todo.FeedNoSources:
-		status = "No sources yet"
-	case failed == todo.FeedAllOff:
-		status = "All sources off"
-	case failed != "":
-		status = "Failed: " + failed
-	case !at.IsZero():
-		status = "Looked at " + at.Format("15:04")
-	default:
-		status = "Not looked yet"
-	}
+	status := feedStatus(at, looking, failed)
 	f.status.SetText(status)
+	why := failed
 	if failed == todo.FeedNoSources || failed == todo.FeedAllOff {
 		failed = "" // not a failure: says so below
 	}
@@ -188,12 +136,7 @@ func (f *feedView) update() {
 		f.status.RemoveCSSClass("error")
 	}
 	seenAt := list.FeedSeen()
-	unseen := 0
-	for _, it := range items {
-		if it.Got.After(seenAt) {
-			unseen++
-		}
-	}
+	unseen := unseenCount(items, seenAt)
 	f.count.SetText(fmt.Sprint(unseen))
 	f.count.SetVisible(unseen > 0)
 	f.clear.SetVisible(len(items) > 0)
@@ -204,15 +147,7 @@ func (f *feedView) update() {
 		}
 	}
 	all := len(items)
-	if terms := strings.Fields(strings.ToLower(f.find.Text())); len(terms) > 0 {
-		var found []todo.FeedItem
-		for _, it := range items {
-			if matches(strings.Join([]string{it.Title, it.Detail, it.Who, it.Source}, " "), terms) {
-				found = append(found, it)
-			}
-		}
-		items = found
-	}
+	items = findFeed(items, strings.Fields(strings.ToLower(f.find.Text())))
 	shown := fmt.Sprint(items, status, seenAt, all)
 	if shown == f.shown {
 		return
@@ -222,12 +157,12 @@ func (f *feedView) update() {
 		f.items.Remove(c)
 		takeApart(c)
 	}
-	if len(items) == 0 && status == "No sources yet" {
+	if len(items) == 0 && why == todo.FeedNoSources {
 		f.items.Append(f.welcome())
 		return
 	}
-	if len(items) == 0 && status == "All sources off" {
-		l := wrapped("Every source is off. Turn one on in ⚙ to see what is new in it.", "dim-label")
+	if len(items) == 0 && why == todo.FeedAllOff {
+		l := wrapped("Every source is off. Turn one on in ⋮ to see what is new in it.", "dim-label")
 		l.SetMarginTop(12)
 		l.SetMarginBottom(12)
 		f.items.Append(l)
@@ -250,6 +185,47 @@ func (f *feedView) update() {
 		}
 		f.items.Append(row)
 	}
+}
+
+// feedStatus is the line under New's header: what it does, or did last.
+func feedStatus(at time.Time, looking bool, failed string) string {
+	switch {
+	case looking:
+		return "Looking…"
+	case failed == todo.FeedNoSources:
+		return "No sources yet"
+	case failed == todo.FeedAllOff:
+		return "All sources off"
+	case failed != "":
+		return "Failed: " + failed
+	case !at.IsZero():
+		return "Looked at " + at.Format("15:04")
+	}
+	return "Not looked yet"
+}
+
+// unseenCount is how many came after the user last looked.
+func unseenCount(items []todo.FeedItem, seen time.Time) (n int) {
+	for _, it := range items {
+		if it.Got.After(seen) {
+			n++
+		}
+	}
+	return n
+}
+
+// findFeed are the items with all the terms in their title, details, who or source.
+func findFeed(items []todo.FeedItem, terms []string) []todo.FeedItem {
+	if len(terms) == 0 {
+		return items
+	}
+	var found []todo.FeedItem
+	for _, it := range items {
+		if matches(strings.Join([]string{it.Title, it.Detail, it.Who, it.Source}, " "), terms) {
+			found = append(found, it)
+		}
+	}
+	return found
 }
 
 // welcome says what the feed is for, to someone with no source connected yet.
@@ -280,7 +256,7 @@ const feedSearchField = 380
 // headParts are what of its header the user may hide.
 func (f *feedView) headParts() []toolPart {
 	return []toolPart{{"name", "Name", f.title}, {"count", "Count", f.countBox}, {"refresh", "Look Now", f.refresh},
-		{"clear", "Archive All", f.clearBox}, {"search", "Search", f.findBox}, {"options", "Options", f.optionsBtn}}
+		{"clear", "Archive All", f.clearBox}, {"search", "Search", f.findSw.box}, {"options", "Options", f.optionsBtn}}
 }
 
 // do changes the feed, then shows it as it is now, not at the next tick.

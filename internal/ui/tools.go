@@ -2,18 +2,21 @@ package ui
 
 import (
 	"cmp"
+	"maps"
 	"slices"
+	"strings"
 
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
 // Tool windows, as in JetBrains' IDEs: To Do, New and an agent each have a place at the left,
 // the right or the bottom of the panes, in the first or the second half of that side. A place
 // shows one of them at a time. The bars at the window's edges have an icon for each: a click
-// shows it or hides it, and dragging the icon to another part of a bar moves it there. Its
-// header's ⋮ menu moves it too, or hides it. Sizes are kept, per window.
+// shows it or hides it, and dragging the icon (or the header) to another part of a bar, or onto
+// the panes, moves it there. The layout button at the end of its header moves it too, hides it,
+// and chooses what its header shows, in what order. All that is kept, per window.
 
 // toolPlace is where a tool window is: Side left, right or bottom; Second: the lower half of a
 // side, or the right half of the bottom.
@@ -55,10 +58,12 @@ type agentRef struct {
 	Text    string `json:"text,omitempty"`
 }
 
-var placeNames = []struct {
+type namedPlace struct {
 	place toolPlace
 	name  string
-}{
+}
+
+var placeNames = []namedPlace{
 	{toolPlace{Side: "left"}, "Left Top"}, {toolPlace{Side: "left", Second: true}, "Left Bottom"},
 	{toolPlace{Side: "right"}, "Right Top"}, {toolPlace{Side: "right", Second: true}, "Right Bottom"},
 	{toolPlace{Side: "bottom"}, "Bottom Left"}, {toolPlace{Side: "bottom", Second: true}, "Bottom Right"},
@@ -361,27 +366,7 @@ func (t *tools) dragFrom(tw *toolWindow) *gtk.DragSource {
 // right third, top or bottom half; or the bottom, left or right half.
 func (t *tools) dropZone() {
 	at := func(x, y float64) (toolPlace, [4]int) {
-		w, h := float64(t.zone.Width()), float64(t.zone.Height())
-		fx, fy := x/max(w, 1), y/max(h, 1)
-		side := int(w * 0.3)
-		switch {
-		case fy > 0.75 && fx > 0.25 && fx < 0.75 || fy > 0.85:
-			second := fx > 0.5
-			m := [4]int{0, int(h * 0.7), int(w / 2), 0} // start, top, end, bottom margins
-			if second {
-				m = [4]int{int(w / 2), int(h * 0.7), 0, 0}
-			}
-			return toolPlace{Side: "bottom", Second: second}, m
-		case fx < 0.5:
-			if fy > 0.5 {
-				return toolPlace{Side: "left", Second: true}, [4]int{0, int(h / 2), int(w) - side, 0}
-			}
-			return toolPlace{Side: "left"}, [4]int{0, 0, int(w) - side, int(h / 2)}
-		}
-		if fy > 0.5 {
-			return toolPlace{Side: "right", Second: true}, [4]int{int(w) - side, int(h / 2), 0, 0}
-		}
-		return toolPlace{Side: "right"}, [4]int{int(w) - side, 0, 0, int(h / 2)}
+		return dropPlace(x, y, float64(t.zone.Width()), float64(t.zone.Height()))
 	}
 	drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
 	drop.ConnectMotion(func(x, y float64) gdk.DragAction {
@@ -395,17 +380,40 @@ func (t *tools) dropZone() {
 	})
 	drop.ConnectLeave(func() { t.preview.SetVisible(false) })
 	drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
-		s, _ := v.GoValue().(string)
-		if len(s) < 5 || s[:5] != "tool:" {
+		id, ok := dropped(v, "tool")
+		if !ok {
 			return false
 		}
 		place, _ := at(x, y)
-		id := s[5:]
 		t.move(id, place, -1)
 		t.show(id)
 		return true
 	})
 	t.zone.AddController(drop)
+}
+
+// dropPlace is where a tool window dropped at x, y on panes of width w and height h goes: the
+// left or right third, top or bottom half; or the bottom, left or right half. The margins
+// (start, top, end, bottom) frame that part of the panes.
+func dropPlace(x, y, w, h float64) (toolPlace, [4]int) {
+	fx, fy := x/max(w, 1), y/max(h, 1)
+	side := int(w * 0.3)
+	switch {
+	case fy > 0.75 && fx > 0.25 && fx < 0.75 || fy > 0.85:
+		if fx > 0.5 {
+			return toolPlace{Side: "bottom", Second: true}, [4]int{int(w / 2), int(h * 0.7), 0, 0}
+		}
+		return toolPlace{Side: "bottom"}, [4]int{0, int(h * 0.7), int(w / 2), 0}
+	case fx < 0.5:
+		if fy > 0.5 {
+			return toolPlace{Side: "left", Second: true}, [4]int{0, int(h / 2), int(w) - side, 0}
+		}
+		return toolPlace{Side: "left"}, [4]int{0, 0, int(w) - side, int(h / 2)}
+	}
+	if fy > 0.5 {
+		return toolPlace{Side: "right", Second: true}, [4]int{int(w) - side, int(h / 2), 0, 0}
+	}
+	return toolPlace{Side: "right"}, [4]int{int(w) - side, 0, 0, int(h / 2)}
 }
 
 // edgeBar is a bar at the edge of the window: icons of the top half, of the bottom half, and
@@ -424,18 +432,30 @@ func (t *tools) edgeBar(first, second, foot string) *gtk.Box {
 		}
 		bar.Append(part)
 		drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
-		place := toolPlace{Side: placeOf(key).Side, Second: placeOf(key).Second}
+		place := placeOf(key)
 		drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
-			s, _ := v.GoValue().(string)
-			if len(s) < 5 || s[:5] != "tool:" {
-				return false
+			id, ok := dropped(v, "tool")
+			if ok {
+				t.move(id, place, t.indexAt(part, y))
 			}
-			t.move(s[5:], place, t.indexAt(part, y))
-			return true
+			return ok
 		})
 		part.AddController(drop)
 	}
 	return bar
+}
+
+// knownPlace is whether a place (from a state kept) is one of placeNames.
+func knownPlace(p toolPlace) bool {
+	return slices.ContainsFunc(placeNames, func(n namedPlace) bool { return n.place.key() == p.key() })
+}
+
+// dropped is what a drag of a tool window ("tool:todo") or of a header part ("part:sort")
+// carries, without its kind; false: it is another kind.
+func dropped(v *glib.Value, kind string) (string, bool) {
+	s, _ := v.GoValue().(string)
+	rest, ok := strings.CutPrefix(s, kind+":")
+	return rest, ok && rest != ""
 }
 
 func placeOf(key string) toolPlace {
@@ -572,9 +592,8 @@ func (t *tools) hide(id string) {
 
 // update shows the places with a tool window, the icons that have one, and the bars with icons.
 func (t *tools) update() {
-	for key, slot := range t.slots {
+	for _, slot := range t.slots {
 		slot.SetVisible(slot.FirstChild() != nil)
-		_ = key
 	}
 	for side, a := range t.areas {
 		a.SetVisible(t.slots[side].Visible() || t.slots[side+"2"].Visible())
@@ -626,11 +645,11 @@ func (tw *toolWindow) fillPartRows(rows *gtk.Box) {
 		row.AddController(drag)
 		drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
 		drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
-			s, _ := v.GoValue().(string)
-			if len(s) < 6 || s[:5] != "part:" || s[5:] == key {
+			moved, ok := dropped(v, "part")
+			if !ok || moved == key {
 				return false
 			}
-			t.movePart(tw, s[5:], key, y > float64(row.Height())/2)
+			t.movePart(tw, moved, key, y > float64(row.Height())/2)
 			idle(func() { tw.fillPartRows(rows) })
 			return true
 		})
@@ -641,35 +660,47 @@ func (tw *toolWindow) fillPartRows(rows *gtk.Box) {
 
 // ordered are the parts of a tool window's header in the order the user gave them.
 func (t *tools) ordered(tw *toolWindow) []toolPart {
-	parts := tw.parts()
-	at := func(key string) int {
-		if i := slices.Index(t.order[tw.id], key); i >= 0 {
-			return i
-		}
-		return len(t.order[tw.id]) + slices.IndexFunc(parts, func(p toolPart) bool { return p.key == key })
+	return inOrder(tw.parts(), func(p toolPart) string { return p.key }, t.order[tw.id])
+}
+
+// inOrder sorts items by the order of their keys in order; those not in it go after, as they were.
+func inOrder[T any](items []T, key func(T) string, order []string) []T {
+	at := map[string]int{}
+	for i, it := range items {
+		at[key(it)] = len(order) + i
 	}
-	slices.SortStableFunc(parts, func(a, b toolPart) int { return at(a.key) - at(b.key) })
-	return parts
+	for i, k := range order {
+		at[k] = i
+	}
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b T) int { return at[key(a)] - at[key(b)] })
+	return out
+}
+
+// moveKey puts key before by in keys, or after it; false: by is not there.
+func moveKey(keys []string, key, by string, after bool) ([]string, bool) {
+	keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == key })
+	i := slices.Index(keys, by)
+	if i < 0 {
+		return nil, false
+	}
+	if after {
+		i++
+	}
+	return slices.Insert(keys, i, key), true
 }
 
 // movePart puts a part of the header before another one, or after it.
 func (t *tools) movePart(tw *toolWindow, key, by string, after bool) {
 	var keys []string
 	for _, p := range t.ordered(tw) {
-		if p.key != key {
-			keys = append(keys, p.key)
-		}
+		keys = append(keys, p.key)
 	}
-	i := slices.Index(keys, by)
-	if i < 0 {
-		return
+	if keys, ok := moveKey(keys, key, by, after); ok {
+		t.order[tw.id] = keys
+		t.showParts(tw)
+		t.w.app.Save()
 	}
-	if after {
-		i++
-	}
-	t.order[tw.id] = slices.Insert(keys, i, key)
-	t.showParts(tw)
-	t.w.app.Save()
 }
 
 // hidePart hides a part of a tool window's header, or shows it again.
@@ -735,7 +766,7 @@ func (t *tools) showParts(tw *toolWindow) {
 
 // state is what is kept of them.
 func (t *tools) state() *toolsState {
-	st := &toolsState{Places: map[string]toolPlace{}, Sizes: map[string]int{}}
+	st := &toolsState{Places: map[string]toolPlace{}, Sizes: maps.Clone(t.sizes), Hidden: hiddenList(t.hidden)}
 	for id, tw := range t.byID {
 		st.Places[id] = tw.place
 		if tw.shown {
@@ -743,23 +774,8 @@ func (t *tools) state() *toolsState {
 		}
 	}
 	slices.Sort(st.Shown)
-	for k, v := range t.sizes {
-		st.Sizes[k] = v
-	}
-	for id, keys := range t.order {
-		if st.Order == nil {
-			st.Order = map[string][]string{}
-		}
-		st.Order[id] = keys
-	}
-	for id, parts := range t.hidden {
-		for k := range parts {
-			if st.Hidden == nil {
-				st.Hidden = map[string][]string{}
-			}
-			st.Hidden[id] = append(st.Hidden[id], k)
-		}
-		slices.Sort(st.Hidden[id])
+	if len(t.order) > 0 {
+		st.Order = maps.Clone(t.order)
 	}
 	return st
 }
@@ -769,31 +785,56 @@ func (t *tools) restore(st *toolsState) {
 	if st == nil {
 		return
 	}
-	for id, keys := range st.Order {
-		t.order[id] = keys
-	}
-	for id, keys := range st.Hidden {
-		t.hidden[id] = map[string]bool{}
-		for _, k := range keys {
-			t.hidden[id][k] = true
-		}
-	}
-	for k, v := range st.Sizes {
-		if (k == "left" || k == "right") && v <= 220 {
-			continue // the least a side can be: what laying out gave it, before only drags were kept
-		}
-		t.sizes[k] = v
-	}
+	maps.Copy(t.order, st.Order)
+	maps.Copy(t.hidden, hiddenSet(st.Hidden))
+	maps.Copy(t.sizes, keptSizes(st.Sizes))
 	for id, p := range st.Places {
-		if tw := t.byID[id]; tw != nil && slices.ContainsFunc(placeNames, func(n struct {
-			place toolPlace
-			name  string
-		}) bool {
-			return n.place.key() == p.key()
-		}) {
+		if t.byID[id] != nil && knownPlace(p) {
 			t.move(id, p, p.Order)
 		}
 	}
+}
+
+// keptSizes are the sizes kept that still count: not a side's least, which is what laying out
+// gave it before only the user's drags were kept.
+func keptSizes(sizes map[string]int) map[string]int {
+	out := map[string]int{}
+	for k, v := range sizes {
+		if (k == "left" || k == "right") && v <= 220 {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// hiddenList is what of each header is hidden, sorted, for the state; nil when nothing is.
+func hiddenList(hidden map[string]map[string]bool) map[string][]string {
+	var out map[string][]string
+	for id, parts := range hidden {
+		for k, on := range parts {
+			if !on {
+				continue
+			}
+			if out == nil {
+				out = map[string][]string{}
+			}
+			out[id] = append(out[id], k)
+		}
+		slices.Sort(out[id])
+	}
+	return out
+}
+
+func hiddenSet(hidden map[string][]string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for id, keys := range hidden {
+		out[id] = map[string]bool{}
+		for _, k := range keys {
+			out[id][k] = true
+		}
+	}
+	return out
 }
 
 func setClass(wd gtk.Widgetter, class string, on bool) {

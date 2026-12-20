@@ -62,3 +62,26 @@ func TestPrioritized(t *testing.T) {
 		t.Errorf("%s", strings.Join(order, ","))
 	}
 }
+
+func TestSubCounts(t *testing.T) {
+	items := todo.Parse("- Shop ^aaaa\n  - Release ^bbbb\n    + Tag ^cccc\n    - Email ^dddd\n      - Draft ^eeee\n  - Logo ^ffff\n")
+	got := subCounts(items)
+	// Not the theme; a task, and a subtask with its own steps.
+	if len(got) != 2 || got["bbbb"] != [2]int{1, 2} || got["dddd"] != [2]int{0, 1} {
+		t.Errorf("%v", got)
+	}
+	// Counted on the whole list: what Show Done Tasks hides still counts.
+	if got := subCounts(openOnly(items)); got["bbbb"] != [2]int{0, 1} {
+		t.Errorf("open only: %v", got)
+	}
+}
+
+func TestIsTheme(t *testing.T) {
+	items := todo.Parse("- Shop\n  - Release\n    - Tag\n\n- Loose task\n")
+	if !isTheme(items[0], "") {
+		t.Error("a heading with tasks")
+	}
+	if isTheme(items[0].Children[0], "Shop") || isTheme(items[1], "") {
+		t.Error("a task, with steps or loose, is not a theme")
+	}
+}

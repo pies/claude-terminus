@@ -101,9 +101,7 @@ func (h *handler) write(text string) {
 	if text == "" {
 		return
 	}
-	for _, l := range strings.Split(text, "\n") {
-		h.lines = append(h.lines, l)
-	}
+	h.lines = append(h.lines, strings.Split(text, "\n")...)
 	h.lines = h.lines[max(0, len(h.lines)-logLines):]
 	fmt.Fprintln(os.Stderr, text)
 	if h.file != nil {

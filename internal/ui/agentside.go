@@ -97,12 +97,6 @@ func (w *Window) pauseAgent() {
 	}
 }
 
-// hideAgent hides the Agent tool window.
-func (w *Window) hideAgent() {
-	w.tools.hide("agent")
-	w.refocus()
-}
-
 // running is whether the agent still works.
 func (v *agentView) running() bool {
 	for _, a := range v.c.S.Agents {
