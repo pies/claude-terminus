@@ -55,6 +55,8 @@ type todoView struct {
 	themesBtn         *gtk.Button
 	bar               *gtk.Box // its buttons: in the tool window's header
 	more              *gtk.MenuButton
+	searchBox         *gtk.Box // the search field, or narrow, its button
+	searchBtn         *gtk.MenuButton
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
@@ -296,7 +298,24 @@ func (w *Window) newTodoView() *todoView {
 	v.search.SetHExpand(true)
 	v.search.SetVAlign(gtk.AlignCenter)
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
-	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.Focus() })
+	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.searchBtn.Popdown(); v.Focus() })
+	// Narrow, the search is a button, and the field is in its popover; with room, a field.
+	v.searchBox = hbox(0)
+	v.searchBox.SetHExpand(true)
+	v.searchBox.Append(v.search)
+	v.searchBtn = gtk.NewMenuButton()
+	v.searchBtn.SetIconName("system-search-symbolic")
+	v.searchBtn.SetTooltipText("Search (Ctrl+F)")
+	v.searchBtn.AddCSSClass("flat")
+	v.searchBtn.SetVAlign(gtk.AlignCenter)
+	v.searchBtn.SetVisible(false)
+	searchPop, popBox := gtk.NewPopover(), hbox(0, "todo-search-pop")
+	popBox.SetSizeRequest(260, -1)
+	searchPop.SetChild(popBox)
+	searchPop.ConnectShow(func() { idle(func() { v.search.GrabFocus() }) })
+	v.searchBtn.SetPopover(searchPop)
+	v.searchBox.Append(v.searchBtn)
+	v.search.ConnectSearchChanged(func() { setClass(v.searchBtn, "todo-shown", v.searching()) })
 	addPop.SetHAlign(gtk.AlignStart)     // it is near the left edge: it opens to the right
 	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All
 	v.add.SetVAlign(gtk.AlignCenter)
@@ -425,7 +444,7 @@ func (w *Window) newTodoView() *todoView {
 		pop.SetChild(items)
 		b.SetPopover(pop)
 	})
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.search, more} {
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.searchBox, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -464,9 +483,6 @@ func (w *Window) newTodoView() *todoView {
 	top := vbox(0) // the list's bars: hidden with it
 	v.bar = bar    // in the To Do tool window's header
 	bar.SetHExpand(true)
-	searchRow := hbox(8, "todo-bar", "todo-search-row") // narrow, the search is on a row of its own
-	searchRow.SetVisible(false)
-	top.Append(searchRow)
 	column.Append(top)
 	// What is new in the sources: the New tool window shows it.
 	v.feed = v.newFeed()
@@ -493,16 +509,19 @@ func (w *Window) newTodoView() *todoView {
 		showNav()
 		idle(list.SaveView)
 	})
-	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchOwnRow)))
+	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchField)))
 	narrow.ConnectApply(func() {
-		bar.Remove(v.search)
-		searchRow.Append(v.search)
-		searchRow.SetVisible(true)
+		v.searchBox.Remove(v.search)
+		popBox.Append(v.search)
+		v.searchBtn.SetVisible(true)
+		v.searchBox.SetHExpand(false)
 	})
 	narrow.ConnectUnapply(func() {
-		searchRow.Remove(v.search)
-		searchRow.SetVisible(false)
-		bar.InsertChildAfter(v.search, v.sortHere)
+		v.searchBtn.Popdown()
+		popBox.Remove(v.search)
+		v.searchBox.Prepend(v.search)
+		v.searchBtn.SetVisible(false)
+		v.searchBox.SetHExpand(true)
 	})
 	bin.AddBreakpoint(narrow)
 	v.Append(bin)
@@ -543,17 +562,23 @@ func (w *Window) newTodoView() *todoView {
 
 func (v *todoView) Focus() { v.add.GrabFocus() }
 
-// searchOwnRow: up to this width the search is below the bar, not in it.
-const searchOwnRow = 460
+// searchField: up to this width the search is a button (its field in a popover), not a field.
+const searchField = 460
 
-func (v *todoView) startSearch()    { v.search.GrabFocus() }
+func (v *todoView) startSearch() {
+	if v.searchBtn.Visible() {
+		v.searchBtn.Popup()
+		return
+	}
+	v.search.GrabFocus()
+}
 func (v *todoView) searching() bool { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.search.Text())) }
 
 // headParts are what of the header the user may hide.
 func (v *todoView) headParts() []toolPart {
 	return []toolPart{{"themes", "Themes", v.themesBtn}, {"add", "Add", v.add}, {"sort", "Sort", v.sortHere},
-		{"search", "Search", v.search}, {"options", "Options", v.more}}
+		{"search", "Search", v.searchBox}, {"options", "Options", v.more}}
 }
 
 // menuItems are the list's own options, in its ⋮ menu.

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: when the pane is narrow, the search is a 🔍 button in the header, with the field in a pop-up (Ctrl+F opens it). When there is room, it is a field in the header. It no longer takes a row of its own.
 - Tool windows: the layout menu has "Show in Header", with a tickbox for each thing in the header. To Do: name, themes, add, sort, search, options. New: name, count, look now, archive all, search, options. Each window keeps what you hide.
 - Tool windows: the header's search field is a little shorter, and its buttons are the same height as the search field.
 - To Do: the themes button shows or hides the list of themes at the left of the list. The list no longer comes and goes with the pane's width, and it is kept with the list's view. Pointing at the button for a second, while that list is hidden, shows the themes in a pop-up: click one to go there.
