@@ -208,3 +208,7 @@ menubutton.tool-layout > button:hover, menubutton.tool-layout > button:checked {
 .tool-head .todo-bar { padding: 0; background: none; border: none; }
 .tool-title { margin-right: 4px; }
 .todo-menu-check { padding: 6px 10px; }
+/* One height for what is in a tool window's header: the search field and the buttons */
+.tool-head entry { min-height: 28px; padding-top: 0; padding-bottom: 0; }
+.tool-head button, .tool-head menubutton > button, .tool-head .todo-sort > button, .tool-head .todo-add-button > button { min-height: 28px; padding-top: 0; padding-bottom: 0; }
+.tool-head button.image-button, .tool-head menubutton.image-button > button, .tool-head menubutton.tool-layout > button { min-width: 28px; padding-left: 0; padding-right: 0; }

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Tool windows: the header's search field is a little shorter, and its buttons are the same height as the search field.
 - To Do: the themes button shows or hides the list of themes at the left of the list. The list no longer comes and goes with the pane's width, and it is kept with the list's view. Pointing at the button for a second, while that list is hidden, shows the themes in a pop-up: click one to go there.
 - To Do: Open | All moved from the header to the ⋮ menu, as "Show Done Tasks". The layout button of tool windows is less dimmed.
 - Tool windows: one header row with the name and the buttons. To Do's buttons (themes, add, sort, Open/All, search, ⋮) moved up beside its name. The layout button is dimmed until you point at it.
