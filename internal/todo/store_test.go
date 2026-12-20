@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestStore(t *testing.T) {
@@ -35,12 +34,7 @@ func TestCopiedIDs(t *testing.T) {
 }
 
 func TestMoveToStore(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	target := filepath.Join(dir, "claude.md")
-	os.WriteFile(target, []byte("- Shop\n  - fix totals\n"), 0o644)
-	c := NewCompiler(&Config{Target: target})
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, target := testList(t, "- Shop\n  - fix totals\n")
 	if c.Error != "" || !strings.HasPrefix(c.Text(), "- Shop ^") || len(Parse(c.Text())[0].Children) != 1 {
 		t.Fatalf("%q %q", c.Error, c.Text())
 	}
@@ -58,15 +52,7 @@ func TestMoveToStore(t *testing.T) {
 }
 
 func TestCLI(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - fix totals\n"), 0o644)
-	c := NewCompiler(LoadConfig()) // takes the file in
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, dir, _ := appList(t, "- Shop\n  - fix totals\n", true)
 	run := func(args ...string) (string, int) {
 		var out, errs strings.Builder
 		code := CLI(args, dir, &out, &errs)

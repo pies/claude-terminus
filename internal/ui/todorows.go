@@ -82,12 +82,7 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			} else {
 				v.headClicked, v.headAt = name, now
 			}
-			list := &v.list.State.Collapsed
-			if i := slices.Index(*list, name); i >= 0 {
-				*list = slices.Delete(*list, i, i+1)
-			} else {
-				*list = append(*list, name)
-			}
+			toggleIn(&v.list.State.Collapsed, name)
 			v.later(v.list.SaveView)
 		})
 		if len(links) > 0 {
@@ -267,100 +262,13 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		tip = "Not done after all"
 	}
 	row.Append(tickBox(it.Done, tip, func() { v.later(func() { v.list.Toggle(it, theme) }) }))
-	title, details := todo.Split(it.Text)
-	text := vbox(2)
-	text.SetHExpand(true)
-	text.SetVAlign(gtk.AlignStart)
-	l := wrapped("")
-	l.SetMarkup(urlMarkup(capital(bare(title))))
-	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
-	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
-		line := hbox(6)
-		chip.SetVAlign(gtk.AlignStart)
-		l.SetHExpand(true)
-		line.Append(chip)
-		line.Append(l)
-		text.Append(line)
-	} else {
-		text.Append(l)
-	}
-	if details = bare(details); details != "" {
-		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
-		d := wrapped("", "todo-more")
-		d.SetMarkup(urlMarkup(capital(details)))
-		d.SetLines(2)
-		d.SetEllipsize(pango.EllipsizeEnd)
-		d.SetTooltipText(capital(details))
-		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
-		text.Append(d)
-	}
-	if o := v.list.Origins()[it.ID]; o.Label() != "" {
-		f := label("", "todo-more", "todo-origin")
-		f.SetEllipsize(pango.EllipsizeEnd)
-		f.SetXAlign(0)
-		if o.Link != "" { // a click opens where it came from
-			f.SetMarkup(`<a href="` + markdown.Escape(o.Link) + `">` + markdown.Escape(o.Label()) + `</a>`)
-			f.ConnectActivateLink(func(uri string) bool { openLink(uri, f); return true })
-			f.SetTooltipText("Who asked for it, and how: " + o.Link)
-		} else {
-			f.SetText(o.Label())
-			f.SetTooltipText("Who asked for it, and how")
-		}
-		text.Append(f)
-	}
-	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
-		text.Append(linkRow(links))
-	}
-	if e, ok := v.list.Events()[it.ID]; ok && !it.Done {
-		text.Append(v.eventLine(it, e))
-		if !e.Waiting() {
-			row.AddCSSClass("todo-ready")
-		}
-	}
-	if why, at := v.list.NotDoneWhy(it); why != "" {
-		n := label("✗ "+why, "todo-more", "todo-not-done")
-		n.SetEllipsize(pango.EllipsizeEnd)
-		n.SetXAlign(0)
-		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nClick to check again; else a session checks after a day.")
-		click := gtk.NewGestureClick()
-		click.ConnectReleased(func(int, float64, float64) {
-			if !v.list.Checking(it) { // once, also on a double click
-				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
-			}
-		})
-		n.AddController(click)
-		n.SetCursorFromName("pointer")
-		text.Append(n)
+	text, ready := v.taskText(it)
+	if ready {
+		row.AddCSSClass("todo-ready")
 	}
 	row.Append(text)
-	folded := false
-	if subs, ok := v.subs[it.ID]; ok && it.ID != "" {
-		// Its subtasks: how many are done (also those not shown), and a click folds them away.
-		key := "^" + it.ID
-		folded = slices.Contains(v.list.State.Collapsed, key) && !v.searching()
-		done, all := subs[0], subs[1]
-		icon := "pan-down-symbolic"
-		if folded {
-			icon = "pan-end-symbolic"
-		}
-		in := hbox(2)
-		in.Append(label(fmt.Sprintf("%d/%d", done, all), "numeric"))
-		in.Append(gtk.NewImageFromIconName(icon))
-		b := gtk.NewButton()
-		b.SetChild(in)
-		b.AddCSSClass("flat")
-		b.AddCSSClass("todo-subs")
-		b.SetVAlign(gtk.AlignStart)
-		b.SetTooltipText(map[bool]string{false: "Subtasks done; click to hide them", true: "Subtasks done; click to show them"}[folded])
-		b.ConnectClicked(func() {
-			list := &v.list.State.Collapsed
-			if i := slices.Index(*list, key); i >= 0 {
-				*list = slices.Delete(*list, i, i+1)
-			} else {
-				*list = append(*list, key)
-			}
-			v.later(v.list.SaveView)
-		})
+	folded := v.folded(it)
+	if b := v.subsButton(it, folded); b != nil {
 		row.Append(b)
 	}
 	full := it.Text
@@ -385,35 +293,8 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		dot.SetVAlign(gtk.AlignStart)
 		row.Append(dot)
 	}
-	if todo.CanResolve(it) {
-		// A task with a Jira task or an MR: a hidden session checks whether it is done. Other
-		// tasks have none (the menu starts a session for any). While it checks, a spinner; when
-		// it found the task not done, a button that checks again.
-		why, _ := v.list.NotDoneWhy(it)
-		var start gtk.Widgetter
-		switch {
-		case v.list.Checking(it):
-			s := gtk.NewSpinner()
-			s.Start()
-			s.SetTooltipText("Checking whether this is done…")
-			s.AddCSSClass("todo-checking")
-			s.SetVAlign(gtk.AlignStart)
-			start = s
-		case why != "":
-			b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to check again (a double click on the task starts a session for it)",
-				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
-			b.AddCSSClass("todo-go")
-			b.AddCSSClass("todo-not-done-go")
-			b.SetVAlign(gtk.AlignStart)
-			start = b
-		default:
-			b := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)",
-				func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) })
-			b.AddCSSClass("todo-go")
-			b.SetVAlign(gtk.AlignStart)
-			start = b
-		}
-		row.Append(start)
+	if b := v.checkButton(it); b != nil {
+		row.Append(b)
 	}
 	// A double click starts a session for it at once, without asking for details.
 	twice := gtk.NewGestureClick()
@@ -475,6 +356,147 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 	for _, c := range it.Children {
 		v.rows(box, c, full, level+1)
 	}
+}
+
+// taskText is the column of a task's row: its title (with its priority), details, who it is
+// from, links, what it waits for, and why it is not done. ready: what it waited for happened.
+func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
+	title, details := todo.Split(it.Text)
+	text = vbox(2)
+	text.SetHExpand(true)
+	text.SetVAlign(gtk.AlignStart)
+	l := wrapped("")
+	l.SetMarkup(urlMarkup(capital(bare(title))))
+	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
+	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
+		line := hbox(6)
+		chip.SetVAlign(gtk.AlignStart)
+		l.SetHExpand(true)
+		line.Append(chip)
+		line.Append(l)
+		text.Append(line)
+	} else {
+		text.Append(l)
+	}
+	if details = bare(details); details != "" {
+		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
+		d := wrapped("", "todo-more")
+		d.SetMarkup(urlMarkup(capital(details)))
+		d.SetLines(2)
+		d.SetEllipsize(pango.EllipsizeEnd)
+		d.SetTooltipText(capital(details))
+		d.ConnectActivateLink(func(uri string) bool { openLink(uri, d); return true })
+		text.Append(d)
+	}
+	if o := v.list.Origins()[it.ID]; o.Label() != "" {
+		f := label("", "todo-more", "todo-origin")
+		f.SetEllipsize(pango.EllipsizeEnd)
+		f.SetXAlign(0)
+		if o.Link != "" { // a click opens where it came from
+			f.SetMarkup(`<a href="` + markdown.Escape(o.Link) + `">` + markdown.Escape(o.Label()) + `</a>`)
+			f.ConnectActivateLink(func(uri string) bool { openLink(uri, f); return true })
+			f.SetTooltipText("Who asked for it, and how: " + o.Link)
+		} else {
+			f.SetText(o.Label())
+			f.SetTooltipText("Who asked for it, and how")
+		}
+		text.Append(f)
+	}
+	if links := v.links(it.Text); len(links) > 0 { // under the task, a line of their own
+		text.Append(linkRow(links))
+	}
+	if e, ok := v.list.Events()[it.ID]; ok && !it.Done {
+		text.Append(v.eventLine(it, e))
+		ready = !e.Waiting()
+	}
+	if why, at := v.list.NotDoneWhy(it); why != "" {
+		n := label("✗ "+why, "todo-more", "todo-not-done")
+		n.SetEllipsize(pango.EllipsizeEnd)
+		n.SetXAlign(0)
+		n.SetTooltipText("Not done (checked " + at.Format("Mon 2 Jan") + "): " + why + "\nClick to check again; else a session checks after a day.")
+		click := gtk.NewGestureClick()
+		click.ConnectReleased(func(int, float64, float64) {
+			if !v.list.Checking(it) { // once, also on a double click
+				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
+			}
+		})
+		n.AddController(click)
+		n.SetCursorFromName("pointer")
+		text.Append(n)
+	}
+	return text, ready
+}
+
+// folded is whether a task's subtasks are folded away (never while searching).
+func (v *todoView) folded(it *todo.Item) bool {
+	_, has := v.subs[it.ID]
+	return has && slices.Contains(v.list.State.Collapsed, "^"+it.ID) && !v.searching()
+}
+
+// subsButton says how many of a task's subtasks are done (also those not shown); a click folds
+// them away, or shows them. nil: it has none.
+func (v *todoView) subsButton(it *todo.Item, folded bool) *gtk.Button {
+	subs, ok := v.subs[it.ID]
+	if !ok || it.ID == "" {
+		return nil
+	}
+	icon, tip := "pan-down-symbolic", "Subtasks done; click to hide them"
+	if folded {
+		icon, tip = "pan-end-symbolic", "Subtasks done; click to show them"
+	}
+	in := hbox(2)
+	in.Append(label(fmt.Sprintf("%d/%d", subs[0], subs[1]), "numeric"))
+	in.Append(gtk.NewImageFromIconName(icon))
+	b := gtk.NewButton()
+	b.SetChild(in)
+	b.AddCSSClass("flat")
+	b.AddCSSClass("todo-subs")
+	b.SetVAlign(gtk.AlignStart)
+	b.SetTooltipText(tip)
+	b.ConnectClicked(func() {
+		toggleIn(&v.list.State.Collapsed, "^"+it.ID)
+		v.later(v.list.SaveView)
+	})
+	return b
+}
+
+// toggleIn takes key out of list, or puts it in.
+func toggleIn(list *[]string, key string) {
+	if i := slices.Index(*list, key); i >= 0 {
+		*list = slices.Delete(*list, i, i+1)
+	} else {
+		*list = append(*list, key)
+	}
+}
+
+// checkButton is for a task with a Jira task or an MR: a hidden session checks whether it is
+// done. Other tasks have none (the menu starts a session for any). While it checks, a spinner;
+// when it found the task not done, a button that checks again. nil: it can't be checked.
+func (v *todoView) checkButton(it *todo.Item) gtk.Widgetter {
+	if !todo.CanResolve(it) {
+		return nil
+	}
+	check := func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) }
+	why, _ := v.list.NotDoneWhy(it)
+	switch {
+	case v.list.Checking(it):
+		s := gtk.NewSpinner()
+		s.Start()
+		s.SetTooltipText("Checking whether this is done…")
+		s.AddCSSClass("todo-checking")
+		s.SetVAlign(gtk.AlignStart)
+		return s
+	case why != "":
+		b := iconButton("emblem-important-symbolic", "Not done: "+why+"\nClick to check again (a double click on the task starts a session for it)", check)
+		b.AddCSSClass("todo-go")
+		b.AddCSSClass("todo-not-done-go")
+		b.SetVAlign(gtk.AlignStart)
+		return b
+	}
+	b := iconButton("media-playback-start-symbolic", "Check whether this is done: deployed, working and done in Jira (in the background)", check)
+	b.AddCSSClass("todo-go")
+	b.SetVAlign(gtk.AlignStart)
+	return b
 }
 
 // idOf is " ^k3f9", the item's ID as the Terminus MCP's tools know it; "" if it has none.

@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a closed task you reopen tells Claude its old theme, so it goes back there.
 - New: with every source off, it says to turn one on in ⋮ (it said ⚙, which is gone).
 - To Do: drag a task (with its subtasks) or a theme's heading (with its tasks) onto a tab to work on it there. That session gets the same message as a double click, and the task is linked to it.
 - To Do: a theme or task with more than 6 open tasks right under it gets divided at the next update: Claude splits the theme into smaller ones, or puts tasks that belong together under one task, as its subtasks. The app tells Claude where it has to.

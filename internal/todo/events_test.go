@@ -1,8 +1,6 @@
 package todo
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,15 +26,7 @@ func TestParseWhen(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Release 1.2 | on stage\n  - Call the bakery\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, _ := appList(t, "- Shop\n  - Release 1.2 | on stage\n  - Call the bakery\n", true)
 	var happened []Event
 	c.OnEvent = func(e Event) { happened = append(happened, e) }
 	tasks := Parse(c.Text())[0].Children
@@ -86,12 +76,7 @@ func TestEvents(t *testing.T) {
 }
 
 func TestEventAfter(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(target, []byte("- Shop\n  - Release the shop | 1.2 on stage - ABC-1\n  - Tell the shop people\n"), 0o644)
-	c := NewCompiler(&Config{Target: target})
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, _ := testList(t, "- Shop\n  - Release the shop | 1.2 on stage - ABC-1\n  - Tell the shop people\n")
 	tasks := Parse(c.Text())[0].Children
 	release, tell := tasks[0], tasks[1]
 	c.SetEvent(tell.ID, time.Time{}, "", release.ID, "")
@@ -112,12 +97,7 @@ func TestEventAfter(t *testing.T) {
 }
 
 func TestEventEmail(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(target, []byte("- Shop\n  - Agree the fares file | asked Marek\n"), 0o644)
-	c := NewCompiler(&Config{Target: target})
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, _ := testList(t, "- Shop\n  - Agree the fares file | asked Marek\n")
 	task := Parse(c.Text())[0].Children[0]
 	c.SetEvent(task.ID, time.Time{}, "", "", "Fares file for January, to Marek, 15 Dec")
 	e := c.Events()[task.ID]

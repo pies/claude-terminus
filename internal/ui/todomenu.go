@@ -10,7 +10,6 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
-	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/todo"
 )
@@ -20,16 +19,7 @@ import (
 func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme string, compose func()) {
 	pop, box := gtk.NewPopover(), vbox(0, "split-menu")
 	pop.SetHasArrow(false)
-	item := func(text string, f func()) {
-		l := label(text)
-		l.SetEllipsize(pango.EllipsizeEnd)
-		l.SetMaxWidthChars(50)
-		b := gtk.NewButton()
-		b.AddCSSClass("flat")
-		b.SetChild(l)
-		b.ConnectClicked(func() { pop.Popdown(); f() })
-		box.Append(b)
-	}
+	item := func(text string, f func()) { menuRow(pop, box, text, f) }
 	box.Append(v.priorityRow(it, pop.Popdown))
 	box.Append(separator())
 	item("Edit…", func() { v.askEdit(it, theme) })

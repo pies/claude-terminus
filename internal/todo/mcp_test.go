@@ -3,22 +3,13 @@ package todo
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestMCP(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Fix totals | wrong by a cent\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, dir, target := appList(t, "- Shop\n  - Fix totals | wrong by a cent\n", true)
 	task := Parse(c.Text())[0].Children[0].ID
 	c.LinkSession(task, "sess-1")
 
@@ -84,15 +75,7 @@ func TestMCP(t *testing.T) {
 }
 
 func TestMCPOrigin(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, dir, target := appList(t, "- Shop\n  - Fix totals\n", true)
 	t.Setenv(EnvList, target)
 	t.Setenv(EnvSession, "")
 	run := func(calls ...string) string {
@@ -128,18 +111,14 @@ func TestMCPOrigin(t *testing.T) {
 	if out = run(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"x","parent":"zzzz"}}}`); !strings.Contains(out, "no item has the ID zzzz") {
 		t.Error(out)
 	}
+	// Without a theme: on top, said plainly.
+	if out = run(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"Pay the rent"}}}`); !strings.Contains(out, "Added, as ^") || strings.Contains(out, "no theme") {
+		t.Error(out)
+	}
 }
 
 func TestHistory(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n\n- Home\n  - Plants\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, dir, target := appList(t, "- Shop\n  - Fix totals\n\n- Home\n  - Plants\n", false)
 	items := Parse(c.Text())
 	task := items[0].Children[0]
 	if err := c.EditItem(task.ID, "Fix totals | off by a cent", "Shop", "Home", Origin{Who: "Marek", Via: "Slack"}); err != nil {
@@ -174,15 +153,7 @@ func TestPriorities(t *testing.T) {
 	if _, err := ParsePriority("P7"); err == nil {
 		t.Error("P7 is a priority")
 	}
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Fix totals\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, dir, target := appList(t, "- Shop\n  - Fix totals\n", false)
 	task := Parse(c.Text())[0].Children[0]
 	t.Setenv(EnvList, target)
 	t.Setenv(EnvSession, "")

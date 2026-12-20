@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"iter"
 	"os"
 	"strings"
@@ -66,19 +65,20 @@ func runningIn(convs iter.Seq[*Conversation]) string {
 			counts[t.Kind]++
 		}
 	}
+	return runningText(working, counts)
+}
+
+// runningText is "Claude works in 2 sessions. 1 agent, 3 shells run in the background."
+func runningText(working int, counts map[string]int) string {
 	var parts []string
 	for _, k := range []string{"agent", "monitor", "shell", "task", "workflow"} {
-		if n := counts[k]; n == 1 {
-			parts = append(parts, "1 "+k)
-		} else if n > 1 {
-			parts = append(parts, fmt.Sprintf("%d %ss", n, k))
+		if n := counts[k]; n > 0 {
+			parts = append(parts, plural(n, k))
 		}
 	}
 	var out []string
-	if working == 1 {
-		out = append(out, "Claude works in 1 session.")
-	} else if working > 1 {
-		out = append(out, fmt.Sprintf("Claude works in %d sessions.", working))
+	if working > 0 {
+		out = append(out, "Claude works in "+plural(working, "session")+".")
 	}
 	if len(parts) > 0 {
 		run := " runs"

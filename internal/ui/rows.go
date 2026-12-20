@@ -40,6 +40,19 @@ func label(text string, css ...string) *gtk.Label {
 	return l
 }
 
+// menuRow is a row of a popover's menu: a flat button that closes the popover, then does f.
+func menuRow(pop *gtk.Popover, box *gtk.Box, text string, f func()) *gtk.Button {
+	l := label(text)
+	l.SetEllipsize(pango.EllipsizeEnd)
+	l.SetMaxWidthChars(50)
+	b := gtk.NewButton()
+	b.AddCSSClass("flat")
+	b.SetChild(l)
+	b.ConnectClicked(func() { pop.Popdown(); f() })
+	box.Append(b)
+	return b
+}
+
 func wrapped(text string, css ...string) *gtk.Label {
 	l := label(text, css...)
 	l.SetWrap(true)

@@ -268,33 +268,12 @@ func (w *Window) newTodoView() *todoView {
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
 
-	// Adding a task is a button with its field in a popover below it.
-	v.entry.SetPlaceholderText("Add a task")
-	v.entry.AddCSSClass("todo-add")
-	v.entry.SetWidthChars(34)
-	v.entry.SetTooltipText("Enter adds it; Claude then puts it where it belongs")
-	addPop := gtk.NewPopover()
-	addPop.SetChild(v.entry)
-	v.entry.ConnectActivate(func() {
-		text := strings.TrimSpace(v.entry.Text())
-		v.entry.SetText("")
-		if text != "" {
-			list.Add(text)
-		}
-		addPop.Popdown()
-	})
-	v.add = gtk.NewMenuButton()
-	v.add.SetIconName("ct-add-symbolic")
-	v.add.SetTooltipText("Add a task")
-	v.add.SetPopover(addPop)
+	v.add = v.addButton()
 	// The search: a field in the header, in the room that is left; narrow, a button.
 	v.searchSw = newSearchSwitch(v.search, "Search (Ctrl+F)", 260, nil)
 	v.search.SetTooltipText("Search (Ctrl+F); Esc ends it")
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.searchSw.btn.Popdown(); v.Focus() })
-	addPop.SetHAlign(gtk.AlignStart)     // it is near the left edge: it opens to the right
-	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All
-	v.add.SetVAlign(gtk.AlignCenter)
 
 	// While the list updates, a spinner at the start of the line that says so.
 	v.spinner.SetVisible(false)
@@ -304,108 +283,10 @@ func (w *Window) newTodoView() *todoView {
 	statusRow.Append(v.spinner)
 	statusRow.Append(v.status)
 	bar := hbox(8, "todo-bar")
-	// The themes button: a click shows the themes' list at the left of the list, or hides it;
-	// pointing at it a second, while that list is hidden, shows them in a popover.
-	v.themesBtn = gtk.NewButtonFromIconName("view-list-symbolic")
-	v.themesBtn.AddCSSClass("flat")
-	// No tooltip: it would come before the popover, and cover it.
-	v.themesBtn.SetVAlign(gtk.AlignCenter)
-	themesPop, themesList := gtk.NewPopover(), vbox(0, "todo-nav")
-	themesPop.SetChild(themesList)
-	themesPop.SetHAlign(gtk.AlignStart)
-	themesPop.SetAutohide(false) // it shows on pointing: it must not take the pointer
-	themesPop.SetParent(v.themesBtn)
-	v.ConnectDestroy(themesPop.Unparent)
-	hovering, inPop := 0, false // hovering: which pointing it is, 0 for none
-	closeSoon := func() {
-		after(400, func() bool {
-			if hovering == 0 && !inPop {
-				themesPop.Popdown()
-			}
-			return false
-		})
-	}
-	hover := gtk.NewEventControllerMotion()
-	hover.ConnectEnter(func(float64, float64) {
-		hovering++
-		n := hovering
-		after(1000, func() bool {
-			if hovering == n && !list.State.ShowNav {
-				themesPop.Popup()
-			}
-			return false
-		})
-	})
-	hover.ConnectLeave(func() { hovering = 0; closeSoon() })
-	v.themesBtn.AddController(hover)
-	inside := gtk.NewEventControllerMotion()
-	inside.ConnectEnter(func(float64, float64) { inPop = true })
-	inside.ConnectLeave(func() { inPop = false; closeSoon() })
-	themesPop.AddController(inside)
-	themesPop.ConnectShow(func() {
-		for c := themesList.FirstChild(); c != nil; c = themesList.FirstChild() {
-			themesList.Remove(c)
-		}
-		for i, name := range v.navNames {
-			i := i
-			line := hbox(12)
-			l := label(name)
-			l.SetHExpand(true)
-			l.SetXAlign(0)
-			l.SetEllipsize(pango.EllipsizeEnd)
-			l.SetMaxWidthChars(30)
-			line.Append(l)
-			line.Append(label(fmt.Sprint(v.navCounts[i]), "numeric", "todo-nav-count"))
-			b := gtk.NewButton()
-			b.AddCSSClass("flat")
-			b.SetChild(line)
-			if i < len(v.here) && v.here[i].HasCSSClass("here") {
-				b.AddCSSClass("here")
-			}
-			b.ConnectClicked(func() {
-				themesPop.Popdown()
-				if i < len(v.navGo) {
-					v.navGo[i]() // as a click in the side list
-				}
-			})
-			themesList.Append(b)
-		}
-	})
+	themesPop, stopHover := v.themesButton()
 	v.sortHere = v.sortButton()
-	more := gtk.NewMenuButton() // the list's own options
-	v.more = more
-	more.SetIconName("view-more-symbolic")
-	more.SetTooltipText("Options")
-	more.AddCSSClass("flat")
-	more.SetVAlign(gtk.AlignCenter)
-	more.SetCreatePopupFunc(func(b *gtk.MenuButton) {
-		pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-		done := gtk.NewCheckButtonWithLabel("Show Done Tasks")
-		done.SetTooltipText("Done tasks too, and those closed in the last 7 days")
-		done.SetActive(!v.list.State.HideDone)
-		done.ConnectToggled(func() {
-			if hide := !done.Active(); hide != v.list.State.HideDone {
-				v.list.State.HideDone = hide
-				idle(v.list.SaveView)
-			}
-		})
-		done.AddCSSClass("todo-menu-check")
-		items.Append(done)
-		items.Append(separator())
-		v.menuItems(func(text string, f func()) *gtk.Button {
-			btn := gtk.NewButton()
-			l := label(text)
-			l.SetXAlign(0)
-			btn.SetChild(l)
-			btn.AddCSSClass("flat")
-			btn.ConnectClicked(func() { pop.Popdown(); f() })
-			items.Append(btn)
-			return btn
-		})
-		pop.SetChild(items)
-		b.SetPopover(pop)
-	})
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.searchSw.box, more} {
+	v.more = v.optionsButton()
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.searchSw.box, v.more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -460,7 +341,7 @@ func (w *Window) newTodoView() *todoView {
 	}
 	showNav()
 	v.themesBtn.ConnectClicked(func() {
-		hovering = 0
+		stopHover()
 		themesPop.Popdown()
 		list.State.ShowNav = !list.State.ShowNav
 		showNav()
@@ -472,33 +353,7 @@ func (w *Window) newTodoView() *todoView {
 	adj.ConnectValueChanged(v.showPlace)
 	adj.ConnectChanged(func() { idle(v.showPlace) }) // where they are is known after the layout
 
-	open, seen := true, -1
-	ticks := 0
-	v.ConnectDestroy(func() { open = false })
-	after(1000, func() bool {
-		if !open || v.win == nil && ticks > 5 {
-			return false // it is no longer in a window
-		}
-		if now := list.Version(); now != seen {
-			seen = now
-			v.render()
-		}
-		v.feed.update()
-		if ticks++; ticks%30 == 3 {
-			list.Look()
-			v.showStatus()
-			if q, ok := list.NextResolve(time.Now()); ok {
-				v.startCheck(q) // a task that may be done: a session checks it
-			}
-			for _, e := range list.DueEvents(time.Now()) { // a time came
-				v.app.eventHappened(list, e)
-			}
-			if q, ok := list.NextEventCheck(time.Now()); ok {
-				v.startCheck(q) // has what a task waits for happened?
-			}
-		}
-		return true
-	})
+	v.tick()
 	v.render()
 	return v
 }
@@ -516,16 +371,6 @@ func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.se
 func (v *todoView) headParts() []toolPart {
 	return []toolPart{{"themes", "Themes", v.themesBtn}, {"add", "Add", v.add}, {"sort", "Sort", v.sortHere},
 		{"search", "Search", v.searchSw.box}, {"options", "Options", v.more}}
-}
-
-// menuItems are the list's own options, in its ⋮ menu.
-func (v *todoView) menuItems(item func(text string, f func()) *gtk.Button) {
-	list := v.list
-	refresh := item("Update Now", list.Refresh)
-	refresh.SetTooltipText("Read Jira, the notes and the sessions again")
-	refresh.SetSensitive(!list.Paused() && !list.Busy())
-	item("Open My Notes", func() { openPath(list.Source, 0, v) })
-	item("Undo Last Update", list.Undo).SetSensitive(list.CanUndo())
 }
 
 func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
@@ -595,12 +440,6 @@ func (v *todoView) mcpStatus() (short, long string) {
 		return session
 	}
 	verb := map[string]string{"todo_list": "read the list", "todo_add": "added", "todo_update": "changed", "todo_done": "ticked", "todo_wait": "set what waits"}
-	plural := func(n int, one string) string {
-		if n == 1 {
-			return "1 " + one
-		}
-		return fmt.Sprintf("%d %ss", n, one)
-	}
 	var said []string
 	if n := len(act.Sessions); n > 0 {
 		said = append(said, plural(n, "session"))
@@ -673,21 +512,6 @@ func (v *todoView) render() {
 		items = openOnly(items)
 	}
 	items = v.sorted(withOthers(items))
-	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
-		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, t.State.NotDone)
-	for _, it := range items {
-		shown += "|" + it.Text
-		for _, c := range it.Children {
-			shown += "," + c.Text
-		}
-	}
-	for _, i := range t.Issues {
-		shown += i.Key + i.Status.Name
-	}
-	shown += fmt.Sprint(t.Events(), t.Origins(), t.Priorities())
-	for c := range v.app.conversations() { // the sessions of tasks
-		shown += c.S.ID + c.taskShown
-	}
 	// The task of the tab that shows is marked.
 	was := v.current
 	v.current = ""
@@ -696,7 +520,7 @@ func (v *todoView) render() {
 			v.current = v.list.TaskOf(c.S.ID)
 		}
 	}
-	shown += "@" + v.current
+	shown := v.signature(text, items, checks, questions, closed, terms)
 	if shown == v.shown {
 		return
 	}
@@ -716,51 +540,24 @@ func (v *todoView) render() {
 			takeApart(c)
 		}
 	}
-	// What Claude asks or checks about a task goes with the task, in a frame under it. What
-	// is about no task shown goes at the top.
-	type ask struct {
-		item string
-		make func(framed bool) gtk.Widgetter
-	}
-	var asks []ask
-	for _, k := range checks {
-		asks = append(asks, ask{v.taskOfAsk(items, k.ID, k.About), func(f bool) gtk.Widgetter { return v.check(k, f) }})
-	}
-	for _, q := range questions {
-		asks = append(asks, ask{v.taskOfAsk(items, "", q.About), func(f bool) gtk.Widgetter { return v.question(q, f) }})
-	}
-	v.asks, v.placed = map[string][]func() gtk.Widgetter{}, map[string]bool{}
-	for _, a := range asks {
-		if a.item != "" {
-			v.asks[a.item] = append(v.asks[a.item], func() gtk.Widgetter { return a.make(true) })
-		}
-	}
+	unplaced := v.placeAsks(items, checks, questions)
 	type part struct {
 		w     gtk.Widgetter
 		name  string
 		count int
 	}
-	var parts []part
-	var loose []*todo.Item // top-level items without subitems go together, without a heading
-	flush := func() {
-		if len(loose) > 0 {
-			parts = append(parts, part{v.theme(nil, loose), "", 0})
-			loose = nil
-		}
-	}
-	for _, it := range items {
-		if len(it.Children) == 0 {
-			loose = append(loose, it)
+	var parts []part // made before the asks are shown: a task frames those about it
+	for _, g := range groupThemes(items) {
+		if g.theme == nil {
+			parts = append(parts, part{v.theme(nil, g.items), "", 0})
 			continue
 		}
-		flush()
-		name, _, _ := strings.Cut(it.Text, " - ")
-		parts = append(parts, part{v.theme(it, it.Children), capital(name), it.Open()})
+		name, _, _ := strings.Cut(g.theme.Text, " - ")
+		parts = append(parts, part{v.theme(g.theme, g.items), capital(name), g.theme.Open()})
 	}
-	flush()
 	top := 0
 	box := vbox(0, "todo-asks")
-	for _, a := range asks {
+	for _, a := range unplaced {
 		if !v.placed[a.item] {
 			box.Append(a.make(false))
 			top++
@@ -777,11 +574,7 @@ func (v *todoView) render() {
 		for _, line := range t.State.Changes {
 			box.Append(wrapped(line, "todo-quiet"))
 		}
-		title := fmt.Sprintf("%d changes in the last update", n)
-		if n == 1 {
-			title = "1 change in the last update"
-		}
-		v.body.Append(fold(title, box))
+		v.body.Append(fold(plural(n, "change")+" in the last update", box))
 	}
 	for _, p := range parts {
 		v.body.Append(p.w)
@@ -795,13 +588,7 @@ func (v *todoView) render() {
 		v.addNav(box, "Closed", len(closed))
 	}
 	if len(items) == 0 && len(closed) == 0 {
-		empty := "Nothing here yet. Claude makes the list at the first update."
-		if len(terms) > 0 {
-			empty = "Nothing found"
-		} else if all > 0 {
-			empty = "Everything is done"
-		}
-		l := gtk.NewLabel(empty)
+		l := gtk.NewLabel(emptyText(len(terms) > 0, all > 0))
 		l.AddCSSClass("dim-label")
 		l.SetMarginTop(40)
 		v.body.Append(l)
@@ -826,6 +613,91 @@ func (v *todoView) render() {
 			return false
 		})
 	}
+}
+
+// signature is all that the list shows, to draw it again only when that changed.
+func (v *todoView) signature(text string, items []*todo.Item, checks []todo.Check, questions []todo.Question, closed []todo.Entry, terms []string) string {
+	t := v.list
+	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
+		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, t.State.NotDone)
+	for _, it := range items { // in the order they show
+		shown += "|" + it.Text
+		for _, c := range it.Children {
+			shown += "," + c.Text
+		}
+	}
+	for _, i := range t.Issues {
+		shown += i.Key + i.Status.Name
+	}
+	shown += fmt.Sprint(t.Events(), t.Origins(), t.Priorities())
+	for c := range v.app.conversations() { // the sessions of tasks
+		shown += c.S.ID + c.taskShown
+	}
+	return shown + "@" + v.current
+}
+
+// shownAsk is something Claude asks, or a check of it, about a task (item: its ID) or none.
+type shownAsk struct {
+	item string
+	make func(framed bool) gtk.Widgetter
+}
+
+// placeAsks puts what Claude asks or checks about a task with the task, in a frame under it
+// (v.asks, for the rows). It gives them all: those whose task doesn't show go at the top.
+func (v *todoView) placeAsks(items []*todo.Item, checks []todo.Check, questions []todo.Question) []shownAsk {
+	var asks []shownAsk
+	for _, k := range checks {
+		asks = append(asks, shownAsk{v.taskOfAsk(items, k.ID, k.About), func(f bool) gtk.Widgetter { return v.check(k, f) }})
+	}
+	for _, q := range questions {
+		asks = append(asks, shownAsk{v.taskOfAsk(items, "", q.About), func(f bool) gtk.Widgetter { return v.question(q, f) }})
+	}
+	v.asks, v.placed = map[string][]func() gtk.Widgetter{}, map[string]bool{}
+	for _, a := range asks {
+		if a.item != "" {
+			v.asks[a.item] = append(v.asks[a.item], func() gtk.Widgetter { return a.make(true) })
+		}
+	}
+	return asks
+}
+
+// themeGroup is a theme with its tasks, or (theme nil) top-level tasks without subtasks, in a
+// row, which go together without a heading.
+type themeGroup struct {
+	theme *todo.Item
+	items []*todo.Item
+}
+
+func groupThemes(items []*todo.Item) (out []themeGroup) {
+	for _, it := range items {
+		if len(it.Children) > 0 {
+			out = append(out, themeGroup{it, it.Children})
+		} else if n := len(out); n > 0 && out[n-1].theme == nil {
+			out[n-1].items = append(out[n-1].items, it)
+		} else {
+			out = append(out, themeGroup{nil, []*todo.Item{it}})
+		}
+	}
+	return out
+}
+
+// emptyText is what an empty list says: searched, or all done, or not made yet.
+func emptyText(searched, hasItems bool) string {
+	switch {
+	case searched:
+		return "Nothing found"
+	case hasItems:
+		return "Everything is done"
+	}
+	return "Nothing here yet. Claude makes the list at the first update."
+}
+
+// plural is "1 change", "3 changes".
+func plural(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
 }
 
 func fold(title string, child gtk.Widgetter) *gtk.Expander {

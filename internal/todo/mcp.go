@@ -254,143 +254,173 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 	}
 	defer l.close()
 	l.s.who = "session:" + cmp.Or(s.session, "?")
+	c := mcpCall{s, l, name}
 	id := strings.TrimPrefix(strings.TrimSpace(args["id"]), "^")
 	if id == "" && (name == "todo_update" || name == "todo_done" || name == "todo_wait" || name == "todo_get") {
 		if id = s.task(l); id == "" {
 			return "", errors.New("this session was not started for a task: give the item's ID")
 		}
 	}
-	title := func(id string) string {
-		if it := l.item(id); it != nil {
-			t, _ := Split(it.Text)
-			return t
-		}
-		return ""
-	}
-	log := func(item, what string) { l.s.called(s.session, name, item, what) }
 	switch name {
 	case "todo_list":
-		log("", "")
-		text, err := l.text()
-		if err != nil {
-			return "", err
-		}
-		text = withPriorities(withOrigins(text, l.s.origins()), l.s.priorities())
-		if t := s.task(l); t != "" {
-			text = "(This session's task is ^" + t + ".)\n\n" + text
-		}
-		if strings.TrimSpace(text) == "" {
-			text = "The list is empty."
-		}
-		return text, nil
+		return c.list()
 	case "todo_add":
-		var newID string
-		found := true
-		var err error
-		if args["parent"] != "" {
-			newID, err = l.addSub(args["parent"], args["text"])
-		} else {
-			newID, found, err = l.add(args["theme"], args["text"])
-		}
-		if err != nil {
-			return "", err
-		}
-		if p, err := ParsePriority(args["priority"]); err == nil && p > 0 {
-			l.s.setPriority(newID, p)
-		}
-		if o := (Origin{clean(args["from"]), clean(args["via"]), clean(args["link"])}); o.Label() != "" {
-			l.s.setOrigin(newID, o)
-		}
-		log(newID, title(newID))
-		if args["parent"] == "" && args["theme"] != "" && !found {
-			return "Added on top, as ^" + newID + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
-		}
-		return "Added, as ^" + newID + ".", nil
+		return c.add(args)
 	case "todo_update":
-		who, newWho := args["from"]
-		via, newVia := args["via"]
-		link, newLink := args["link"]
-		prio, newPrio := args["priority"]
-		if text := args["text"]; text != "" {
-			err = l.edit(id, text)
-		} else if details, ok := args["details"]; ok {
-			err = l.note(id, details)
-		} else if !newWho && !newVia && !newLink && !newPrio {
-			return "", errors.New("give details, text, from, via, link or priority")
-		} else if l.item(id) == nil {
-			return "", fmt.Errorf("no item has the ID %s", id)
-		}
-		if err != nil {
-			return "", err
-		}
-		if newPrio {
-			p, err := ParsePriority(prio)
-			if err != nil {
-				return "", err
-			}
-			if err := l.s.setPriority(id, p); err != nil {
-				return "", err
-			}
-		}
-		if newWho || newVia || newLink {
-			o := l.s.origins()[id]
-			if newLink {
-				o.Link = clean(link)
-			}
-			if newWho {
-				o.Who = clean(who)
-			}
-			if newVia {
-				o.Via = clean(via)
-			}
-			if err := l.s.setOrigin(id, o); err != nil {
-				return "", err
-			}
-		}
-		log(id, title(id))
-		return "Changed ^" + id + ".", nil
+		return c.update(id, args)
 	case "todo_wait":
-		var at time.Time
-		if until := strings.TrimSpace(args["until"]); until != "" {
-			if at, err = ParseWhen(until, time.Now()); err != nil {
-				return "", err
-			}
-		}
-		if l.item(id) == nil {
-			return "", fmt.Errorf("no item has the ID %s", id)
-		}
-		what := strings.Join(strings.Fields(args["for"]), " ")
-		after := strings.TrimPrefix(strings.TrimSpace(args["after"]), "^")
-		email := clean(args["email"])
-		if after != "" {
-			if after == id {
-				return "", errors.New("a task can't wait for itself")
-			}
-			if a := l.item(after); a == nil {
-				return "", fmt.Errorf("no item has the ID %s", after)
-			}
-		}
-		if at.IsZero() && what == "" && after == "" && email == "" {
-			l.s.clearEvent(id)
-			log(id, title(id))
-			return "^" + id + " waits for nothing now.", nil
-		}
-		if err := l.s.setEvent(Event{Item: id, At: at, What: what, After: after, Email: email}); err != nil {
-			return "", err
-		}
-		log(id, title(id))
-		return "^" + id + " waits for " + l.s.events()[id].Label() + ".", nil
+		return c.wait(id, args)
 	case "todo_get":
-		log(id, title(id))
+		c.log(id)
 		return l.about(id)
 	case "todo_done":
 		if err := l.done(id); err != nil {
 			return "", err
 		}
-		log(id, title(id))
+		c.log(id)
 		return "Ticked ^" + id + ".", nil
 	}
 	return "", errors.New("no tool " + name)
+}
+
+// mcpCall is a call of one of the tools, on the list.
+type mcpCall struct {
+	s    *mcpServer
+	l    *listDB
+	name string
+}
+
+// log keeps that the session called the tool, on an item ("" for none), with its title then.
+func (c mcpCall) log(id string) {
+	title := ""
+	if it := c.l.item(id); it != nil {
+		title, _ = Split(it.Text)
+	}
+	c.l.s.called(c.s.session, c.name, id, title)
+}
+
+func (c mcpCall) list() (string, error) {
+	c.log("")
+	text, err := c.l.text()
+	if err != nil {
+		return "", err
+	}
+	text = withPriorities(withOrigins(text, c.l.s.origins()), c.l.s.priorities())
+	if t := c.s.task(c.l); t != "" {
+		text = "(This session's task is ^" + t + ".)\n\n" + text
+	}
+	if strings.TrimSpace(text) == "" {
+		text = "The list is empty."
+	}
+	return text, nil
+}
+
+func (c mcpCall) add(args map[string]string) (string, error) {
+	var id string
+	found := true
+	var err error
+	if args["parent"] != "" {
+		id, err = c.l.addSub(args["parent"], args["text"])
+	} else {
+		id, found, err = c.l.add(args["theme"], args["text"])
+	}
+	if err != nil {
+		return "", err
+	}
+	if p, err := ParsePriority(args["priority"]); err == nil && p > 0 {
+		c.l.s.setPriority(id, p)
+	}
+	if o := (Origin{clean(args["from"]), clean(args["via"]), clean(args["link"])}); o.Label() != "" {
+		c.l.s.setOrigin(id, o)
+	}
+	c.log(id)
+	if args["theme"] != "" && !found {
+		return "Added on top, as ^" + id + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
+	}
+	return "Added, as ^" + id + ".", nil
+}
+
+// update gives an item new details or text, and who it is from and its priority, of what args has.
+func (c mcpCall) update(id string, args map[string]string) (string, error) {
+	who, newWho := args["from"]
+	via, newVia := args["via"]
+	link, newLink := args["link"]
+	prio, newPrio := args["priority"]
+	var err error
+	if text := args["text"]; text != "" {
+		err = c.l.edit(id, text)
+	} else if details, ok := args["details"]; ok {
+		err = c.l.note(id, details)
+	} else if !newWho && !newVia && !newLink && !newPrio {
+		return "", errors.New("give details, text, from, via, link or priority")
+	} else if c.l.item(id) == nil {
+		return "", fmt.Errorf("no item has the ID %s", id)
+	}
+	if err != nil {
+		return "", err
+	}
+	if newPrio {
+		p, err := ParsePriority(prio)
+		if err != nil {
+			return "", err
+		}
+		if err := c.l.s.setPriority(id, p); err != nil {
+			return "", err
+		}
+	}
+	if newWho || newVia || newLink {
+		o := c.l.s.origins()[id]
+		if newLink {
+			o.Link = clean(link)
+		}
+		if newWho {
+			o.Who = clean(who)
+		}
+		if newVia {
+			o.Via = clean(via)
+		}
+		if err := c.l.s.setOrigin(id, o); err != nil {
+			return "", err
+		}
+	}
+	c.log(id)
+	return "Changed ^" + id + ".", nil
+}
+
+// wait makes an item wait for a time, something to happen, another item, or an email; with
+// none of them, for nothing.
+func (c mcpCall) wait(id string, args map[string]string) (string, error) {
+	var at time.Time
+	if until := strings.TrimSpace(args["until"]); until != "" {
+		var err error
+		if at, err = ParseWhen(until, time.Now()); err != nil {
+			return "", err
+		}
+	}
+	if c.l.item(id) == nil {
+		return "", fmt.Errorf("no item has the ID %s", id)
+	}
+	what := strings.Join(strings.Fields(args["for"]), " ")
+	after := strings.TrimPrefix(strings.TrimSpace(args["after"]), "^")
+	email := clean(args["email"])
+	if after != "" {
+		if after == id {
+			return "", errors.New("a task can't wait for itself")
+		}
+		if c.l.item(after) == nil {
+			return "", fmt.Errorf("no item has the ID %s", after)
+		}
+	}
+	if at.IsZero() && what == "" && after == "" && email == "" {
+		c.l.s.clearEvent(id)
+		c.log(id)
+		return "^" + id + " waits for nothing now.", nil
+	}
+	if err := c.l.s.setEvent(Event{Item: id, At: at, What: what, After: after, Email: email}); err != nil {
+		return "", err
+	}
+	c.log(id)
+	return "^" + id + " waits for " + c.l.s.events()[id].Label() + ".", nil
 }
 
 // clean makes one line of what Claude gives.

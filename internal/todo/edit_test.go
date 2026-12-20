@@ -1,11 +1,8 @@
 package todo
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestMoveTo(t *testing.T) {
@@ -53,15 +50,7 @@ func TestCrowded(t *testing.T) {
 }
 
 func TestAddUnderInCompiler(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`"}`), 0o600)
-	os.WriteFile(target, []byte("- Shop\n  - Release | 1.2 on stage\n  - Logo\n"), 0o644)
-	c := NewCompiler(LoadConfig())
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, _ := appList(t, "- Shop\n  - Release | 1.2 on stage\n  - Logo\n", false)
 	release := Parse(c.Text())[0].Children[0]
 	id, err := c.AddUnder(release, "  Write   the email ")
 	if err != nil {
@@ -97,5 +86,35 @@ func TestCrowdedInMessage(t *testing.T) {
 	// Steps count too: a task with more than 6 subtasks.
 	if got := crowded(Parse("- Shop\n  - Release\n" + strings.Repeat("    - step\n", 7))); len(got) != 1 || got[0] != "- Release (7 open items under it)" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestTickAndReopen(t *testing.T) {
+	c, _, _ := testList(t, "- Shop\n  - Fix totals\n  - Logo\n")
+	fix := Parse(c.Text())[0].Children[0]
+	c.Toggle(fix, "Shop")
+	if !strings.Contains(c.Text(), "  + Fix totals ^"+fix.ID) {
+		t.Fatalf("not ticked: %s", c.Text())
+	}
+	// Claude hears it was ticked, with its theme.
+	if n := len(c.State.Ticked); n != 1 || c.State.Ticked[0].line() != "Shop: Fix totals" {
+		t.Fatalf("%+v", c.State.Ticked)
+	}
+	// Unticked: not done after all, and Claude no longer hears it was.
+	fix = Parse(c.Text())[0].Children[0]
+	c.Toggle(fix, "Shop")
+	if !strings.Contains(c.Text(), "  - Fix totals ^"+fix.ID) || len(c.State.Ticked) != 0 {
+		t.Fatalf("not unticked: %s %+v", c.Text(), c.State.Ticked)
+	}
+	// Something closed comes back on top, as added by the user.
+	c.Reopen(Entry{Text: "Call the bakery", Theme: "Home"})
+	if !strings.HasPrefix(c.Text(), "- Call the bakery ^") || c.State.Added[len(c.State.Added)-1].line() != "Home: Call the bakery" {
+		t.Errorf("%s %+v", c.Text(), c.State.Added)
+	}
+	// A task no longer on the list: nothing changes.
+	before := c.Text()
+	c.Toggle(&Item{Text: "Gone", Line: 99}, "Shop")
+	if c.Text() != before {
+		t.Error("changed for a task not there")
 	}
 }

@@ -454,15 +454,17 @@ func (t *Compiler) Closed() []Entry {
 // Reopen puts a closed thing back on the list.
 func (t *Compiler) Reopen(e Entry) {
 	t.forget(e.Text)
-	t.Add(e.Text)
+	t.add(e.Text, e.Theme) // Claude puts it back under its theme
 }
 
 // Add puts a task at the top; Claude then puts it where it belongs.
-func (t *Compiler) Add(text string) {
+func (t *Compiler) Add(text string) { t.add(text, "") }
+
+func (t *Compiler) add(text, theme string) {
 	if text = strings.Join(strings.Fields(text), " "); text == "" {
 		return
 	}
-	t.State.Added = append(t.State.Added, Entry{Text: text, At: stamp(time.Now())})
+	t.State.Added = append(t.State.Added, Entry{Text: text, Theme: theme, At: stamp(time.Now())})
 	t.save()
 	t.write("- " + text + "\n\n" + t.Text())
 	t.poke()

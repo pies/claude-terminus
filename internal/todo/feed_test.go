@@ -2,8 +2,6 @@ package todo
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,12 +74,7 @@ func TestFeedStore(t *testing.T) {
 }
 
 func newTestCompiler(t *testing.T) *Compiler {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(target, []byte("- Shop\n  - Release the shop\n"), 0o644)
-	c := NewCompiler(&Config{Target: target})
-	c.Changed, c.Post, c.After = func() {}, func(f func()) { f() }, func(time.Duration, func()) {}
+	c, _, _ := testList(t, "- Shop\n  - Release the shop\n")
 	return c
 }
 

@@ -298,16 +298,7 @@ func (tw *toolWindow) setTitle(title string) {
 // menu moves it, or hides it.
 func (tw *toolWindow) menu() *gtk.Popover {
 	pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-	item := func(text string, f func()) *gtk.Button {
-		b := gtk.NewButton()
-		l := label(text)
-		l.SetXAlign(0)
-		b.SetChild(l)
-		b.AddCSSClass("flat")
-		b.ConnectClicked(func() { pop.Popdown(); f() })
-		items.Append(b)
-		return b
-	}
+	item := func(text string, f func()) { menuRow(pop, items, text, f) }
 	for _, p := range placeNames {
 		if p.place.key() == tw.place.key() {
 			continue
