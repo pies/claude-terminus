@@ -132,9 +132,8 @@ func (w *Window) showProject() {
 	if w.vaultBtn != nil {
 		w.showVaultButton()
 	}
-	if w.todoBtn != nil {
-		w.todoBtn.SetVisible(w.todoList() != nil)
-		w.feedBtn.SetVisible(w.todoList() != nil)
+	if w.tools != nil {
+		w.refreshTodo()
 	}
 }
 

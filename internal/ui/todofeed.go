@@ -29,6 +29,7 @@ type feedView struct {
 	options      *gtk.Popover // what to show, while it is open
 	serversShown string       // the sources it shows
 	keepExtra    func()
+	head         *gtk.Box         // its title and buttons: in the New tool window's header
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 	every        time.Duration    // how often it looks now, as of everyAt
 	everyAt      time.Time
@@ -89,7 +90,7 @@ func (v *todoView) newFeed() *feedView {
 	settings.AddCSSClass("flat")
 	settings.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(f.optionsPopover()) })
 	head.Append(settings)
-	f.Append(head)
+	f.head = head
 	f.Append(findRow)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)

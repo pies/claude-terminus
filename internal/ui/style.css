@@ -167,8 +167,7 @@ button.todo-attention { color: @accent_color; }
 .todo-prio-row button.todo-prio-now { background-color: alpha(@accent_bg_color, 0.35); font-weight: bold; }
 .todo-prio-head { margin-top: 0; margin-right: 6px; }
 /* The To Do sidebar's feed: what is new in the sources, under the list. */
-.todo-feed { border-top: 1px solid alpha(currentColor, 0.12); background-color: alpha(@window_fg_color, 0.025); }
-.todo-feed-head { padding: 4px 8px 4px 16px; }
+.todo-feed-head { padding: 0; }
 .todo-feed-title { font-weight: bold; }
 .todo-feed-count { font-size: 0.78em; font-weight: bold; padding: 1px 6px; min-height: 0; border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
 .todo-feed-status { font-size: 0.85em; }
@@ -184,10 +183,21 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-row button.todo-feed-archive { opacity: 0.45; }
 .todo-feed-row:hover button.todo-feed-archive { opacity: 1; }
 /* The agent sidebar, at the right of the panes. */
-.agent-side { border-left: 1px solid alpha(currentColor, 0.12); }
-.agent-head { padding: 8px 8px 8px 14px; border-bottom: 1px solid alpha(currentColor, 0.08); }
 .conv-tool button.conv-agent-show { min-height: 0; min-width: 0; padding: 0 4px; opacity: 0.6; }
 .conv-tool button.conv-agent-show:hover { opacity: 1; }
 /* A feed item's title is a link, but reads as a title. */
 label.todo-feed-item link, label.todo-feed-item link:visited { color: inherit; text-decoration-line: none; }
 label.todo-feed-item link:hover { text-decoration-line: underline; }
+
+/* Tool windows (tools.go) and the bars at the window's edges */
+.tool-window { background-color: @view_bg_color; }
+.tool-head { padding: 3px 4px 3px 14px; min-height: 34px; border-bottom: 1px solid alpha(currentColor, 0.08); }
+.tool-bar { padding: 6px 3px; background-color: @headerbar_bg_color; }
+.tool-bar:first-child { border-right: 1px solid alpha(currentColor, 0.1); }
+.tool-bar:last-child { border-left: 1px solid alpha(currentColor, 0.1); }
+.tool-bar-part { min-height: 8px; }
+.tool-bar.tool-dragging .tool-bar-part { min-height: 48px; border-radius: 6px; background-color: alpha(@accent_bg_color, 0.12); }
+.tool-bar.tool-dragging .tool-bar-part:drop(active) { background-color: alpha(@accent_bg_color, 0.35); }
+button.tool-button { min-width: 30px; min-height: 30px; padding: 0; }
+button.tool-shown { background-color: alpha(currentColor, 0.14); }
+.todo-feed-items > label { margin-left: 16px; margin-right: 16px; }

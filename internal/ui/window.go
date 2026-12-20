@@ -19,11 +19,8 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
-	feedHigh   int  // the height of the To Do sidebar's feed
-	listOn     bool // the sidebar shows the To Do list
-	feedOn     bool // the sidebar shows the feed (New), under the list or alone
-	feedBtn    *gtk.Button
-	agentSplit *gtk.Paned // the panes, and the agent sidebar at their right
+	tools      *tools      // To Do, New and Agent, around the panes
+	feedBtn    *gtk.Button // New's icon in the edge bar
 	agentBox   *gtk.Box
 	agent      *agentView        // the agent it shows, if any
 	onlyAction *gio.SimpleAction // the tab menu's Only Messages
@@ -47,15 +44,9 @@ type Window struct {
 	closing    bool
 	force      bool
 	closeWaits bool // closes once nothing runs
-	// The To Do sidebar (todoside.go)
+	// To Do (todoside.go)
 	todo       *todoView // nil until it is first shown
-	side       *gtk.Paned
-	todoBox    *gtk.Box
-	mainBox    gtk.Widgetter
-	todoRight  bool // at the right, else the left
-	todoWide   int  // its width; 0: todoWidth
-	placing    bool // the sidebar is being put in place: its width is not the user's
-	todoWanted bool // a To Do tab came back from before it was a sidebar
+	todoWanted bool      // a To Do tab came back from before it was a sidebar
 }
 
 func (a *App) newWindow() *Window {
@@ -86,12 +77,6 @@ func (a *App) newWindow() *Window {
 	if a.restartWaits {
 		idle(a.showUpdate)
 	}
-	w.todoBtn = iconButton("checkbox-checked-symbolic", w.app.withKey("To Do", "win.todo"), w.toggleTodo)
-	w.todoBtn.SetVisible(w.todoList() != nil)
-	header.PackEnd(w.todoBtn)
-	w.feedBtn = iconButton("preferences-system-notifications-symbolic", "Show or hide what is new in your mail, chat and Jira", w.toggleFeed)
-	w.feedBtn.SetVisible(w.todoList() != nil)
-	header.PackEnd(w.feedBtn)
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -112,7 +97,9 @@ func (a *App) newWindow() *Window {
 	w.bugBar = newBugBar(w)
 	content.AddTopBar(w.bugBar)
 	w.toasts = adw.NewToastOverlay()
-	w.toasts.SetChild(newCopiedNote(w, w.newSide(w.newAgentSide(w.stack))))
+	w.tools = newTools(w, w.stack)
+	w.newToolWindows()
+	w.toasts.SetChild(newCopiedNote(w, w.tools.root))
 	clearSpanOnPress(w)
 	content.SetContent(w.toasts)
 	w.SetContent(content)
@@ -775,8 +762,7 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		TodoOpen: w.listOn && w.todoBox.Visible(), TodoRight: w.todoRight, TodoWidth: w.todoWide, FeedHeight: w.feedHigh,
-		FeedHidden: !w.feedOn, FeedAlone: w.feedOn && !w.listOn}
+		Tools: w.tools.state()}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -793,18 +779,23 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	w.todoRight, w.todoWide, w.feedHigh = st.TodoRight, st.TodoWidth, st.FeedHeight
-	w.feedOn = st.FeedAlone || st.TodoOpen && !st.FeedHidden
-	w.placeSide()
+	tools := st.Tools
+	if tools == nil {
+		tools = toolsFrom(st)
+	}
+	w.tools.restore(tools)
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())
 		w.stack.SetVisibleChildName("tabs")
 		w.mark()
 	}
-	if st.TodoOpen || w.todoWanted { // or it was a tab
+	for _, id := range tools.Shown {
+		if id != "agent" { // an agent is chosen again
+			w.tools.show(id)
+		}
+	}
+	if w.todoWanted { // it was a tab
 		w.showTodo(false)
-	} else if w.feedOn {
-		w.showSide()
 	}
 	w.showTitle()
 	w.Present()

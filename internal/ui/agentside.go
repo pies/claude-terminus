@@ -10,25 +10,8 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-// The agent sidebar, at the right of the panes: what one of a session's agents does, read from
-// the transcript that Claude Code writes for it, again each second while it changes.
-
-const agentWidth = 420
-
-// newAgentSide makes the place for the agent sidebar, at the right of main.
-func (w *Window) newAgentSide(main gtk.Widgetter) *gtk.Paned {
-	w.agentSplit = gtk.NewPaned(gtk.OrientationHorizontal)
-	w.agentBox = vbox(0, "agent-side")
-	w.agentBox.SetVisible(false)
-	w.agentBox.SetSizeRequest(260, -1)
-	w.agentSplit.SetStartChild(main)
-	w.agentSplit.SetEndChild(w.agentBox)
-	w.agentSplit.SetResizeStartChild(true)
-	w.agentSplit.SetResizeEndChild(false)
-	w.agentSplit.SetShrinkStartChild(false)
-	w.agentSplit.SetShrinkEndChild(false)
-	return w.agentSplit
-}
+// The Agent tool window (tools.go), at the right unless moved: what one of a session's agents
+// does, read from the transcript that Claude Code writes for it, again each second while it shows.
 
 type agentView struct {
 	*gtk.Box
@@ -43,17 +26,19 @@ type agentView struct {
 	shown  bool
 }
 
-// showAgent opens an agent of a session in the sidebar.
+// showAgent opens an agent of a session in the Agent tool window.
 func (w *Window) showAgent(c *Conversation, a claude.Agent) {
+	tw := w.tools.byID["agent"]
 	if w.agent != nil {
 		w.agent.shown = false
-		w.agentBox.Remove(w.agent)
+		tw.body.Remove(w.agent)
 		takeApart(w.agent)
 	}
+	for k := tw.head.FirstChild(); k != nil; k = tw.head.FirstChild() {
+		tw.head.Remove(k)
+	}
 	v := &agentView{Box: vbox(0), w: w, c: c, a: a, list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
-		status: label("", "todo-quiet"), shown: true}
-	head := hbox(8, "agent-head")
-	head.Append(gtk.NewImageFromIconName("system-users-symbolic"))
+		status: label("", "todo-quiet")}
 	texts := vbox(0)
 	texts.SetHExpand(true)
 	title := label(cmp.Or(a.Text, "Agent"), "heading")
@@ -64,12 +49,8 @@ func (w *Window) showAgent(c *Conversation, a claude.Agent) {
 	v.status.SetXAlign(0)
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	texts.Append(v.status)
-	head.Append(texts)
-	closeBtn := iconButton("window-close-symbolic", "Close", w.hideAgent)
-	closeBtn.AddCSSClass("flat")
-	closeBtn.SetVAlign(gtk.AlignCenter)
-	head.Append(closeBtn)
-	v.Append(head)
+	tw.head.Append(texts)
+	tw.setTitle("Agent: " + cmp.Or(a.Text, a.Kind, "an agent"))
 	v.list.SetSelectionMode(gtk.SelectionNone)
 	v.list.AddCSSClass("conv-list")
 	v.list.AddCSSClass("agent-list")
@@ -78,16 +59,26 @@ func (w *Window) showAgent(c *Conversation, a claude.Agent) {
 	v.scroll.SetVExpand(true)
 	v.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	v.Append(v.scroll)
+	v.SetVExpand(true)
 	w.agent = v
-	w.agentBox.Append(v)
-	if !w.agentBox.Visible() {
-		w.agentBox.SetVisible(true)
-		idle(func() {
-			if total := w.agentSplit.Width(); total > 0 {
-				w.agentSplit.SetPosition(max(total/2, total-agentWidth))
-			}
-		})
+	tw.body.Append(v)
+	if w.tools.isShown("agent") {
+		w.resumeAgent()
+	} else {
+		w.tools.show("agent") // which resumes it
 	}
+}
+
+// resumeAgent reads the agent again, each second, while it shows; false: there is none.
+func (w *Window) resumeAgent() bool {
+	v := w.agent
+	if v == nil {
+		return false
+	}
+	if v.shown {
+		return true
+	}
+	v.shown = true
 	v.read()
 	after(1000, func() bool {
 		if !v.shown {
@@ -96,16 +87,19 @@ func (w *Window) showAgent(c *Conversation, a claude.Agent) {
 		v.read()
 		return true
 	})
+	return true
 }
 
-func (w *Window) hideAgent() {
+// pauseAgent stops reading it while it is hidden; its icon brings it back.
+func (w *Window) pauseAgent() {
 	if w.agent != nil {
 		w.agent.shown = false
-		w.agentBox.Remove(w.agent)
-		takeApart(w.agent)
-		w.agent = nil
 	}
-	w.agentBox.SetVisible(false)
+}
+
+// hideAgent hides the Agent tool window.
+func (w *Window) hideAgent() {
+	w.tools.hide("agent")
 	w.refocus()
 }
 

@@ -97,6 +97,7 @@ type windowState struct {
 	FeedHeight int              `json:"feed_height,omitempty"` // of the To Do sidebar's feed
 	FeedHidden bool             `json:"feed_hidden,omitempty"` // the feed is hidden
 	FeedAlone  bool             `json:"feed_alone,omitempty"`  // the sidebar shows the feed without the list
+	Tools      *toolsState      `json:"tools,omitempty"`       // the tool windows: these take the place of the To Do fields
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`
 	Tabs     []tabState `json:"tabs,omitempty"`

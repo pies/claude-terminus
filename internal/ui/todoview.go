@@ -57,8 +57,6 @@ type todoView struct {
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
 	feed              *feedView                         // under the list: what is new in the sources
-	placeFeed         func()                            // gives the feed the height it had
-	showParts         func(list, feed bool)             // shows the list, the feed, or both
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
@@ -112,13 +110,7 @@ func (a *App) todoChanged() {
 	a.todoConfig = nil
 	for _, w := range a.windows {
 		w.showProject()
-		if w.todo != nil && w.todo.list != w.todoList() {
-			shown := w.todoBox.Visible()
-			w.setTodo(nil)
-			if shown {
-				w.showSide()
-			}
-		}
+		w.refreshTodo()
 	}
 	a.Save()
 }
@@ -340,11 +332,6 @@ func (w *Window) newTodoView() *todoView {
 	v.refresh.SetTooltipText("Read Jira, the notes and the sessions again")
 	item("Open My Notes", func() { openPath(list.Source, 0, v) })
 	items.Append(separator())
-	side := item("", func() {
-		if v.win != nil {
-			v.win.moveTodo()
-		}
-	})
 	item("Hide To Do List", func() {
 		if v.win != nil {
 			v.win.hideTodo()
@@ -354,7 +341,6 @@ func (w *Window) newTodoView() *todoView {
 	v.undo = item("Undo Last Update", list.Undo)
 	pop.SetChild(items)
 	pop.ConnectShow(func() {
-		side.Child().(*gtk.Label).SetText(map[bool]string{true: "Move to the Left", false: "Move to the Right"}[v.win != nil && v.win.todoRight])
 		v.undo.SetSensitive(list.CanUndo())
 		v.refresh.SetSensitive(!list.Paused() && !list.Busy())
 	})
@@ -453,48 +439,9 @@ func (w *Window) newTodoView() *todoView {
 	searchRow.SetVisible(false)
 	top.Append(searchRow)
 	column.Append(top)
-	// Below the list, what is new in the sources: a pane of its own, its height kept.
+	// What is new in the sources: the New tool window shows it.
 	v.feed = v.newFeed()
-	split := gtk.NewPaned(gtk.OrientationVertical)
-	split.SetStartChild(over)
-	split.SetEndChild(v.feed)
-	split.SetResizeStartChild(true)
-	split.SetResizeEndChild(false)
-	split.SetShrinkStartChild(false)
-	split.SetShrinkEndChild(false)
-	split.SetVExpand(true)
-	v.feed.SetSizeRequest(-1, 90)
-	placed := false
-	v.placeFeed = func() {
-		placed = false // what it is until then is not the user's
-		after(100, func() bool {
-			h := 260
-			if v.win != nil && v.win.feedHigh > 0 {
-				h = v.win.feedHigh
-			}
-			if total := split.Height(); total > 0 {
-				split.SetPosition(max(120, total-h))
-			}
-			placed = true
-			return false
-		})
-	}
-	split.ConnectMap(v.placeFeed)
-	v.showParts = func(list, feed bool) {
-		top.SetVisible(list)
-		over.SetVisible(list)
-		v.feed.SetVisible(feed)
-		if list && feed && split.Mapped() {
-			v.placeFeed() // at the height it had
-		}
-	}
-	split.NotifyProperty("position", func() {
-		if total := split.Height(); placed && total > 0 && v.win != nil && v.feed.Visible() && over.Visible() {
-			v.win.feedHigh = total - split.Position()
-			v.app.Save()
-		}
-	})
-	column.Append(split)
+	column.Append(over)
 	bin := adw.NewBreakpointBin()
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
