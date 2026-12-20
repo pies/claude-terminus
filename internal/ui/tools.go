@@ -64,11 +64,11 @@ type toolWindow struct {
 	frame           *gtk.Box // the header and the body
 	head            *gtk.Box // the header's own part: title and actions
 	body            *gtk.Box
-	btn             *gtk.Button                                        // in an edge bar
-	available       func() bool                                        // whether it has an icon (To Do: a list; an agent: one chosen)
-	prepare         func() bool                                        // before it shows; false: it can't
-	hidden          func()                                             // after it was hidden
-	extra           func(item func(text string, f func()) *gtk.Button) // its own items, on top of its menu
+	btn             *gtk.Button     // in an edge bar
+	available       func() bool     // whether it has an icon (To Do: a list; an agent: one chosen)
+	prepare         func() bool     // before it shows; false: it can't
+	hidden          func()          // after it was hidden
+	layout          *gtk.MenuButton // in the header: where it is (its icon), and moving or hiding it
 }
 
 type tools struct {
@@ -235,13 +235,13 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 	tw.head.SetHExpand(true)
 	row := hbox(4, "tool-head")
 	row.Append(tw.head)
-	menu := gtk.NewMenuButton()
-	menu.SetIconName("view-more-symbolic")
-	menu.SetTooltipText("Move or hide " + title)
-	menu.AddCSSClass("flat")
-	menu.SetVAlign(gtk.AlignCenter)
-	menu.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(tw.menu()) })
-	row.Append(menu)
+	tw.layout = gtk.NewMenuButton()
+	tw.layout.SetTooltipText("Move or hide " + title)
+	tw.layout.AddCSSClass("flat")
+	tw.layout.SetVAlign(gtk.AlignCenter)
+	tw.layout.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(tw.menu()) })
+	tw.showPlace()
+	row.Append(tw.layout)
 	tw.frame.Append(row)
 	tw.body.SetVExpand(true)
 	tw.frame.Append(tw.body)
@@ -265,6 +265,12 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 	return tw
 }
 
+// showPlace gives the layout button the icon of where it is.
+func (tw *toolWindow) showPlace() {
+	icon := map[string]string{"left": "sidebar-show-symbolic", "right": "sidebar-show-right-symbolic"}[tw.place.Side]
+	tw.layout.SetIconName(cmp.Or(icon, "view-dual-symbolic"))
+}
+
 // setTitle names it: its icon's tooltip, and its menu.
 func (tw *toolWindow) setTitle(title string) {
 	tw.title = title
@@ -283,10 +289,6 @@ func (tw *toolWindow) menu() *gtk.Popover {
 		b.ConnectClicked(func() { pop.Popdown(); f() })
 		items.Append(b)
 		return b
-	}
-	if tw.extra != nil {
-		tw.extra(item)
-		items.Append(separator())
 	}
 	for _, p := range placeNames {
 		if p.place.key() == tw.place.key() {
@@ -462,6 +464,7 @@ func (t *tools) move(id string, place toolPlace, i int) {
 	}
 	others = slices.Insert(others, i, tw)
 	tw.place = toolPlace{Side: place.Side, Second: place.Second}
+	tw.showPlace()
 	for n, o := range others {
 		o.place.Order = n
 	}

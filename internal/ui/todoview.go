@@ -364,7 +364,27 @@ func (w *Window) newTodoView() *todoView {
 	v.themesBtn.SetPopover(themesPop)
 	v.themesBtn.SetVAlign(gtk.AlignCenter)
 	v.sortHere = v.sortButton()
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search} {
+	more := gtk.NewMenuButton() // the list's own options
+	more.SetIconName("view-more-symbolic")
+	more.SetTooltipText("Options")
+	more.AddCSSClass("flat")
+	more.SetVAlign(gtk.AlignCenter)
+	more.SetCreatePopupFunc(func(b *gtk.MenuButton) {
+		pop, items := gtk.NewPopover(), vbox(0, "split-menu")
+		v.menuItems(func(text string, f func()) *gtk.Button {
+			btn := gtk.NewButton()
+			l := label(text)
+			l.SetXAlign(0)
+			btn.SetChild(l)
+			btn.AddCSSClass("flat")
+			btn.ConnectClicked(func() { pop.Popdown(); f() })
+			items.Append(btn)
+			return btn
+		})
+		pop.SetChild(items)
+		b.SetPopover(pop)
+	})
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -490,7 +510,7 @@ func (v *todoView) startSearch()    { v.search.GrabFocus() }
 func (v *todoView) searching() bool { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.search.Text())) }
 
-// menuItems are the list's own items in the To Do tool window's ⋮ menu.
+// menuItems are the list's own options, in its ⋮ menu.
 func (v *todoView) menuItems(item func(text string, f func()) *gtk.Button) {
 	list := v.list
 	refresh := item("Update Now", list.Refresh)

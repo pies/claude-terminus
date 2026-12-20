@@ -1,7 +1,5 @@
 package ui
 
-import "github.com/diamondburned/gotk4/pkg/gtk/v4"
-
 // To Do and New are tool windows (tools.go): To Do at the left's top, New under it, unless the
 // user put them elsewhere. Their icons in the edge bar (and Ctrl+Shift+K, win.todo, for To Do)
 // show them and hide them. Hidden, the list keeps being updated, as an open tab was.
@@ -17,11 +15,6 @@ func (w *Window) newToolWindows() {
 	list.head.Append(title)
 	list.available = func() bool { return w.todoList() != nil }
 	list.prepare = w.ensureTodo
-	list.extra = func(item func(string, func()) *gtk.Button) {
-		if w.todo != nil {
-			w.todo.menuItems(item)
-		}
-	}
 	feed := t.add("feed", "New: what is new in your mail, chat and Jira", "preferences-system-notifications-symbolic", toolPlace{Side: "left", Second: true})
 	feed.available = list.available
 	feed.prepare = w.ensureTodo

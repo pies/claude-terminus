@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Tool windows: the header's menu is only about layout (Move to …, Hide). Its icon now shows where the window is: left, right or bottom. Each window's own options are in its ⋮: To Do's (Update Now, Open My Notes, Undo Last Update) are in its bar again, and New's ⚙ is now a ⋮.
 - Tool windows: the — (hide) button in their headers is gone. The icon in the edge bar and Hide in the ⋮ menu do the same.
 - Tool windows: a side's width (and the split between its halves) is kept again. It used to be cut to fit while the window was still opening, and the cut width was saved as if you had chosen it. Now only a drag of a divider is saved, and a kept width waits until the window has room for it. A side saved at the minimum width (220) starts at its default again.
 - Tool windows: you can drop a dragged icon or header onto the panes, at the side where the window should go, and a frame shows where it lands. To Do has one ⋮ menu, in its header, with Update Now, Open My Notes and Undo Last Update above Move to. New's status ("Looked at 14:05") moved to a line under its header, so the header has room. The agent you were watching comes back after a restart, if its session is still open.
