@@ -1126,6 +1126,7 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 			pop.Popup()
 		})
 		top.AddController(menu)
+		v.dragTask(top, theme, "")
 		box.Append(top)
 		if folded {
 			return box
@@ -1439,6 +1440,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		v.taskMenu(row, x, y, it, theme, compose)
 	})
 	row.AddController(menu)
+	v.dragTask(row, it, theme)
 	if asks := v.asks[it.ID]; v.composing == full || it.ID != "" && len(asks) > 0 {
 		// The task and what Claude asks about it, checks for it or starts on it are one
 		// frame, the task at its top.

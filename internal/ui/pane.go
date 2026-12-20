@@ -72,6 +72,7 @@ func (w *Window) newPane() *pane {
 	p.bar.SetAutohide(false)
 	p.bar.SetExpandTabs(true) // long titles fit
 	p.bar.SetEndActionWidget(p.buttons())
+	p.takeTasks()
 	p.SetSizeRequest(200, 120)
 	p.Append(p.bar)
 	p.Append(p.view)
