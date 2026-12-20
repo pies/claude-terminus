@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
-	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -37,6 +37,7 @@ type toolsState struct {
 	Sizes  map[string]int       `json:"sizes,omitempty"`  // of a side's area, and ".split": of its second half
 	Agent  *agentRef            `json:"agent,omitempty"`  // the agent the Agent tool window shows
 	Hidden map[string][]string  `json:"hidden,omitempty"` // what of a tool window's header the user hid
+	Order  map[string][]string  `json:"order,omitempty"`  // the order the user gave its header
 }
 
 // toolPart is something in a tool window's header that the user may hide.
@@ -89,6 +90,7 @@ type tools struct {
 	edges   [2]*gtk.Box           // the bars at the left and at the right
 	sizes   map[string]int
 	hidden  map[string]map[string]bool // by tool window, the parts of its header the user hid
+	order   map[string][]string        // by tool window, the order of the parts of its header
 	placing bool
 	root    *gtk.Box
 	zone    *gtk.Box // over the panes while a tool window is dragged: a drop there puts it at that side
@@ -99,7 +101,7 @@ type tools struct {
 func newTools(w *Window, center gtk.Widgetter) *tools {
 	t := &tools{w: w, byID: map[string]*toolWindow{}, slots: map[string]*gtk.Box{}, areas: map[string]*gtk.Paned{},
 		outer: map[string]*gtk.Paned{}, bars: map[string]*gtk.Box{}, sizes: map[string]int{},
-		hidden: map[string]map[string]bool{}}
+		hidden: map[string]map[string]bool{}, order: map[string][]string{}}
 	for _, p := range placeNames {
 		slot := vbox(0, "tool-slot")
 		slot.SetVisible(false)
@@ -313,15 +315,11 @@ func (tw *toolWindow) menu() *gtk.Popover {
 		if parts := tw.parts(); len(parts) > 0 {
 			head := label("Show in Header", "heading", "tool-menu-heading")
 			head.SetXAlign(0)
+			head.SetTooltipText("Untick to hide; drag ⠿ to change the order")
 			items.Append(head)
-			for _, p := range parts {
-				c := gtk.NewCheckButtonWithLabel(p.name)
-				c.AddCSSClass("todo-menu-check")
-				c.SetActive(!tw.t.hidden[tw.id][p.key])
-				key := p.key
-				c.ConnectToggled(func() { tw.t.hidePart(tw, key, !c.Active()) })
-				items.Append(c)
-			}
+			rows := vbox(0)
+			items.Append(rows)
+			tw.fillPartRows(rows)
 			items.Append(separator())
 		}
 	}
@@ -600,6 +598,80 @@ func (t *tools) update() {
 	}
 }
 
+// fillPartRows makes a row for each part of the header, in its order: a handle to drag it to
+// another place, and a tick to show it or hide it.
+func (tw *toolWindow) fillPartRows(rows *gtk.Box) {
+	t := tw.t
+	for c := rows.FirstChild(); c != nil; c = rows.FirstChild() {
+		rows.Remove(c)
+	}
+	for _, p := range t.ordered(tw) {
+		key := p.key
+		row := hbox(2, "tool-part-row")
+		grip := gtk.NewImageFromIconName("list-drag-handle-symbolic")
+		grip.AddCSSClass("dim-label")
+		grip.SetCursorFromName("grab")
+		row.Append(grip)
+		c := gtk.NewCheckButtonWithLabel(p.name)
+		c.AddCSSClass("todo-menu-check")
+		c.SetHExpand(true)
+		c.SetActive(!t.hidden[tw.id][key])
+		c.ConnectToggled(func() { t.hidePart(tw, key, !c.Active()) })
+		row.Append(c)
+		drag := gtk.NewDragSource()
+		drag.SetActions(gdk.ActionMove)
+		drag.ConnectPrepare(func(x, y float64) *gdk.ContentProvider {
+			return gdk.NewContentProviderForValue(glib.NewValue("part:" + key))
+		})
+		row.AddController(drag)
+		drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
+		drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
+			s, _ := v.GoValue().(string)
+			if len(s) < 6 || s[:5] != "part:" || s[5:] == key {
+				return false
+			}
+			t.movePart(tw, s[5:], key, y > float64(row.Height())/2)
+			idle(func() { tw.fillPartRows(rows) })
+			return true
+		})
+		row.AddController(drop)
+		rows.Append(row)
+	}
+}
+
+// ordered are the parts of a tool window's header in the order the user gave them.
+func (t *tools) ordered(tw *toolWindow) []toolPart {
+	parts := tw.parts()
+	at := func(key string) int {
+		if i := slices.Index(t.order[tw.id], key); i >= 0 {
+			return i
+		}
+		return len(t.order[tw.id]) + slices.IndexFunc(parts, func(p toolPart) bool { return p.key == key })
+	}
+	slices.SortStableFunc(parts, func(a, b toolPart) int { return at(a.key) - at(b.key) })
+	return parts
+}
+
+// movePart puts a part of the header before another one, or after it.
+func (t *tools) movePart(tw *toolWindow, key, by string, after bool) {
+	var keys []string
+	for _, p := range t.ordered(tw) {
+		if p.key != key {
+			keys = append(keys, p.key)
+		}
+	}
+	i := slices.Index(keys, by)
+	if i < 0 {
+		return
+	}
+	if after {
+		i++
+	}
+	t.order[tw.id] = slices.Insert(keys, i, key)
+	t.showParts(tw)
+	t.w.app.Save()
+}
+
 // hidePart hides a part of a tool window's header, or shows it again.
 func (t *tools) hidePart(tw *toolWindow, key string, hide bool) {
 	if t.hidden[tw.id] == nil {
@@ -619,8 +691,45 @@ func (t *tools) showParts(tw *toolWindow) {
 	if tw.parts == nil {
 		return
 	}
-	for _, p := range tw.parts() {
+	parts := t.ordered(tw)
+	for _, p := range parts {
 		gtk.BaseWidget(p.w).SetVisible(!t.hidden[tw.id][p.key])
+	}
+	// The order: in each box, the parts take the places that parts have there, in their order;
+	// what else is there (a gap, a spinner) stays where it is.
+	byBox := map[uintptr][]gtk.Widgetter{}
+	var boxes []gtk.Widgetter
+	for _, p := range parts {
+		box := gtk.BaseWidget(p.w).Parent()
+		if box == nil {
+			continue
+		}
+		id := glib.InternObject(box).Native()
+		if _, seen := byBox[id]; !seen {
+			boxes = append(boxes, box)
+		}
+		byBox[id] = append(byBox[id], p.w)
+	}
+	for _, box := range boxes {
+		mine := byBox[glib.InternObject(box).Native()]
+		isMine := func(w gtk.Widgetter) bool {
+			return slices.ContainsFunc(mine, func(m gtk.Widgetter) bool { return glib.InternObject(m).Native() == glib.InternObject(w).Native() })
+		}
+		var all []gtk.Widgetter
+		next := 0
+		for c := gtk.BaseWidget(box).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+			if isMine(c) {
+				all = append(all, mine[next])
+				next++
+			} else {
+				all = append(all, c)
+			}
+		}
+		var prev gtk.Widgetter
+		for _, w := range all {
+			gtk.BaseWidget(w).InsertAfter(box, prev)
+			prev = w
+		}
 	}
 }
 
@@ -636,6 +745,12 @@ func (t *tools) state() *toolsState {
 	slices.Sort(st.Shown)
 	for k, v := range t.sizes {
 		st.Sizes[k] = v
+	}
+	for id, keys := range t.order {
+		if st.Order == nil {
+			st.Order = map[string][]string{}
+		}
+		st.Order[id] = keys
 	}
 	for id, parts := range t.hidden {
 		for k := range parts {
@@ -653,6 +768,9 @@ func (t *tools) state() *toolsState {
 func (t *tools) restore(st *toolsState) {
 	if st == nil {
 		return
+	}
+	for id, keys := range st.Order {
+		t.order[id] = keys
 	}
 	for id, keys := range st.Hidden {
 		t.hidden[id] = map[string]bool{}

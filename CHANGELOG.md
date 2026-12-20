@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Tool windows: in "Show in Header", drag a row by its ⠿ handle to change the order of the header. Each window keeps the order. To Do's name can be moved among its buttons too.
 - To Do New: the search works as To Do's. It is a field in the header when there is room, and a 🔍 button with the field in a pop-up when New is narrow. It no longer opens a row of its own.
 - To Do: when the pane is narrow, the search is a 🔍 button in the header, with the field in a pop-up (Ctrl+F opens it). When there is room, it is a field in the header. It no longer takes a row of its own.
 - Tool windows: the layout menu has "Show in Header", with a tickbox for each thing in the header. To Do: name, themes, add, sort, search, options. New: name, count, look now, archive all, search, options. Each window keeps what you hide.

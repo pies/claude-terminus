@@ -10,8 +10,8 @@ const todoWidth = 440 // what a side starts with
 func (w *Window) newToolWindows() {
 	t := w.tools
 	list := t.add("todo", "To Do", "checkbox-checked-symbolic", toolPlace{Side: "left"})
-	name := label("To Do", "heading", "tool-title")
-	list.head.Append(name)
+	name := label("To Do", "heading", "tool-title") // in the list's bar, to be ordered with its buttons
+	w.todoName = name
 	list.parts = func() []toolPart {
 		if w.todo == nil {
 			return nil
@@ -95,6 +95,7 @@ func (w *Window) setTodo(v *todoView) {
 	list, feed := w.tools.byID["todo"], w.tools.byID["feed"]
 	if old := w.todo; old != nil {
 		list.body.Remove(old)
+		old.bar.Remove(w.todoName)
 		list.head.Remove(old.bar)
 		feed.head.Remove(old.feed.head)
 		feed.body.Remove(old.feed)
@@ -105,6 +106,7 @@ func (w *Window) setTodo(v *todoView) {
 		v.win = w
 		v.SetVExpand(true)
 		list.body.Append(v)
+		v.bar.Prepend(w.todoName)
 		list.head.Append(v.bar)
 		feed.head.Append(v.feed.head)
 		v.feed.SetVExpand(true)

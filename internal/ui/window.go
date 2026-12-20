@@ -45,8 +45,9 @@ type Window struct {
 	force      bool
 	closeWaits bool // closes once nothing runs
 	// To Do (todoside.go)
-	todo       *todoView // nil until it is first shown
-	todoWanted bool      // a To Do tab came back from before it was a sidebar
+	todo       *todoView  // nil until it is first shown
+	todoName   *gtk.Label // To Do's name in its header
+	todoWanted bool       // a To Do tab came back from before it was a sidebar
 }
 
 func (a *App) newWindow() *Window {
