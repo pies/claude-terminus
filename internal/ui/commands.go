@@ -196,7 +196,7 @@ func (c *Conversation) allCommands() []claude.Command {
 // reply shows a command and what the app says to it. Claude doesn't see it.
 func (c *Conversation) reply(command, text string) *textRow {
 	c.stick = true
-	c.add(userRow(command, nil, c.S.Cwd))
+	c.addPrompt(command, nil)
 	r := newTextRow(text, c.S.Cwd, "")
 	c.add(r)
 	return r

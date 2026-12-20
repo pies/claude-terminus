@@ -223,3 +223,8 @@ menubutton.tool-layout > button:hover, menubutton.tool-layout > button:checked {
   opacity: 0.7;
 }
 .todo-subs:hover { opacity: 1; }
+
+/* The prompt of what shows, pinned at the top while it is out of sight. */
+button.conv-pinned { margin: 6px 16px 0; padding: 5px 14px; min-height: 0; border-radius: 10px; font-weight: normal;
+  background-color: mix(@window_bg_color, @window_fg_color, 0.1); color: @window_fg_color; box-shadow: 0 2px 8px alpha(black, 0.25); }
+button.conv-pinned:hover { background-color: mix(@window_bg_color, @window_fg_color, 0.16); }

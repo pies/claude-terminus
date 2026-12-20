@@ -55,11 +55,14 @@ type Conversation struct {
 	dirs         []string // that Claude can use too
 	fork, at     string   // the session this one goes on from, and its last message (or "")
 	answers      []*textRow
-	turnFrom     int     // the answers since the last prompt start here
-	home         *Window // of a session that started without a tab
-	watch        func()  // called when something changed, for who waits for its end; or nil
-	icon         string  // of its tab
-	messagesOnly bool    // the tool calls are hidden
+	turnFrom     int             // the answers since the last prompt start here
+	prompts      []promptRef     // the user's, in order: for the pinned one
+	pinned       *gtk.Button     // at the top: the prompt of what shows, when it is out of sight
+	pinnedRow    *gtk.ListBoxRow // the one it shows
+	home         *Window         // of a session that started without a tab
+	watch        func()          // called when something changed, for who waits for its end; or nil
+	icon         string          // of its tab
+	messagesOnly bool            // the tool calls are hidden
 	list         *gtk.ListBox
 	scroll       *gtk.ScrolledWindow
 	allow        []string // tools it may use without asking (a check's)
@@ -137,12 +140,14 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	adj := c.scroll.VAdjustment()
 	adj.ConnectValueChanged(c.stickAtEnd)
+	adj.ConnectValueChanged(c.showPinned)
 	for _, change := range []string{"upper", "page-size"} {
 		adj.NotifyProperty(change, func() {
 			if c.stick {
 				idle(c.toBottom)
 			}
 			c.showDown()
+			idle(c.showPinned)
 		})
 	}
 	// As in Claude Code: a way back to the bottom, which says when something new is there.
@@ -172,6 +177,8 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	over := gtk.NewOverlay()
 	over.SetChild(c.scroll)
 	over.AddOverlay(c.down)
+	c.pinned = c.newPinned()
+	over.AddOverlay(c.pinned)
 	c.Append(over)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {
@@ -638,7 +645,7 @@ func (c *Conversation) toBottom() {
 
 func (c *Conversation) forget() {
 	c.texts, c.tools, c.cards = map[string]*textRow{}, map[string]*toolRow{}, nil
-	c.answers = nil
+	c.answers, c.prompts, c.pinnedRow = nil, nil, nil
 }
 
 func (c *Conversation) load(id, at string) {
@@ -650,7 +657,7 @@ func (c *Conversation) load(id, at string) {
 	for _, it := range h.Items {
 		switch {
 		case it.User != nil:
-			c.add(userRow(it.User.Text, it.User.Images, c.S.Cwd))
+			c.addPrompt(it.User.Text, it.User.Images)
 		case it.Tool != nil:
 			c.ToolCall(it.Tool)
 		case it.Shell != nil:
@@ -1206,7 +1213,7 @@ func (c *Conversation) send(text string) {
 	}
 	c.stick = true
 	c.turnFrom = len(c.answers)
-	c.add(userRow(text, data, c.S.Cwd))
+	c.addPrompt(text, data)
 	c.S.Prompt(text, images)
 }
 

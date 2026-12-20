@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Sessions: when your prompt has scrolled out of sight above its answer, it stays at the top of the session, one line. Click it to go back to it. Scrolled up, it is the prompt of the answer you are reading.
 - To Do: a closed task you reopen tells Claude its old theme, so it goes back there.
 - New: with every source off, it says to turn one on in ⋮ (it said ⚙, which is gone).
 - To Do: drag a task (with its subtasks) or a theme's heading (with its tasks) onto a tab to work on it there. That session gets the same message as a double click, and the task is linked to it.

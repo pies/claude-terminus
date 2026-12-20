@@ -6,7 +6,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 
 ## What it does
 
-- **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3.
+- **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3. While your prompt is scrolled out of sight above its answer, it stays at the top; a click goes back to it.
 - **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode. A click on the ❯ (or `/color`) gives the prompt one of 24 colors, or any other.
 - **New tabs start in Claude Code's default mode** (`permissions.defaultMode` in its settings), or in the one set in Preferences. Shift+Tab changes the mode; tabs that come back after a restart keep their own.
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
