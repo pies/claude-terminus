@@ -29,7 +29,13 @@ type feedView struct {
 	options      *gtk.Popover // what to show, while it is open
 	serversShown string       // the sources it shows
 	keepExtra    func()
-	head         *gtk.Box         // its title and buttons: in the New tool window's header
+	head         *gtk.Box // its title and buttons: in the New tool window's header
+	title        *gtk.Label
+	countBox     *gtk.Box
+	refresh      *gtk.Button
+	clearBox     *gtk.Box
+	findBtn      *gtk.ToggleButton
+	optionsBtn   *gtk.MenuButton
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 	every        time.Duration    // how often it looks now, as of everyAt
 	everyAt      time.Time
@@ -39,14 +45,18 @@ func (v *todoView) newFeed() *feedView {
 	f := &feedView{Box: vbox(0, "todo-feed"), v: v, items: vbox(0, "todo-feed-items"), count: label("", "todo-feed-count"),
 		status: label("", "todo-quiet", "todo-feed-status"), spinner: adw.NewSpinner()}
 	head := hbox(8, "todo-feed-head")
-	head.Append(label("New", "heading", "tool-title"))
+	f.title = label("New", "heading", "tool-title")
+	head.Append(f.title)
 	f.count.SetVAlign(gtk.AlignCenter) // a small badge, not as tall as the bar
 	f.count.SetTooltipText("New since you last looked. Click: mark them all seen")
 	f.count.SetCursorFromName("pointer")
 	seen := gtk.NewGestureClick()
 	seen.ConnectReleased(func(int, float64, float64) { f.do(v.list.SeeFeed) })
 	f.count.AddController(seen)
-	head.Append(f.count)
+	f.countBox = hbox(0) // the count comes and goes; the user may hide this
+	f.countBox.SetVAlign(gtk.AlignCenter)
+	f.countBox.Append(f.count)
+	head.Append(f.countBox)
 	f.status.SetEllipsize(pango.EllipsizeEnd)
 	f.status.SetXAlign(0)
 	gap := gtk.NewBox(gtk.OrientationHorizontal, 0) // the buttons at the end
@@ -58,9 +68,12 @@ func (v *todoView) newFeed() *feedView {
 	})
 	refresh.AddCSSClass("flat")
 	head.Append(refresh)
+	f.refresh = refresh
 	f.clear = iconButton("edit-clear-all-symbolic", "Archive all but the starred", func() { f.do(func() { v.list.DismissFeed("") }) })
 	f.clear.AddCSSClass("flat")
-	head.Append(f.clear)
+	f.clearBox = hbox(0) // Archive All comes and goes; the user may hide this
+	f.clearBox.Append(f.clear)
+	head.Append(f.clearBox)
 	f.find = gtk.NewSearchEntry()
 	f.find.SetPlaceholderText("Search New")
 	f.find.AddCSSClass("todo-feed-find")
@@ -69,6 +82,7 @@ func (v *todoView) newFeed() *feedView {
 	f.find.SetHExpand(true)
 	findRow.SetVisible(false)
 	findBtn := gtk.NewToggleButton()
+	f.findBtn = findBtn
 	findBtn.SetIconName("system-search-symbolic")
 	findBtn.SetTooltipText("Search in New: titles, details, who and where from")
 	findBtn.AddCSSClass("flat")
@@ -90,6 +104,7 @@ func (v *todoView) newFeed() *feedView {
 	settings.AddCSSClass("flat")
 	settings.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(f.optionsPopover()) })
 	head.Append(settings)
+	f.optionsBtn = settings
 	f.head = head
 	f.status.AddCSSClass("todo-feed-status-line") // under the header: there it has room
 	f.Append(f.status)
@@ -228,6 +243,12 @@ func (f *feedView) welcome() *gtk.Box {
 		box.Append(l)
 	}
 	return box
+}
+
+// headParts are what of its header the user may hide.
+func (f *feedView) headParts() []toolPart {
+	return []toolPart{{"name", "Name", f.title}, {"count", "Count", f.countBox}, {"refresh", "Look Now", f.refresh},
+		{"clear", "Archive All", f.clearBox}, {"search", "Search", f.findBtn}, {"options", "Options", f.optionsBtn}}
 }
 
 // do changes the feed, then shows it as it is now, not at the next tick.

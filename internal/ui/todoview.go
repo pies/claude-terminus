@@ -53,7 +53,8 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.Button
-	bar               *gtk.Box                          // its buttons: in the tool window's header
+	bar               *gtk.Box // its buttons: in the tool window's header
+	more              *gtk.MenuButton
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
@@ -391,6 +392,7 @@ func (w *Window) newTodoView() *todoView {
 	})
 	v.sortHere = v.sortButton()
 	more := gtk.NewMenuButton() // the list's own options
+	v.more = more
 	more.SetIconName("view-more-symbolic")
 	more.SetTooltipText("Options")
 	more.AddCSSClass("flat")
@@ -547,6 +549,12 @@ const searchOwnRow = 460
 func (v *todoView) startSearch()    { v.search.GrabFocus() }
 func (v *todoView) searching() bool { return strings.TrimSpace(v.search.Text()) != "" }
 func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.search.Text())) }
+
+// headParts are what of the header the user may hide.
+func (v *todoView) headParts() []toolPart {
+	return []toolPart{{"themes", "Themes", v.themesBtn}, {"add", "Add", v.add}, {"sort", "Sort", v.sortHere},
+		{"search", "Search", v.search}, {"options", "Options", v.more}}
+}
 
 // menuItems are the list's own options, in its ⋮ menu.
 func (v *todoView) menuItems(item func(text string, f func()) *gtk.Button) {

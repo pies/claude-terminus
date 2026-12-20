@@ -34,8 +34,15 @@ func (p toolPlace) key() string {
 type toolsState struct {
 	Places map[string]toolPlace `json:"places,omitempty"`
 	Shown  []string             `json:"shown,omitempty"`
-	Sizes  map[string]int       `json:"sizes,omitempty"` // of a side's area, and ".split": of its second half
-	Agent  *agentRef            `json:"agent,omitempty"` // the agent the Agent tool window shows
+	Sizes  map[string]int       `json:"sizes,omitempty"`  // of a side's area, and ".split": of its second half
+	Agent  *agentRef            `json:"agent,omitempty"`  // the agent the Agent tool window shows
+	Hidden map[string][]string  `json:"hidden,omitempty"` // what of a tool window's header the user hid
+}
+
+// toolPart is something in a tool window's header that the user may hide.
+type toolPart struct {
+	key, name string
+	w         gtk.Widgetter
 }
 
 // agentRef is an agent of a session, to show again after a restart.
@@ -64,11 +71,12 @@ type toolWindow struct {
 	frame           *gtk.Box // the header and the body
 	head            *gtk.Box // the header's own part: title and actions
 	body            *gtk.Box
-	btn             *gtk.Button     // in an edge bar
-	available       func() bool     // whether it has an icon (To Do: a list; an agent: one chosen)
-	prepare         func() bool     // before it shows; false: it can't
-	hidden          func()          // after it was hidden
-	layout          *gtk.MenuButton // in the header: where it is (its icon), and moving or hiding it
+	btn             *gtk.Button       // in an edge bar
+	available       func() bool       // whether it has an icon (To Do: a list; an agent: one chosen)
+	prepare         func() bool       // before it shows; false: it can't
+	hidden          func()            // after it was hidden
+	layout          *gtk.MenuButton   // in the header: where it is (its icon), and moving or hiding it
+	parts           func() []toolPart // what is in its header, that the user may hide
 }
 
 type tools struct {
@@ -80,6 +88,7 @@ type tools struct {
 	bars    map[string]*gtk.Box   // the edge bars' parts, by place key
 	edges   [2]*gtk.Box           // the bars at the left and at the right
 	sizes   map[string]int
+	hidden  map[string]map[string]bool // by tool window, the parts of its header the user hid
 	placing bool
 	root    *gtk.Box
 	zone    *gtk.Box // over the panes while a tool window is dragged: a drop there puts it at that side
@@ -89,7 +98,8 @@ type tools struct {
 // newTools puts the edge bars and the sides around center.
 func newTools(w *Window, center gtk.Widgetter) *tools {
 	t := &tools{w: w, byID: map[string]*toolWindow{}, slots: map[string]*gtk.Box{}, areas: map[string]*gtk.Paned{},
-		outer: map[string]*gtk.Paned{}, bars: map[string]*gtk.Box{}, sizes: map[string]int{}}
+		outer: map[string]*gtk.Paned{}, bars: map[string]*gtk.Box{}, sizes: map[string]int{},
+		hidden: map[string]map[string]bool{}}
 	for _, p := range placeNames {
 		slot := vbox(0, "tool-slot")
 		slot.SetVisible(false)
@@ -299,6 +309,22 @@ func (tw *toolWindow) menu() *gtk.Popover {
 		item("Move to "+p.name, func() { tw.t.move(tw.id, place, -1) })
 	}
 	items.Append(separator())
+	if tw.parts != nil {
+		if parts := tw.parts(); len(parts) > 0 {
+			head := label("Show in Header", "heading", "tool-menu-heading")
+			head.SetXAlign(0)
+			items.Append(head)
+			for _, p := range parts {
+				c := gtk.NewCheckButtonWithLabel(p.name)
+				c.AddCSSClass("todo-menu-check")
+				c.SetActive(!tw.t.hidden[tw.id][p.key])
+				key := p.key
+				c.ConnectToggled(func() { tw.t.hidePart(tw, key, !c.Active()) })
+				items.Append(c)
+			}
+			items.Append(separator())
+		}
+	}
 	if tw.shown {
 		item("Hide", func() { tw.t.hide(tw.id) })
 	} else {
@@ -574,6 +600,30 @@ func (t *tools) update() {
 	}
 }
 
+// hidePart hides a part of a tool window's header, or shows it again.
+func (t *tools) hidePart(tw *toolWindow, key string, hide bool) {
+	if t.hidden[tw.id] == nil {
+		t.hidden[tw.id] = map[string]bool{}
+	}
+	if hide {
+		t.hidden[tw.id][key] = true
+	} else {
+		delete(t.hidden[tw.id], key)
+	}
+	t.showParts(tw)
+	t.w.app.Save()
+}
+
+// showParts shows the parts of a tool window's header that the user didn't hide.
+func (t *tools) showParts(tw *toolWindow) {
+	if tw.parts == nil {
+		return
+	}
+	for _, p := range tw.parts() {
+		gtk.BaseWidget(p.w).SetVisible(!t.hidden[tw.id][p.key])
+	}
+}
+
 // state is what is kept of them.
 func (t *tools) state() *toolsState {
 	st := &toolsState{Places: map[string]toolPlace{}, Sizes: map[string]int{}}
@@ -587,6 +637,15 @@ func (t *tools) state() *toolsState {
 	for k, v := range t.sizes {
 		st.Sizes[k] = v
 	}
+	for id, parts := range t.hidden {
+		for k := range parts {
+			if st.Hidden == nil {
+				st.Hidden = map[string][]string{}
+			}
+			st.Hidden[id] = append(st.Hidden[id], k)
+		}
+		slices.Sort(st.Hidden[id])
+	}
 	return st
 }
 
@@ -594,6 +653,12 @@ func (t *tools) state() *toolsState {
 func (t *tools) restore(st *toolsState) {
 	if st == nil {
 		return
+	}
+	for id, keys := range st.Hidden {
+		t.hidden[id] = map[string]bool{}
+		for _, k := range keys {
+			t.hidden[id][k] = true
+		}
 	}
 	for k, v := range st.Sizes {
 		if (k == "left" || k == "right") && v <= 220 {

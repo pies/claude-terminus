@@ -10,11 +10,24 @@ const todoWidth = 440 // what a side starts with
 func (w *Window) newToolWindows() {
 	t := w.tools
 	list := t.add("todo", "To Do", "checkbox-checked-symbolic", toolPlace{Side: "left"})
-	list.head.Append(label("To Do", "heading", "tool-title"))
+	name := label("To Do", "heading", "tool-title")
+	list.head.Append(name)
+	list.parts = func() []toolPart {
+		if w.todo == nil {
+			return nil
+		}
+		return append([]toolPart{{"name", "Name", name}}, w.todo.headParts()...)
+	}
 	list.available = func() bool { return w.todoList() != nil }
 	list.prepare = w.ensureTodo
 	feed := t.add("feed", "New: what is new in your mail, chat and Jira", "preferences-system-notifications-symbolic", toolPlace{Side: "left", Second: true})
 	feed.available = list.available
+	feed.parts = func() []toolPart {
+		if w.todo == nil {
+			return nil
+		}
+		return w.todo.feed.headParts()
+	}
 	feed.prepare = w.ensureTodo
 	agent := t.add("agent", "Agent", "system-users-symbolic", toolPlace{Side: "right"})
 	agent.available = func() bool { return w.agent != nil }
@@ -96,6 +109,8 @@ func (w *Window) setTodo(v *todoView) {
 		feed.head.Append(v.feed.head)
 		v.feed.SetVExpand(true)
 		feed.body.Append(v.feed)
+		w.tools.showParts(list)
+		w.tools.showParts(feed)
 	}
 }
 
