@@ -116,3 +116,18 @@ func TestSmallHelpers(t *testing.T) {
 		t.Error(AccountLabel(""))
 	}
 }
+
+func TestAskAnswer(t *testing.T) {
+	if got, err := askAnswer([]byte(`warning first {"result":"🦊","is_error":false}`), nil); err != nil || got != "🦊" {
+		t.Errorf("%q %v", got, err)
+	}
+	if _, err := askAnswer([]byte(`{"result":"Usage limit reached","is_error":true}`), nil); err == nil || !strings.Contains(err.Error(), "Claude: Usage limit") {
+		t.Errorf("%v", err)
+	}
+	if _, err := askAnswer(nil, nil); err == nil || err.Error() != "claude gave no answer" {
+		t.Errorf("%v", err)
+	}
+	if _, err := askAnswer([]byte("command not found"), nil); err == nil || err.Error() != "command not found" {
+		t.Errorf("%v", err)
+	}
+}

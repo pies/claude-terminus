@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -829,38 +828,7 @@ func (t *Compiler) askClaude(message string) (string, error) {
 
 // runClaude asks Claude, without tools, and gives the answer.
 func (t *Compiler) runClaude(model, system, message string, timeout time.Duration) (string, error) {
-	words := []string{"exec", "claude", "-p", "--model", claude.ShellQuote(model), "--output-format", "json", "--no-session-persistence",
-		"--tools", "''", "--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt", claude.ShellQuote(system)}
-	cmd := exec.Command(claude.Shell(), "-lc", strings.Join(words, " "))
-	cmd.Dir = t.dir()
-	if err := os.MkdirAll(cmd.Dir, 0o700); err != nil {
-		return "", err
-	}
-	cmd.Env = append(os.Environ(), claude.AccountEnv(t.Account())...)
-	cmd.Stdin = strings.NewReader(message)
-	cmd.WaitDelay = time.Second
-	timer := time.AfterFunc(timeout, func() { cmd.Process.Kill() })
-	defer timer.Stop()
-	out, err := cmd.Output()
-	var r struct {
-		Result  string `json:"result"`
-		IsError bool   `json:"is_error"`
-	}
-	if i := strings.Index(string(out), "{"); i >= 0 && json.Unmarshal(out[i:], &r) == nil {
-		if r.IsError || r.Result == "" {
-			return "", fmt.Errorf("%.300s", "Claude: "+r.Result)
-		}
-		return r.Result, nil
-	}
-	text := strings.TrimSpace(string(out))
-	if e := (*exec.ExitError)(nil); errors.As(err, &e) && len(e.Stderr) > 0 {
-		text = strings.TrimSpace(string(e.Stderr))
-	}
-	if text == "" {
-		text = "claude gave no answer"
-	}
-	return "", fmt.Errorf("%.300s", text)
+	return claude.Ask(t.Account(), t.dir(), model, system, message, timeout)
 }
 
 // keep saves the list, every line with an ID, and takes it as it is now.

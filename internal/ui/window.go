@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
@@ -572,13 +573,28 @@ func (w *Window) tabIcon(c *Conversation) {
 	group.SetMarginStart(18)
 	group.SetMarginEnd(18)
 	group.Add(chooseIcon(c.icon, func(icon string) {
-		c.icon = icon
+		c.icon, c.autoIcon, c.noIcon, c.iconSession = icon, false, icon == "", ""
 		c.Changed()
+		w.app.Save()
 	}))
+	auto := adw.NewActionRow()
+	auto.SetTitle("Choose Automatically")
+	auto.SetSubtitle("Claude (Haiku) picks one that fits the tab's title, and again after /clear")
+	d := adw.NewDialog()
+	pick := gtk.NewButtonWithLabel("Choose")
+	pick.SetVAlign(gtk.AlignCenter)
+	pick.ConnectClicked(func() {
+		c.autoIcon, c.noIcon, c.iconSession = true, false, ""
+		w.app.icons.retryAt = time.Time{}
+		w.app.checkIcons()
+		d.Close()
+	})
+	auto.AddSuffix(pick)
+	auto.SetActivatableWidget(pick)
+	group.Add(auto)
 	view := adw.NewToolbarView()
 	view.AddTopBar(adw.NewHeaderBar())
 	view.SetContent(group)
-	d := adw.NewDialog()
 	d.SetTitle("Tab Icon")
 	d.SetContentWidth(360)
 	d.SetChild(view)

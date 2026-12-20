@@ -408,6 +408,7 @@ func (c *Conversation) goOn(at, title string) *Conversation {
 	n := NewConversation(newID(), c.S.Cwd, c.Account, c.model, false)
 	n.fork, n.at = c.S.ID, at
 	n.S.Title, n.S.Mode, n.S.Color, n.icon = title, c.S.Mode, c.S.Color, c.icon
+	n.autoIcon, n.noIcon = c.autoIcon, c.noIcon // an automatic one is chosen anew for the copy
 	n.effort, n.dirs = c.effort, slices.Clone(c.dirs)
 	n.showColor()
 	n.bar.update()

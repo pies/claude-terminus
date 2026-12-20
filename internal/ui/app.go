@@ -61,12 +61,16 @@ type App struct {
 	landed         func()            // where it was dropped
 	dragged        *taskDrag         // a task of a To Do list, dragged to a tab
 	dropOn         func() *pane      // a tab was dropped on its conversation
+	icons          tabIcons          // Claude chooses tabs' icons
 }
 
 // tabState is a conversation, or a file if that is set.
 type tabState struct {
 	Todo     bool     `json:"todo,omitempty"`
 	Icon     string   `json:"icon,omitempty"`
+	AutoIcon bool     `json:"autoIcon,omitempty"` // Claude chooses it
+	NoIcon   bool     `json:"noIcon,omitempty"`   // the user wants none
+	IconFor  string   `json:"iconFor,omitempty"`  // the conversation Claude chose it for
 	Messages bool     `json:"messages,omitempty"` // only the messages: the tool calls are hidden
 	Draft    string   `json:"draft,omitempty"`    // in the prompt
 	Pictures []string `json:"pictures,omitempty"` // of the prompt: files in drafts/
@@ -105,20 +109,21 @@ type windowState struct {
 }
 
 type state struct {
-	Font     string         `json:"font,omitempty"` // "": GNOME's monospace font
-	FontSize float64        `json:"font_size,omitempty"`
-	Account  string         `json:"account,omitempty"`
-	Zoom     float64        `json:"zoom,omitempty"`
-	Vault    *vaultSettings `json:"aws_vault,omitempty"`
-	Browser  string         `json:"browser,omitempty"`
-	Mode     string         `json:"mode,omitempty"`     // of new tabs
-	Imported bool           `json:"imported,omitempty"` // Claude Terminal's projects were copied
-	Checked  bool           `json:"checked,omitempty"`  // see checkSetup
-	Seen     string         `json:"seen,omitempty"`     // see offerWhatsNew
-	Windows  []windowState  `json:"windows"`
-	Active   string         `json:"active,omitempty"`     // the window in use last, by its ID
-	Closed   []windowState  `json:"closed,omitempty"`     // projects
-	Tabs     []closedTab    `json:"closedTabs,omitempty"` // closed tabs, for Ctrl+Shift+T
+	Font      string         `json:"font,omitempty"` // "": GNOME's monospace font
+	FontSize  float64        `json:"font_size,omitempty"`
+	Account   string         `json:"account,omitempty"`
+	Zoom      float64        `json:"zoom,omitempty"`
+	Vault     *vaultSettings `json:"aws_vault,omitempty"`
+	Browser   string         `json:"browser,omitempty"`
+	Mode      string         `json:"mode,omitempty"`      // of new tabs
+	AutoIcons bool           `json:"autoIcons,omitempty"` // Claude chooses the icons of tabs without one
+	Imported  bool           `json:"imported,omitempty"`  // Claude Terminal's projects were copied
+	Checked   bool           `json:"checked,omitempty"`   // see checkSetup
+	Seen      string         `json:"seen,omitempty"`      // see offerWhatsNew
+	Windows   []windowState  `json:"windows"`
+	Active    string         `json:"active,omitempty"`     // the window in use last, by its ID
+	Closed    []windowState  `json:"closed,omitempty"`     // projects
+	Tabs      []closedTab    `json:"closedTabs,omitempty"` // closed tabs, for Ctrl+Shift+T
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -153,6 +158,8 @@ func (a *App) Show() *Window {
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
+		autoTabIcons = st.AutoIcons
+		after(2000, func() bool { a.checkIcons(); return true })
 		a.setUpVaults(st.Vault)
 		a.closedTabs = st.Tabs
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
@@ -379,7 +386,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, Imported: a.imported, Checked: a.checked, Seen: a.seen}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Imported: a.imported, Checked: a.checked, Seen: a.seen}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

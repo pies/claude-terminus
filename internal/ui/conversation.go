@@ -62,6 +62,9 @@ type Conversation struct {
 	home         *Window         // of a session that started without a tab
 	watch        func()          // called when something changed, for who waits for its end; or nil
 	icon         string          // of its tab
+	autoIcon     bool            // Claude chooses it (tabicons.go)
+	noIcon       bool            // the user chose none: Claude doesn't choose one either
+	iconSession  string          // the conversation Claude chose it for
 	messagesOnly bool            // the tool calls are hidden
 	list         *gtk.ListBox
 	scroll       *gtk.ScrolledWindow
