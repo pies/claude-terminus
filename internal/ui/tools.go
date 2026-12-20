@@ -13,7 +13,7 @@ import (
 // the right or the bottom of the panes, in the first or the second half of that side. A place
 // shows one of them at a time. The bars at the window's edges have an icon for each: a click
 // shows it or hides it, and dragging the icon to another part of a bar moves it there. Its
-// header's ⋮ menu moves it too, and — hides it. Sizes are kept, per window.
+// header's ⋮ menu moves it too, or hides it. Sizes are kept, per window.
 
 // toolPlace is where a tool window is: Side left, right or bottom; Second: the lower half of a
 // side, or the right half of the bottom.
@@ -242,8 +242,6 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 	menu.SetVAlign(gtk.AlignCenter)
 	menu.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(tw.menu()) })
 	row.Append(menu)
-	hide := iconButton("window-minimize-symbolic", "Hide "+title, func() { t.hide(tw.id) })
-	row.Append(hide)
 	tw.frame.Append(row)
 	tw.body.SetVExpand(true)
 	tw.frame.Append(tw.body)
