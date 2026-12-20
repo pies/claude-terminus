@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: Open | All moved from the header to the ⋮ menu, as "Show Done Tasks". The layout button of tool windows is less dimmed.
 - Tool windows: one header row with the name and the buttons. To Do's buttons (themes, add, sort, Open/All, search, ⋮) moved up beside its name. The layout button is dimmed until you point at it.
 - Tool windows: the header's menu is only about layout (Move to …, Hide). Its icon now shows where the window is: left, right or bottom. Each window's own options are in its ⋮: To Do's (Update Now, Open My Notes, Undo Last Update) are in its bar again, and New's ⚙ is now a ⋮.
 - Tool windows: the — (hide) button in their headers is gone. The icon in the edge bar and Hide in the ⋮ menu do the same.

@@ -301,9 +301,8 @@ func (w *Window) newTodoView() *todoView {
 	v.add.AddCSSClass("todo-add-button") // a button like the sort and Open | All
 	v.add.SetVAlign(gtk.AlignCenter)
 
-	// Open | All: the open items only, or the done ones too.
-	shows := hbox(0, "linked", "todo-shows")
-	shows.SetVAlign(gtk.AlignCenter)
+	// Open | All: the open items only, or the done ones too. Not shown: "Show Done Tasks" in
+	// the ⋮ menu sets them.
 	v.pending.SetTooltipText("Only what is still to do")
 	v.all.SetTooltipText("Done items too, and those closed in the last 7 days")
 	v.all.SetGroup(v.pending)
@@ -315,8 +314,6 @@ func (w *Window) newTodoView() *todoView {
 			idle(list.SaveView)
 		}
 	})
-	shows.Append(v.pending)
-	shows.Append(v.all)
 
 	// While the list updates, a spinner at the start of the line that says so.
 	v.spinner.SetVisible(false)
@@ -372,6 +369,19 @@ func (w *Window) newTodoView() *todoView {
 	more.SetVAlign(gtk.AlignCenter)
 	more.SetCreatePopupFunc(func(b *gtk.MenuButton) {
 		pop, items := gtk.NewPopover(), vbox(0, "split-menu")
+		done := gtk.NewCheckButtonWithLabel("Show Done Tasks")
+		done.SetTooltipText("Done tasks too, and those closed in the last 7 days")
+		done.SetActive(!v.list.State.HideDone)
+		done.ConnectToggled(func() {
+			if done.Active() {
+				v.all.SetActive(true)
+			} else {
+				v.pending.SetActive(true)
+			}
+		})
+		done.AddCSSClass("todo-menu-check")
+		items.Append(done)
+		items.Append(separator())
 		v.menuItems(func(text string, f func()) *gtk.Button {
 			btn := gtk.NewButton()
 			l := label(text)
@@ -385,7 +395,7 @@ func (w *Window) newTodoView() *todoView {
 		pop.SetChild(items)
 		b.SetPopover(pop)
 	})
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search, more} {
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, v.search, more} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -453,18 +463,14 @@ func (w *Window) newTodoView() *todoView {
 	bin.AddBreakpoint(wide)
 	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchOwnRow)))
 	narrow.ConnectApply(func() {
-		bar.Remove(shows) // Open | All too: the bar has no room for them
 		bar.Remove(v.search)
-		searchRow.Append(shows)
 		searchRow.Append(v.search)
 		searchRow.SetVisible(true)
 	})
 	narrow.ConnectUnapply(func() {
-		searchRow.Remove(shows)
 		searchRow.Remove(v.search)
 		searchRow.SetVisible(false)
-		bar.InsertChildAfter(shows, v.sortHere)
-		bar.InsertChildAfter(v.search, shows)
+		bar.InsertChildAfter(v.search, v.sortHere)
 	})
 	bin.AddBreakpoint(narrow)
 	v.Append(bin)
