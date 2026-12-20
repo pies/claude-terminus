@@ -3,7 +3,6 @@ package ui
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
@@ -82,7 +81,6 @@ type tools struct {
 	edges   [2]*gtk.Box           // the bars at the left and at the right
 	sizes   map[string]int
 	placing bool
-	settled time.Time // until then, sizes come from laying out, not from the user
 	root    *gtk.Box
 	zone    *gtk.Box // over the panes while a tool window is dragged: a drop there puts it at that side
 	preview *gtk.Box // where it would go
@@ -153,12 +151,14 @@ func (t *tools) pane(o gtk.Orientation, a, b gtk.Widgetter, side string, sideFir
 
 // keepSize remembers what the user makes a pane's start (or end) child.
 func (t *tools) keepSize(p *gtk.Paned, key string, end bool) {
+	// What laying out does to the position comes with a change of the pane's length (the window
+	// or a side grew or shrank); a move without one is the user dragging the handle.
+	last := 0
 	p.NotifyProperty("position", func() {
-		if t.placing || time.Now().Before(t.settled) || !gtk.BaseWidget(p.StartChild()).Visible() || !gtk.BaseWidget(p.EndChild()).Visible() {
-			return
-		}
 		total := paneLength(p)
-		if total <= 0 {
+		was := last
+		last = total
+		if t.placing || total <= 0 || total != was || !gtk.BaseWidget(p.StartChild()).Visible() || !gtk.BaseWidget(p.EndChild()).Visible() {
 			return
 		}
 		size := p.Position()
@@ -179,14 +179,14 @@ func paneLength(p *gtk.Paned) int {
 	return p.Width()
 }
 
-// size gives the panes the sizes kept, once they have one, and again when the layout settled.
+// size gives the panes the sizes kept, once the window has room for them.
 func (t *tools) size() {
-	t.settled = time.Now().Add(600 * time.Millisecond)
-	t.sizeAfter(30)
-	t.sizeAfter(300)
+	t.sizeAfter(30, 0)
 }
 
-func (t *tools) sizeAfter(ms int) {
+// sizeAfter gives the sizes after ms; while the window is too small for them (it is still
+// being made, or maximized), it tries again, for up to 3 seconds, and then makes do.
+func (t *tools) sizeAfter(ms, tries int) {
 	after(uint(ms), func() bool {
 		t.placing = true
 		defer func() { t.placing = false }()
@@ -195,7 +195,11 @@ func (t *tools) sizeAfter(ms int) {
 			if total <= 0 {
 				return false
 			}
-			size := min(cmp.Or(t.sizes[key], def), total-room)
+			want := cmp.Or(t.sizes[key], def)
+			if want > total-room && tries < 30 {
+				return false
+			}
+			size := min(want, total-room)
 			if end {
 				p.SetPosition(total - size)
 			} else {
@@ -218,7 +222,7 @@ func (t *tools) sizeAfter(ms int) {
 			}
 		}
 		if !ok {
-			t.sizeAfter(100)
+			t.sizeAfter(100, tries+1)
 		}
 		return false
 	})
@@ -590,6 +594,9 @@ func (t *tools) restore(st *toolsState) {
 		return
 	}
 	for k, v := range st.Sizes {
+		if (k == "left" || k == "right") && v <= 220 {
+			continue // the least a side can be: what laying out gave it, before only drags were kept
+		}
 		t.sizes[k] = v
 	}
 	for id, p := range st.Places {
