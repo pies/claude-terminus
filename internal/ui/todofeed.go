@@ -34,7 +34,8 @@ type feedView struct {
 	countBox     *gtk.Box
 	refresh      *gtk.Button
 	clearBox     *gtk.Box
-	findBtn      *gtk.ToggleButton
+	findBtn      *gtk.MenuButton
+	findBox      *gtk.Box // the search field, or narrow, its button
 	optionsBtn   *gtk.MenuButton
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 	every        time.Duration    // how often it looks now, as of everyAt
@@ -74,30 +75,36 @@ func (v *todoView) newFeed() *feedView {
 	f.clearBox = hbox(0) // Archive All comes and goes; the user may hide this
 	f.clearBox.Append(f.clear)
 	head.Append(f.clearBox)
+	// The search: a field where there is room, else a button with the field in its popover (as To Do's).
 	f.find = gtk.NewSearchEntry()
-	f.find.SetPlaceholderText("Search New")
-	f.find.AddCSSClass("todo-feed-find")
-	findRow := hbox(0, "todo-feed-find-row")
-	findRow.Append(f.find)
+	f.find.SetPlaceholderText("Search")
+	f.find.SetTooltipText("Search in New: titles, details, who and where from")
+	f.find.SetObjectProperty("width-chars", 6)
 	f.find.SetHExpand(true)
-	findRow.SetVisible(false)
-	findBtn := gtk.NewToggleButton()
+	f.find.SetVAlign(gtk.AlignCenter)
+	f.findBox = hbox(0)
+	f.findBox.SetHExpand(true)
+	f.findBox.Append(f.find)
+	findBtn := gtk.NewMenuButton()
 	f.findBtn = findBtn
 	findBtn.SetIconName("system-search-symbolic")
 	findBtn.SetTooltipText("Search in New: titles, details, who and where from")
 	findBtn.AddCSSClass("flat")
 	findBtn.SetVAlign(gtk.AlignCenter)
-	findBtn.ConnectToggled(func() {
-		findRow.SetVisible(findBtn.Active())
-		if findBtn.Active() {
-			f.find.GrabFocus()
-		} else {
-			f.find.SetText("")
-		}
+	findBtn.SetVisible(false)
+	findPop, popBox := gtk.NewPopover(), hbox(0)
+	popBox.SetSizeRequest(240, -1)
+	findPop.SetChild(popBox)
+	findPop.ConnectShow(func() { idle(func() { f.find.GrabFocus() }) })
+	findBtn.SetPopover(findPop)
+	f.findBox.Append(findBtn)
+	f.find.ConnectSearchChanged(func() {
+		setClass(findBtn, "todo-shown", strings.TrimSpace(f.find.Text()) != "")
+		f.update()
 	})
-	f.find.ConnectSearchChanged(f.update)
-	f.find.ConnectStopSearch(func() { findBtn.SetActive(false) })
-	head.Append(findBtn)
+	f.find.ConnectStopSearch(func() { f.find.SetText(""); findBtn.Popdown() })
+	gap.SetHExpand(false) // the field takes the room; narrow, the gap does
+	head.Append(f.findBox)
 	settings := gtk.NewMenuButton()
 	settings.SetIconName("view-more-symbolic")
 	settings.SetTooltipText("Options: what to show")
@@ -107,13 +114,35 @@ func (v *todoView) newFeed() *feedView {
 	f.optionsBtn = settings
 	f.head = head
 	f.status.AddCSSClass("todo-feed-status-line") // under the header: there it has room
-	f.Append(f.status)
-	f.Append(findRow)
+	body := vbox(0)
+	body.Append(f.status)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	scroll.SetVExpand(true)
 	scroll.SetChild(f.items)
-	f.Append(scroll)
+	body.Append(scroll)
+	bin := adw.NewBreakpointBin() // for how wide it is: the search's form
+	bin.SetSizeRequest(150, 90)
+	bin.SetVExpand(true)
+	bin.SetChild(body)
+	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", feedSearchField)))
+	narrow.ConnectApply(func() {
+		f.findBox.Remove(f.find)
+		popBox.Append(f.find)
+		findBtn.SetVisible(true)
+		f.findBox.SetHExpand(false)
+		gap.SetHExpand(true)
+	})
+	narrow.ConnectUnapply(func() {
+		findBtn.Popdown()
+		popBox.Remove(f.find)
+		f.findBox.Prepend(f.find)
+		findBtn.SetVisible(false)
+		f.findBox.SetHExpand(true)
+		gap.SetHExpand(false)
+	})
+	bin.AddBreakpoint(narrow)
+	f.Append(bin)
 	f.update()
 	return f
 }
@@ -245,10 +274,13 @@ func (f *feedView) welcome() *gtk.Box {
 	return box
 }
 
+// feedSearchField: up to this width New's search is a button, not a field.
+const feedSearchField = 380
+
 // headParts are what of its header the user may hide.
 func (f *feedView) headParts() []toolPart {
 	return []toolPart{{"name", "Name", f.title}, {"count", "Count", f.countBox}, {"refresh", "Look Now", f.refresh},
-		{"clear", "Archive All", f.clearBox}, {"search", "Search", f.findBtn}, {"options", "Options", f.optionsBtn}}
+		{"clear", "Archive All", f.clearBox}, {"search", "Search", f.findBox}, {"options", "Options", f.optionsBtn}}
 }
 
 // do changes the feed, then shows it as it is now, not at the next tick.

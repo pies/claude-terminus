@@ -171,7 +171,6 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-title { font-weight: bold; }
 .todo-feed-count { font-size: 0.78em; font-weight: bold; padding: 1px 6px; min-height: 0; border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
 .todo-feed-status { font-size: 0.85em; }
-.todo-feed-find-row { padding: 0 8px 6px 8px; }
 .todo-feed-unseen .todo-feed-item { font-weight: bold; }
 .todo-feed-row { padding: 8px 8px 8px 16px; }
 .todo-feed-row:not(:first-child) { border-top: 1px solid alpha(currentColor, 0.07); }

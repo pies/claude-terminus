@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do New: the search works as To Do's. It is a field in the header when there is room, and a 🔍 button with the field in a pop-up when New is narrow. It no longer opens a row of its own.
 - To Do: when the pane is narrow, the search is a 🔍 button in the header, with the field in a pop-up (Ctrl+F opens it). When there is room, it is a field in the header. It no longer takes a row of its own.
 - Tool windows: the layout menu has "Show in Header", with a tickbox for each thing in the header. To Do: name, themes, add, sort, search, options. New: name, count, look now, archive all, search, options. Each window keeps what you hide.
 - Tool windows: the header's search field is a little shorter, and its buttons are the same height as the search field.
