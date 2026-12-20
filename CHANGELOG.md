@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: subtasks. Right-click a task and choose "Add Subtask…". A task with subtasks shows how many are done ("1/3"); click it to fold them. Subtasks keep their order whatever the sort. Claude keeps the ones you add under their task, and the Terminus MCP's `todo_add` (and `terminus todo add --parent ID`) can add them too.
 - Tool windows: in "Show in Header", drag a row by its ⠿ handle to change the order of the header. Each window keeps the order. To Do's name can be moved among its buttons too.
 - To Do New: the search works as To Do's. It is a field in the header when there is room, and a 🔍 button with the field in a pop-up when New is narrow. It no longer opens a row of its own.
 - To Do: when the pane is narrow, the search is a 🔍 button in the header, with the field in a pop-up (Ctrl+F opens it). When there is room, it is a field in the header. It no longer takes a row of its own.

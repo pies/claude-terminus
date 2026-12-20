@@ -108,6 +108,7 @@ func (v *todoView) ordered(items []*todo.Item) []*todo.Item {
 
 // rank sorts items, and their subitems, by a score, highest first (or lowest, ascending); equal
 // ones stay in order. An item with subitems ranks by the highest of theirs, not by its own score.
+// Subtasks, below a task, keep their order.
 func rank(items []*todo.Item, score func(*todo.Item) float64, ascending bool) []*todo.Item {
 	out, _ := rankBest(items, score, ascending)
 	return out
@@ -132,6 +133,13 @@ func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending bool
 		if i == 0 || r.best > best {
 			best = r.best
 		}
+	}
+	if len(items) > 0 && items[0].Depth >= 4 { // two spaces a level
+		// Subtasks are steps: they keep their order.
+		for _, r := range list {
+			out = append(out, r.it)
+		}
+		return out, best
 	}
 	slices.SortStableFunc(list, func(a, b ranked) int {
 		n := 0

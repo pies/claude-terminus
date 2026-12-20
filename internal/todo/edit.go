@@ -3,6 +3,7 @@ package todo
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 // The app's Edit dialog: a task's text, its theme, and where it came from.
@@ -92,4 +93,43 @@ func (t *Compiler) EditItem(id, text, from, theme string, o Origin) error {
 	t.version++
 	t.Changed()
 	return nil
+}
+
+// addUnder puts a subtask under an item (by its ID), after its other subitems. false: the list
+// has no such item.
+func addUnder(text, id, task string) (string, bool) {
+	all := lines(text)
+	for n, l := range all {
+		m := lineRE.FindStringSubmatch(tidy(l))
+		if m == nil || m[4] != id {
+			continue
+		}
+		depth := len(m[1])
+		end := n + 1
+		for end < len(all) && strings.TrimSpace(all[end]) != "" && len(all[end])-len(strings.TrimLeft(all[end], " ")) > depth {
+			end++
+		}
+		line := strings.Repeat(" ", depth+2) + "- " + strings.Join(strings.Fields(task), " ")
+		out := append(append(append([]string{}, all[:end]...), line), all[end:]...)
+		return strings.Join(out, "\n") + "\n", true
+	}
+	return text, false
+}
+
+// AddUnder puts a subtask, the user's own, under a task; Claude keeps it there. It gives the
+// subtask's ID.
+func (t *Compiler) AddUnder(parent *Item, text string) (string, error) {
+	if text = strings.Join(strings.Fields(text), " "); text == "" {
+		return "", errors.New("the subtask has no text")
+	}
+	id := newID()
+	list, ok := addUnder(t.Text(), parent.ID, text+idTail(id))
+	if !ok {
+		return "", errors.New("the task is no longer on the list")
+	}
+	under, _ := Split(parent.Text)
+	t.State.Added = append(t.State.Added, Entry{Text: text, At: stamp(time.Now()), Under: under})
+	t.save()
+	t.write(list)
+	return id, nil
 }

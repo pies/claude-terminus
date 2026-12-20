@@ -34,6 +34,7 @@ const (
 // todoView is the To Do sidebar: what Claude needs from the user, then the list as themes with
 // tasks to tick.
 type todoView struct {
+	subs map[string][2]int // the tasks with subtasks: how many are done, of how many
 	*gtk.Box
 	app   *App
 	list  *todo.Compiler
@@ -729,6 +730,23 @@ func (v *todoView) render() {
 	}
 	// The app's own checks of whether a task is done show under the task once they are over.
 	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return (k.IsResolve() || k.IsEvent()) && k.State == "done" })
+	v.subs = map[string][2]int{} // before the filters: all the subtasks count
+	var count func([]*todo.Item)
+	count = func(items []*todo.Item) {
+		for _, it := range items {
+			if it.Depth > 0 && len(it.Children) > 0 {
+				n := 0
+				for _, c := range it.Children {
+					if c.Done {
+						n++
+					}
+				}
+				v.subs[it.ID] = [2]int{n, len(it.Children)}
+			}
+			count(it.Children)
+		}
+	}
+	count(items)
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms, t.Origins())
 	}
@@ -1322,6 +1340,36 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		text.Append(n)
 	}
 	row.Append(text)
+	folded := false
+	if subs, ok := v.subs[it.ID]; ok && it.ID != "" {
+		// Its subtasks: how many are done (also those not shown), and a click folds them away.
+		key := "^" + it.ID
+		folded = slices.Contains(v.list.State.Collapsed, key) && !v.searching()
+		done, all := subs[0], subs[1]
+		icon := "pan-down-symbolic"
+		if folded {
+			icon = "pan-end-symbolic"
+		}
+		in := hbox(2)
+		in.Append(label(fmt.Sprintf("%d/%d", done, all), "numeric"))
+		in.Append(gtk.NewImageFromIconName(icon))
+		b := gtk.NewButton()
+		b.SetChild(in)
+		b.AddCSSClass("flat")
+		b.AddCSSClass("todo-subs")
+		b.SetVAlign(gtk.AlignStart)
+		b.SetTooltipText(map[bool]string{false: "Subtasks done; click to hide them", true: "Subtasks done; click to show them"}[folded])
+		b.ConnectClicked(func() {
+			list := &v.list.State.Collapsed
+			if i := slices.Index(*list, key); i >= 0 {
+				*list = slices.Delete(*list, i, i+1)
+			} else {
+				*list = append(*list, key)
+			}
+			v.later(v.list.SaveView)
+		})
+		row.Append(b)
+	}
 	full := it.Text
 	if theme != "" {
 		full = theme + ": " + it.Text
@@ -1426,6 +1474,9 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		}
 		gtk.BaseWidget(mark).AddCSSClass("todo-current")
 		v.currentRow = mark
+	}
+	if folded {
+		return
 	}
 	for _, c := range it.Children {
 		v.rows(box, c, full, level+1)
@@ -1574,6 +1625,9 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	box.Append(v.priorityRow(it, pop.Popdown))
 	box.Append(separator())
 	item("Edit…", func() { v.askEdit(it, theme) })
+	if it.ID != "" {
+		item("Add Subtask…", func() { v.askSub(it) })
+	}
 	item("History…", func() { v.showHistory(it) })
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
@@ -2127,6 +2181,46 @@ func (v *todoView) askEdit(it *todo.Item, theme string) {
 		}
 		if err != nil && v.win != nil {
 			v.win.say("Not saved", err.Error())
+		}
+	})
+	d.Present(v)
+	titleF.GrabFocus()
+}
+
+// askSub asks for a subtask of a task, and puts it under it.
+func (v *todoView) askSub(it *todo.Item) {
+	rows := gtk.NewListBox()
+	rows.AddCSSClass("boxed-list")
+	rows.SetSelectionMode(gtk.SelectionNone)
+	field := func(name string) *adw.EntryRow {
+		e := adw.NewEntryRow()
+		e.SetTitle(name)
+		e.SetActivatesDefault(true)
+		rows.Append(e)
+		return e
+	}
+	titleF, detailsF := field("Subtask"), field("Details")
+	title, _ := todo.Split(it.Text)
+	d := adw.NewAlertDialog("Add Subtask", "Under “"+capital(bare(title))+"”")
+	d.SetExtraChild(rows)
+	d.AddResponse("cancel", "Cancel")
+	d.AddResponse("ok", "Add")
+	d.SetResponseAppearance("ok", adw.ResponseSuggested)
+	d.SetDefaultResponse("ok")
+	d.SetCloseResponse("cancel")
+	d.ConnectResponse(func(r string) {
+		defer v.Focus()
+		text := strings.TrimSpace(titleF.Text())
+		if r != "ok" || text == "" {
+			return
+		}
+		if d := strings.TrimSpace(detailsF.Text()); d != "" {
+			text += " | " + d
+		}
+		// It shows under its task, unfolded.
+		v.list.State.Collapsed = slices.DeleteFunc(v.list.State.Collapsed, func(k string) bool { return k == "^"+it.ID })
+		if _, err := v.list.AddUnder(it, text); err != nil && v.win != nil {
+			v.win.say("Not added", err.Error())
 		}
 	})
 	d.Present(v)

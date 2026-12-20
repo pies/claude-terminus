@@ -166,6 +166,7 @@ var mcpTools = []map[string]any{
 	tool("todo_add", "Adds a task to the user's To Do list, under a theme. When someone asked for it, say who (from), how (via) and where (link), not in the text. "+itemFormat, map[string]string{
 		"text":     "the task: \"title | details\"",
 		"theme":    "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
+		"parent":   "for a subtask (a step of a bigger task): the ID of the task it goes under, in place of theme",
 		"from":     fromArg,
 		"via":      viaArg,
 		"link":     linkArg,
@@ -283,7 +284,14 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 		}
 		return text, nil
 	case "todo_add":
-		newID, found, err := l.add(args["theme"], args["text"])
+		var newID string
+		found := true
+		var err error
+		if args["parent"] != "" {
+			newID, err = l.addSub(args["parent"], args["text"])
+		} else {
+			newID, found, err = l.add(args["theme"], args["text"])
+		}
 		if err != nil {
 			return "", err
 		}
@@ -294,7 +302,7 @@ func (s *mcpServer) call(name string, args map[string]string) (string, error) {
 			l.s.setOrigin(newID, o)
 		}
 		log(newID, title(newID))
-		if args["theme"] != "" && !found {
+		if args["parent"] == "" && args["theme"] != "" && !found {
 			return "Added on top, as ^" + newID + ": the list has no theme " + strconv.Quote(args["theme"]) + " (the app's next update finds it one).", nil
 		}
 		return "Added, as ^" + newID + ".", nil

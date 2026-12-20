@@ -45,6 +45,7 @@ type Entry struct {
 	Text  string  `json:"text"`
 	Theme string  `json:"theme,omitempty"`
 	At    float64 `json:"at"`
+	Under string  `json:"under,omitempty"` // a subtask: the title of its task
 }
 
 func stamp(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
@@ -54,6 +55,9 @@ func (e Entry) line() string {
 	theme := ""
 	if e.Theme != "" {
 		theme = e.Theme + ": "
+	}
+	if e.Under != "" {
+		return theme + e.Text + " (a subtask of \"" + e.Under + "\")"
 	}
 	return theme + e.Text
 }
@@ -416,7 +420,7 @@ func (t *Compiler) Toggle(it *Item, theme string) {
 	if it.Done {
 		t.forget(it.Text)
 	} else {
-		e := Entry{it.Text, theme, stamp(time.Now())}
+		e := Entry{Text: it.Text, Theme: theme, At: stamp(time.Now())}
 		t.State.Ticked = append(t.State.Ticked, e)
 		if t.State.Closed != nil { // else the first compile lists it
 			*t.State.Closed = append(*t.State.Closed, e)
@@ -693,7 +697,7 @@ func parseClosed(text string, known []Entry, now time.Time) (out []Entry) {
 			at = now
 		}
 		have[same(m[3])] = true
-		out = append(out, Entry{strings.TrimSpace(m[3]), m[2], stamp(at)})
+		out = append(out, Entry{Text: strings.TrimSpace(m[3]), Theme: m[2], At: stamp(at)})
 	}
 	return out
 }

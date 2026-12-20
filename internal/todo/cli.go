@@ -20,6 +20,7 @@ func CLI(args []string, cwd string, out, errs io.Writer) int {
 		fmt.Fprint(errs, `terminus todo [--dir DIR | --project NAME] COMMAND
   list                     the list, with each item's ID (" ^k3f9")
   add [--under THEME] TEXT a task: under a theme, else on top, where the next update puts it
+  add --parent ID TEXT     a subtask, under the task with the ID
   edit ID TEXT             new text for an item ("title | details", Jira keys, links)
   done ID                  tick an item
 The list is the one of the project whose folder DIR (else the current folder) is in, else
@@ -65,11 +66,16 @@ the app's. Sessions pass their working folder as --dir, as the shell may be else
 		f := flag.NewFlagSet("add", flag.ContinueOnError)
 		f.SetOutput(errs)
 		under := f.String("under", "", "the theme")
+		parent := f.String("parent", "", "the ID of the task it is a subtask of")
 		if f.Parse(rest[1:]) != nil || f.NArg() == 0 {
 			usage()
 			return 2
 		}
-		_, _, err = l.add(*under, strings.Join(f.Args(), " "))
+		if *parent != "" {
+			_, err = l.addSub(*parent, strings.Join(f.Args(), " "))
+		} else {
+			_, _, err = l.add(*under, strings.Join(f.Args(), " "))
+		}
 	case cmd == "edit" && len(rest) >= 3:
 		err = l.edit(rest[1], strings.Join(rest[2:], " "))
 	case cmd == "done" && len(rest) == 2:
@@ -134,6 +140,24 @@ func (l *listDB) add(theme, task string) (string, bool, error) {
 		return changed, nil
 	})
 	return id, found, err
+}
+
+// addSub puts a subtask under a task, by its ID; it gives the subtask's ID.
+func (l *listDB) addSub(parent, task string) (string, error) {
+	task = strings.Join(strings.Fields(task), " ")
+	if task == "" {
+		return "", errors.New("the task has no text")
+	}
+	parent = strings.TrimPrefix(strings.TrimSpace(parent), "^")
+	id := newID()
+	err := l.change(func(text string) (string, error) {
+		changed, ok := addUnder(text, parent, task+idTail(id))
+		if !ok {
+			return "", fmt.Errorf("no item has the ID %s", parent)
+		}
+		return changed, nil
+	})
+	return id, err
 }
 
 func (l *listDB) edit(id, text string) error {

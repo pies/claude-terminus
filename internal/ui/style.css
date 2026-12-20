@@ -213,3 +213,13 @@ menubutton.tool-layout > button:hover, menubutton.tool-layout > button:checked {
 .tool-head button.image-button, .tool-head menubutton.image-button > button, .tool-head menubutton.tool-layout > button { min-width: 28px; padding-left: 0; padding-right: 0; }
 .tool-menu-heading { padding: 6px 10px 2px 10px; font-size: 0.9em; }
 .tool-part-row { padding-left: 6px; }
+
+/* A task's subtasks: how many are done, and the fold arrow. */
+.todo-subs {
+  min-height: 0;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+.todo-subs:hover { opacity: 1; }

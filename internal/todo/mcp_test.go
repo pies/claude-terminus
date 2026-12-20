@@ -121,6 +121,13 @@ func TestMCPOrigin(t *testing.T) {
 	if _, ok := c.Origins()[id]; ok {
 		t.Error("origin not taken away")
 	}
+	out = run(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"Ask the bank","parent":"^` + id + `"}}}`)
+	if !strings.Contains(out, "Added, as ^") || !strings.Contains(c.Text(), "Check the refunds ^"+id+"\n    - Ask the bank ^") {
+		t.Error(out, c.Text())
+	}
+	if out = run(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"todo_add","arguments":{"text":"x","parent":"zzzz"}}}`); !strings.Contains(out, "no item has the ID zzzz") {
+		t.Error(out)
+	}
 }
 
 func TestHistory(t *testing.T) {

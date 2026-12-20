@@ -38,6 +38,15 @@ func TestRank(t *testing.T) {
 	}
 }
 
+func TestRankKeepsSteps(t *testing.T) {
+	items := todo.Parse("- Shop\n  - release\n    - tag\n    - email\n  - logo\n")
+	age := map[string]float64{"release": 1, "tag": 1, "email": 9, "logo": 5}
+	out := rank(items, func(it *todo.Item) float64 { return age[todo.Same(it.Text)] }, false)
+	if want := "Shop release tag email logo"; texts(out) != want {
+		t.Errorf("%q", texts(out))
+	}
+}
+
 func TestPrioritized(t *testing.T) {
 	items := todo.Parse("- Shop ^aaaa\n  - Totals ^bbbb\n  - Search ^cccc\n\n- Home ^dddd\n  - Plants ^eeee\n\n- Garden ^ffff\n  - Weeds ^gggg\n")
 	got := prioritized(items, map[string]int{"cccc": 3, "eeee": 1, "ffff": 2})
