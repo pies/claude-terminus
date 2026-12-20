@@ -54,6 +54,7 @@ type todoView struct {
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
 	themesBtn         *gtk.MenuButton
+	bar               *gtk.Box                          // its buttons: in the tool window's header
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
@@ -421,7 +422,8 @@ func (w *Window) newTodoView() *todoView {
 	over.AddCSSClass("todo-body")
 	column := vbox(0)
 	top := vbox(0) // the list's bars: hidden with it
-	top.Append(bar)
+	v.bar = bar    // in the To Do tool window's header
+	bar.SetHExpand(true)
 	searchRow := hbox(8, "todo-bar", "todo-search-row") // narrow, the search is on a row of its own
 	searchRow.SetVisible(false)
 	top.Append(searchRow)

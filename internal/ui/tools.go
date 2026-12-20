@@ -238,6 +238,7 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 	tw.layout = gtk.NewMenuButton()
 	tw.layout.SetTooltipText("Move or hide " + title)
 	tw.layout.AddCSSClass("flat")
+	tw.layout.AddCSSClass("tool-layout")
 	tw.layout.SetVAlign(gtk.AlignCenter)
 	tw.layout.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(tw.menu()) })
 	tw.showPlace()

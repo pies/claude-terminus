@@ -39,8 +39,7 @@ func (v *todoView) newFeed() *feedView {
 	f := &feedView{Box: vbox(0, "todo-feed"), v: v, items: vbox(0, "todo-feed-items"), count: label("", "todo-feed-count"),
 		status: label("", "todo-quiet", "todo-feed-status"), spinner: adw.NewSpinner()}
 	head := hbox(8, "todo-feed-head")
-	title := label("New", "todo-feed-title")
-	head.Append(title)
+	head.Append(label("New", "heading", "tool-title"))
 	f.count.SetVAlign(gtk.AlignCenter) // a small badge, not as tall as the bar
 	f.count.SetTooltipText("New since you last looked. Click: mark them all seen")
 	f.count.SetCursorFromName("pointer")
