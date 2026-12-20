@@ -92,6 +92,7 @@ type State struct {
 	Changes   []string                `json:"changes"`
 	Collapsed []string                `json:"collapsed"`
 	HideDone  bool                    `json:"hide_done"`
+	ShowNav   bool                    `json:"show_nav,omitempty"` // the themes' list at the left of the list
 	Offsets   map[string]int64        `json:"offsets"`
 	Jira      map[string][3]string    `json:"jira"` // status, summary, updated
 	MRs       map[string]MergeRequest `json:"mrs"`
@@ -213,6 +214,7 @@ func (t *Compiler) takeOver() {
 		}
 		other.Checks = t.State.Checks
 		other.Sort = t.State.Sort
+		other.ShowNav = t.State.ShowNav
 		other.Collapsed, other.HideDone = t.State.Collapsed, t.State.HideDone || t.State.Compiled == 0 && other.HideDone
 		t.State = other
 	}

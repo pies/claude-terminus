@@ -29,7 +29,6 @@ import (
 
 const (
 	navWidth = 240 // the navigation at the left, with its margin
-	navFrom  = 700 // shown when the tab is at least this wide
 )
 
 // todoView is the To Do sidebar: what Claude needs from the user, then the list as themes with
@@ -53,7 +52,7 @@ type todoView struct {
 	navNames          []string // the side list's names and counts, for the button that shows them when it is hidden
 	navCounts         []int
 	navGo             []func() // what a click on each does: go to its theme
-	themesBtn         *gtk.MenuButton
+	themesBtn         *gtk.Button
 	bar               *gtk.Box                          // its buttons: in the tool window's header
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
@@ -323,10 +322,44 @@ func (w *Window) newTodoView() *todoView {
 	statusRow.Append(v.spinner)
 	statusRow.Append(v.status)
 	bar := hbox(8, "todo-bar")
-	// Narrow, the list has no side list of themes: this button shows them in a popover.
+	// The themes button: a click shows the themes' list at the left of the list, or hides it;
+	// pointing at it a second, while that list is hidden, shows them in a popover.
+	v.themesBtn = gtk.NewButtonFromIconName("view-list-symbolic")
+	v.themesBtn.AddCSSClass("flat")
+	// No tooltip: it would come before the popover, and cover it.
+	v.themesBtn.SetVAlign(gtk.AlignCenter)
 	themesPop, themesList := gtk.NewPopover(), vbox(0, "todo-nav")
 	themesPop.SetChild(themesList)
 	themesPop.SetHAlign(gtk.AlignStart)
+	themesPop.SetAutohide(false) // it shows on pointing: it must not take the pointer
+	themesPop.SetParent(v.themesBtn)
+	v.ConnectDestroy(themesPop.Unparent)
+	hovering, inPop := 0, false // hovering: which pointing it is, 0 for none
+	closeSoon := func() {
+		after(400, func() bool {
+			if hovering == 0 && !inPop {
+				themesPop.Popdown()
+			}
+			return false
+		})
+	}
+	hover := gtk.NewEventControllerMotion()
+	hover.ConnectEnter(func(float64, float64) {
+		hovering++
+		n := hovering
+		after(1000, func() bool {
+			if hovering == n && !list.State.ShowNav {
+				themesPop.Popup()
+			}
+			return false
+		})
+	})
+	hover.ConnectLeave(func() { hovering = 0; closeSoon() })
+	v.themesBtn.AddController(hover)
+	inside := gtk.NewEventControllerMotion()
+	inside.ConnectEnter(func(float64, float64) { inPop = true })
+	inside.ConnectLeave(func() { inPop = false; closeSoon() })
+	themesPop.AddController(inside)
 	themesPop.ConnectShow(func() {
 		for c := themesList.FirstChild(); c != nil; c = themesList.FirstChild() {
 			themesList.Remove(c)
@@ -356,11 +389,6 @@ func (w *Window) newTodoView() *todoView {
 			themesList.Append(b)
 		}
 	})
-	v.themesBtn = gtk.NewMenuButton()
-	v.themesBtn.SetIconName("view-list-symbolic")
-	v.themesBtn.SetTooltipText("Themes: go to one")
-	v.themesBtn.SetPopover(themesPop)
-	v.themesBtn.SetVAlign(gtk.AlignCenter)
 	v.sortHere = v.sortButton()
 	more := gtk.NewMenuButton() // the list's own options
 	more.SetIconName("view-more-symbolic")
@@ -445,22 +473,24 @@ func (w *Window) newTodoView() *todoView {
 	bin.SetSizeRequest(200, 120)
 	bin.SetVExpand(true)
 	bin.SetChild(column)
-	// Where there is room, the navigation.
-	wide := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("min-width: %dpx", navFrom)))
-	set := func(on bool) func() {
-		return func() {
-			nav.SetVisible(on)
-			v.themesBtn.SetVisible(!on)
-			clamp.SetMarginStart(0)
-			if on {
-				clamp.SetMarginStart(navWidth)
-			}
+	// The navigation, when the user wants it.
+	showNav := func() {
+		on := list.State.ShowNav
+		nav.SetVisible(on)
+		setClass(v.themesBtn, "todo-shown", on)
+		clamp.SetMarginStart(0)
+		if on {
+			clamp.SetMarginStart(navWidth)
 		}
 	}
-	wide.ConnectApply(set(true))
-	wide.ConnectUnapply(set(false))
-
-	bin.AddBreakpoint(wide)
+	showNav()
+	v.themesBtn.ConnectClicked(func() {
+		hovering = 0
+		themesPop.Popdown()
+		list.State.ShowNav = !list.State.ShowNav
+		showNav()
+		idle(list.SaveView)
+	})
 	narrow := adw.NewBreakpoint(adw.BreakpointConditionParse(fmt.Sprintf("max-width: %dpx", searchOwnRow)))
 	narrow.ConnectApply(func() {
 		bar.Remove(v.search)
