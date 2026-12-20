@@ -49,9 +49,10 @@ func (v *todoView) newFeed() *feedView {
 	f.count.AddController(seen)
 	head.Append(f.count)
 	f.status.SetEllipsize(pango.EllipsizeEnd)
-	f.status.SetHExpand(true)
-	f.status.SetXAlign(1)
-	head.Append(f.status)
+	f.status.SetXAlign(0)
+	gap := gtk.NewBox(gtk.OrientationHorizontal, 0) // the buttons at the end
+	gap.SetHExpand(true)
+	head.Append(gap)
 	head.Append(f.spinner)
 	refresh := iconButton("view-refresh-symbolic", "Look for new things now (mail, chat, Jira and the like)", func() {
 		v.later(v.list.LookAtFeed)
@@ -91,6 +92,8 @@ func (v *todoView) newFeed() *feedView {
 	settings.SetCreatePopupFunc(func(b *gtk.MenuButton) { b.SetPopover(f.optionsPopover()) })
 	head.Append(settings)
 	f.head = head
+	f.status.AddCSSClass("todo-feed-status-line") // under the header: there it has room
+	f.Append(f.status)
 	f.Append(findRow)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)

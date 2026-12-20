@@ -201,3 +201,5 @@ label.todo-feed-item link:hover { text-decoration-line: underline; }
 button.tool-button { min-width: 30px; min-height: 30px; padding: 0; }
 button.tool-shown { background-color: alpha(currentColor, 0.14); }
 .todo-feed-items > label { margin-left: 16px; margin-right: 16px; }
+.todo-feed-status-line { padding: 4px 16px 2px 16px; }
+.tool-drop-preview { background-color: alpha(@accent_bg_color, 0.25); border: 2px solid @accent_bg_color; border-radius: 8px; }

@@ -36,6 +36,16 @@ type toolsState struct {
 	Places map[string]toolPlace `json:"places,omitempty"`
 	Shown  []string             `json:"shown,omitempty"`
 	Sizes  map[string]int       `json:"sizes,omitempty"` // of a side's area, and ".split": of its second half
+	Agent  *agentRef            `json:"agent,omitempty"` // the agent the Agent tool window shows
+}
+
+// agentRef is an agent of a session, to show again after a restart.
+type agentRef struct {
+	Session string `json:"session"`
+	ID      string `json:"id,omitempty"`
+	ToolUse string `json:"toolUse,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Text    string `json:"text,omitempty"`
 }
 
 var placeNames = []struct {
@@ -55,10 +65,11 @@ type toolWindow struct {
 	frame           *gtk.Box // the header and the body
 	head            *gtk.Box // the header's own part: title and actions
 	body            *gtk.Box
-	btn             *gtk.Button // in an edge bar
-	available       func() bool // whether it has an icon (To Do: a list; an agent: one chosen)
-	prepare         func() bool // before it shows; false: it can't
-	hidden          func()      // after it was hidden
+	btn             *gtk.Button                                        // in an edge bar
+	available       func() bool                                        // whether it has an icon (To Do: a list; an agent: one chosen)
+	prepare         func() bool                                        // before it shows; false: it can't
+	hidden          func()                                             // after it was hidden
+	extra           func(item func(text string, f func()) *gtk.Button) // its own items, on top of its menu
 }
 
 type tools struct {
@@ -73,6 +84,8 @@ type tools struct {
 	placing bool
 	settled time.Time // until then, sizes come from laying out, not from the user
 	root    *gtk.Box
+	zone    *gtk.Box // over the panes while a tool window is dragged: a drop there puts it at that side
+	preview *gtk.Box // where it would go
 }
 
 // newTools puts the edge bars and the sides around center.
@@ -101,7 +114,16 @@ func newTools(w *Window, center gtk.Widgetter) *tools {
 	left.SetSizeRequest(220, -1)
 	right.SetSizeRequest(220, -1)
 	bottom.SetSizeRequest(-1, 120)
-	vBottom := t.pane(gtk.OrientationVertical, center, bottom, "bottom", false)
+	over := gtk.NewOverlay()
+	over.SetChild(center)
+	t.zone = vbox(0, "tool-zone")
+	t.zone.SetVisible(false)
+	t.preview = vbox(0, "tool-drop-preview")
+	t.preview.SetVisible(false)
+	over.AddOverlay(t.preview)
+	over.AddOverlay(t.zone)
+	t.dropZone()
+	vBottom := t.pane(gtk.OrientationVertical, over, bottom, "bottom", false)
 	hRight := t.pane(gtk.OrientationHorizontal, vBottom, right, "right", false)
 	hLeft := t.pane(gtk.OrientationHorizontal, left, hRight, "left", true)
 	hLeft.SetHExpand(true)
@@ -250,12 +272,19 @@ func (tw *toolWindow) setTitle(title string) {
 // menu moves it, or hides it.
 func (tw *toolWindow) menu() *gtk.Popover {
 	pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-	item := func(text string, f func()) {
+	item := func(text string, f func()) *gtk.Button {
 		b := gtk.NewButton()
-		b.SetChild(label(text))
+		l := label(text)
+		l.SetXAlign(0)
+		b.SetChild(l)
 		b.AddCSSClass("flat")
 		b.ConnectClicked(func() { pop.Popdown(); f() })
 		items.Append(b)
+		return b
+	}
+	if tw.extra != nil {
+		tw.extra(item)
+		items.Append(separator())
 	}
 	for _, p := range placeNames {
 		if p.place.key() == tw.place.key() {
@@ -282,18 +311,72 @@ func (t *tools) dragFrom(tw *toolWindow) *gtk.DragSource {
 		return gdk.NewContentProviderForValue(glib.NewValue("tool:" + tw.id))
 	})
 	d.ConnectDragBegin(func(gdk.Dragger) {
+		t.zone.SetVisible(true)
 		for _, e := range t.edges {
 			e.SetVisible(true)
 			e.AddCSSClass("tool-dragging")
 		}
 	})
 	d.ConnectDragEnd(func(gdk.Dragger, bool) {
+		t.zone.SetVisible(false)
+		t.preview.SetVisible(false)
 		for _, e := range t.edges {
 			e.RemoveCSSClass("tool-dragging")
 		}
 		t.update()
 	})
 	return d
+}
+
+// dropZone takes a tool window dropped on the panes to the side it is dropped at: the left or
+// right third, top or bottom half; or the bottom, left or right half.
+func (t *tools) dropZone() {
+	at := func(x, y float64) (toolPlace, [4]int) {
+		w, h := float64(t.zone.Width()), float64(t.zone.Height())
+		fx, fy := x/max(w, 1), y/max(h, 1)
+		side := int(w * 0.3)
+		switch {
+		case fy > 0.75 && fx > 0.25 && fx < 0.75 || fy > 0.85:
+			second := fx > 0.5
+			m := [4]int{0, int(h * 0.7), int(w / 2), 0} // start, top, end, bottom margins
+			if second {
+				m = [4]int{int(w / 2), int(h * 0.7), 0, 0}
+			}
+			return toolPlace{Side: "bottom", Second: second}, m
+		case fx < 0.5:
+			if fy > 0.5 {
+				return toolPlace{Side: "left", Second: true}, [4]int{0, int(h / 2), int(w) - side, 0}
+			}
+			return toolPlace{Side: "left"}, [4]int{0, 0, int(w) - side, int(h / 2)}
+		}
+		if fy > 0.5 {
+			return toolPlace{Side: "right", Second: true}, [4]int{int(w) - side, int(h / 2), 0, 0}
+		}
+		return toolPlace{Side: "right"}, [4]int{int(w) - side, 0, 0, int(h / 2)}
+	}
+	drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
+	drop.ConnectMotion(func(x, y float64) gdk.DragAction {
+		_, m := at(x, y)
+		t.preview.SetMarginStart(m[0])
+		t.preview.SetMarginTop(m[1])
+		t.preview.SetMarginEnd(m[2])
+		t.preview.SetMarginBottom(m[3])
+		t.preview.SetVisible(true)
+		return gdk.ActionMove
+	})
+	drop.ConnectLeave(func() { t.preview.SetVisible(false) })
+	drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
+		s, _ := v.GoValue().(string)
+		if len(s) < 5 || s[:5] != "tool:" {
+			return false
+		}
+		place, _ := at(x, y)
+		id := s[5:]
+		t.move(id, place, -1)
+		t.show(id)
+		return true
+	})
+	t.zone.AddController(drop)
 }
 
 // edgeBar is a bar at the edge of the window: icons of the top half, of the bottom half, and

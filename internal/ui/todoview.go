@@ -43,8 +43,6 @@ type todoView struct {
 
 	status, errorText *gtk.Label
 	spinner           *adw.Spinner
-	refresh           *gtk.Button // Update Now, in the menu
-	undo              *gtk.Button
 	search            *gtk.SearchEntry
 	add               *gtk.MenuButton   // it opens the field to add a task
 	pending, all      *gtk.ToggleButton // which items show: the open ones, or the done too
@@ -319,37 +317,6 @@ func (w *Window) newTodoView() *todoView {
 	shows.Append(v.pending)
 	shows.Append(v.all)
 
-	pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-	item := func(text string, f func()) *gtk.Button {
-		b := gtk.NewButton()
-		b.SetChild(label(text))
-		b.AddCSSClass("flat")
-		b.ConnectClicked(func() { pop.Popdown(); f() })
-		items.Append(b)
-		return b
-	}
-	v.refresh = item("Update Now", list.Refresh)
-	v.refresh.SetTooltipText("Read Jira, the notes and the sessions again")
-	item("Open My Notes", func() { openPath(list.Source, 0, v) })
-	items.Append(separator())
-	item("Hide To Do List", func() {
-		if v.win != nil {
-			v.win.hideTodo()
-		}
-	})
-	items.Append(separator())
-	v.undo = item("Undo Last Update", list.Undo)
-	pop.SetChild(items)
-	pop.ConnectShow(func() {
-		v.undo.SetSensitive(list.CanUndo())
-		v.refresh.SetSensitive(!list.Paused() && !list.Busy())
-	})
-	more := gtk.NewMenuButton()
-	more.SetIconName("view-more-symbolic")
-	more.AddCSSClass("flat")
-	more.SetVAlign(gtk.AlignCenter)
-	more.SetPopover(pop)
-
 	// While the list updates, a spinner at the start of the line that says so.
 	v.spinner.SetVisible(false)
 	v.spinner.SetVAlign(gtk.AlignCenter)
@@ -397,7 +364,7 @@ func (w *Window) newTodoView() *todoView {
 	v.themesBtn.SetPopover(themesPop)
 	v.themesBtn.SetVAlign(gtk.AlignCenter)
 	v.sortHere = v.sortButton()
-	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search, more} {
+	for _, w := range []gtk.Widgetter{v.themesBtn, v.add, v.sortHere, shows, v.search} {
 		bar.Append(w)
 	}
 	page := vbox(8, "todo-list")
@@ -519,9 +486,20 @@ func (v *todoView) Focus() { v.add.GrabFocus() }
 // searchOwnRow: up to this width the search is below the bar, not in it.
 const searchOwnRow = 460
 
-func (v *todoView) startSearch()     { v.search.GrabFocus() }
-func (v *todoView) searching() bool  { return strings.TrimSpace(v.search.Text()) != "" }
-func (v *todoView) terms() []string  { return strings.Fields(strings.ToLower(v.search.Text())) }
+func (v *todoView) startSearch()    { v.search.GrabFocus() }
+func (v *todoView) searching() bool { return strings.TrimSpace(v.search.Text()) != "" }
+func (v *todoView) terms() []string { return strings.Fields(strings.ToLower(v.search.Text())) }
+
+// menuItems are the list's own items in the To Do tool window's ⋮ menu.
+func (v *todoView) menuItems(item func(text string, f func()) *gtk.Button) {
+	list := v.list
+	refresh := item("Update Now", list.Refresh)
+	refresh.SetTooltipText("Read Jira, the notes and the sessions again")
+	refresh.SetSensitive(!list.Paused() && !list.Busy())
+	item("Open My Notes", func() { openPath(list.Source, 0, v) })
+	item("Undo Last Update", list.Undo).SetSensitive(list.CanUndo())
+}
+
 func (v *todoView) later(f func())   { idle(f) } // the row of the button goes away
 func (v *todoView) redraw()          { v.later(v.render) }
 func (v *todoView) openURL(u string) { openLink(u, v) }

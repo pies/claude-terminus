@@ -763,6 +763,9 @@ func (w *Window) state() windowState {
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
 		Tools: w.tools.state()}
+	if v := w.agent; v != nil {
+		st.Tools.Agent = &agentRef{Session: v.c.S.ID, ID: v.a.ID, ToolUse: v.a.ToolUseID, Kind: v.a.Kind, Text: v.a.Text}
+	}
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -790,8 +793,19 @@ func (w *Window) restore(st windowState) {
 		w.mark()
 	}
 	for _, id := range tools.Shown {
-		if id != "agent" { // an agent is chosen again
+		if id != "agent" {
 			w.tools.show(id)
+		}
+	}
+	if r := tools.Agent; r != nil { // the agent it showed, if its session is still open
+		for _, c := range w.conversations() {
+			if c.S.ID == r.Session {
+				w.showAgent(c, claude.Agent{ID: r.ID, ToolUseID: r.ToolUse, Kind: r.Kind, Text: r.Text})
+				if !slices.Contains(tools.Shown, "agent") {
+					w.tools.hide("agent")
+				}
+				break
+			}
 		}
 	}
 	if w.todoWanted { // it was a tab

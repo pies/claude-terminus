@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Tool windows: you can drop a dragged icon or header onto the panes, at the side where the window should go, and a frame shows where it lands. To Do has one ⋮ menu, in its header, with Update Now, Open My Notes and Undo Last Update above Move to. New's status ("Looked at 14:05") moved to a line under its header, so the header has room. The agent you were watching comes back after a restart, if its session is still open.
 - Tool windows, as in JetBrains' IDEs. To Do, New and Agent can each go in six places: the top or bottom half of the left or right side, or the left or right half of the bottom. Thin bars at the window's edges have an icon for each. A click shows or hides it, and dragging an icon to another part of a bar moves it. Each tool window has a header with ⋮ (Move to …, Hide) and —, and a right-click on an icon gives the same menu. Each window keeps the places, which tool windows show, and their sizes; the sidebar's old setup carries over. The To Do and 🔔 buttons in the header are replaced by the icons in the bars.
 - To Do New: it counts when new things come, by day of the week and hour, and looks more often at the busy hours: every 5 minutes where 2 or more come in an hour, every 10 where one comes every hour or two, else every 15 minutes as before. ⚙ shows the busy hours. The counts start from what the feed and its archive already have.
 - To Do: the sessions that check tasks (did the event happen, is the task done) run on Sonnet, not the account's default model. They come often and don't need more.
