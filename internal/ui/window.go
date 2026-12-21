@@ -326,6 +326,10 @@ func (w *Window) actions() {
 	w.AddAction(move)
 	add("todo", w.toggleTodo)
 	add("search", func() {
+		if w.todo != nil && (hasFocus(w.todo) || hasFocus(w.todo.bar)) {
+			w.todo.startSearch()
+			return
+		}
 		if f, ok := w.tab().(interface{ startSearch() }); ok {
 			f.startSearch()
 		}
@@ -841,4 +845,9 @@ func (w *Window) restore(st windowState) {
 	}
 	w.showTitle()
 	w.Present()
+}
+
+// hasFocus is whether the focus is in a widget.
+func hasFocus(w gtk.Widgetter) bool {
+	return gtk.BaseWidget(w).StateFlags()&gtk.StateFlagFocusWithin != 0
 }

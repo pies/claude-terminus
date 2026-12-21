@@ -15,7 +15,7 @@ const found = 200 // prompts listed at most
 
 var scopes = []string{"session", "project", "everywhere"}
 
-// promptSearch is Ctrl+Shift+H: a list of earlier prompts over the prompt field.
+// promptSearch is Ctrl+R: a list of earlier prompts over the prompt field.
 type promptSearch struct {
 	c       *Conversation
 	pop     *gtk.Popover
@@ -152,12 +152,12 @@ func (s *promptSearch) show() {
 	s.preview.SetText(cutLines(strings.TrimSpace(clean(text)), 20))
 }
 
-// key: Up, Down and Ctrl+Shift+H choose, Ctrl+S changes the scope, Enter sends the prompt, Tab or
+// key: Up, Down and Ctrl+R choose, Ctrl+S changes the scope, Enter sends the prompt, Tab or
 // Esc puts it in the field to edit, Ctrl+C puts back what was there.
 func (s *promptSearch) key(key uint, mods gdk.ModifierType) bool {
 	ctrl := mods == gdk.ControlMask
 	switch {
-	case mods == gdk.ControlMask|gdk.ShiftMask && (key == gdk.KEY_H || key == gdk.KEY_h), mac && ctrl && key == gdk.KEY_r, key == gdk.KEY_Down && mods == 0:
+	case ctrl && key == gdk.KEY_r, key == gdk.KEY_Down && mods == 0:
 		s.list.move(1)
 	case key == gdk.KEY_Up && mods == 0:
 		s.list.move(-1)

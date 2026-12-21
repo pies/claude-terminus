@@ -1028,7 +1028,7 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 			c.entry.Emit("move-cursor", gtk.MovementDisplayLines, 1, false)
 		}
 		return ctrl
-	case mods == gdk.ControlMask|gdk.ShiftMask && (key == gdk.KEY_H || key == gdk.KEY_h), mac && ctrl && key == gdk.KEY_r:
+	case ctrl && key == gdk.KEY_r:
 		c.search.start()
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()
