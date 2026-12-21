@@ -66,11 +66,14 @@ func TestRunningText(t *testing.T) {
 
 func TestPinnedPrompt(t *testing.T) {
 	// Three prompts: 0-40, 400-440, 900-960.
-	spans := [][2]float64{{0, 40}, {400, 440}, {900, 960}}
+	spans := []promptSpan{{0, 40, 0}, {400, 440, 380}, {900, 960, 880}}
 	for top, want := range map[float64]int{
 		0:    -1, // at the top: all shows
 		20:   -1, // the first shows in part
 		100:  0,  // the first is above
+		371:  0,  // the end of its answer still shows above the second
+		373:  -1, // nothing of it shows above the second
+		390:  -1, // in the gap above the second
 		420:  -1, // the second shows in part
 		500:  1,
 		1200: 2, // after the last one
@@ -80,7 +83,7 @@ func TestPinnedPrompt(t *testing.T) {
 		}
 	}
 	// One that is no longer in the list is skipped.
-	if got := pinnedPrompt([][2]float64{{0, 40}, {-1, -1}}, 500); got != 0 {
+	if got := pinnedPrompt([]promptSpan{{0, 40, 0}, {-1, -1, 0}}, 500); got != 0 {
 		t.Errorf("%d", got)
 	}
 	if pinnedPrompt(nil, 100) != -1 {

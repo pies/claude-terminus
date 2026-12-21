@@ -7,8 +7,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
-// The prompt of what shows: when the user's prompt of the answer being read has scrolled out
-// of sight above, it stays at the top of the conversation, and a click goes back to it.
+// The prompt of what shows: when some of Claude's answer shows without the user's prompt it
+// answers, that prompt is at the top of the conversation, and a click goes to it.
 
 type promptRef struct {
 	row  *gtk.ListBoxRow
@@ -38,8 +38,8 @@ func (c *Conversation) newPinned() *gtk.Button {
 		if r := c.pinnedRow; r != nil {
 			if top, _, ok := c.rowSpan(r); ok {
 				c.stick = false
-				// Under the bar, which then pins an earlier prompt.
-				c.scroll.VAdjustment().SetValue(max(0, top-float64(b.Height())-14))
+				// At the very top: nothing above it shows, so the bar goes.
+				c.scroll.VAdjustment().SetValue(top)
 				c.showDown()
 			}
 		}
@@ -57,17 +57,29 @@ func (c *Conversation) rowSpan(r *gtk.ListBoxRow) (top, bottom float64, ok bool)
 	return float64(b.Y()), float64(b.Y() + b.Height()), true
 }
 
-// showPinned shows the prompt of what is at the top of the view, if it is out of sight.
+// rowAbove is where the shown row before r ends; 0 with none.
+func (c *Conversation) rowAbove(r *gtk.ListBoxRow) float64 {
+	for i := r.Index() - 1; i >= 0; i-- {
+		if p := c.list.RowAtIndex(i); p != nil && p.Visible() {
+			if _, bottom, ok := c.rowSpan(p); ok {
+				return bottom
+			}
+		}
+	}
+	return 0
+}
+
+// showPinned shows the prompt of the answer at the top of the view, if it is out of sight.
 func (c *Conversation) showPinned() {
 	if c.pinned == nil {
 		return
 	}
 	at := c.scroll.VAdjustment().Value()
-	spans := make([][2]float64, len(c.prompts))
+	spans := make([]promptSpan, len(c.prompts))
 	for i, p := range c.prompts {
-		spans[i] = [2]float64{-1, -1} // gone: never above
+		spans[i] = promptSpan{-1, -1, 0} // gone: never above
 		if t, b, ok := c.rowSpan(p.row); ok {
-			spans[i] = [2]float64{t, b}
+			spans[i] = promptSpan{t, b, c.rowAbove(p.row)}
 		}
 	}
 	i := pinnedPrompt(spans, at)
@@ -86,14 +98,24 @@ func (c *Conversation) showPinned() {
 	c.pinned.SetVisible(true)
 }
 
-// pinnedPrompt is which prompt to pin, of those whose spans (top, bottom) are given in order,
-// when the view starts at top: the last one that starts above it, if it is wholly out of sight;
-// -1 for none. A span below 0 is a prompt not shown.
-func pinnedPrompt(spans [][2]float64, top float64) int {
+// promptSpan is where a prompt's row is in the list, and where the row above it ends.
+type promptSpan struct{ top, bottom, above float64 }
+
+// peek is how much of a row has to be in sight for some of its text to show.
+const peek = 8
+
+// pinnedPrompt is which prompt to pin, of those given in order, when the view starts at top: the
+// last one that starts above it, if it is wholly out of sight and some of its answer shows: not
+// when the next prompt is at the top, with nothing above it. -1 for none. A span below 0 is a
+// prompt not shown.
+func pinnedPrompt(spans []promptSpan, top float64) int {
 	for i := len(spans) - 1; i >= 0; i-- {
-		if s := spans[i]; s[0] >= 0 && s[0] < top {
-			if s[1] > top {
+		if s := spans[i]; s.top >= 0 && s.top < top {
+			if s.bottom > top {
 				return -1 // it still shows, in part
+			}
+			if i+1 < len(spans) && spans[i+1].top >= 0 && spans[i+1].above <= top+peek {
+				return -1
 			}
 			return i
 		}

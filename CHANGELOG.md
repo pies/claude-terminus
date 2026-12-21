@@ -10,7 +10,7 @@
 - Lists with a search: Enter right after typing takes what you typed, not what was on top before.
 - To Do: an update no longer fails with "a line that isn't an item" when Claude indents tasks with `&nbsp;` or other hard spaces.
 - Tabs: Claude (Haiku) can choose a tab's icon to fit its title, as in Claude Terminal. Set Icon… → Choose Automatically does it for one tab, and again after /clear. Preferences → Icons for tabs does it for every tab without an icon (off by default).
-- Sessions: when your prompt has scrolled out of sight above its answer, it stays at the top of the session, one line. Click it to go back to it. Scrolled up, it is the prompt of the answer you are reading.
+- Sessions: when part of an answer shows and your prompt for it doesn't, the prompt is at the top of the session, one line. Click it to go to it.
 - To Do: a closed task you reopen tells Claude its old theme, so it goes back there.
 - New: with every source off, it says to turn one on in ⋮ (it said ⚙, which is gone).
 - To Do: drag a task (with its subtasks) or a theme's heading (with its tasks) onto a tab to work on it there. That session gets the same message as a double click, and the task is linked to it.
