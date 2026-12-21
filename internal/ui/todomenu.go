@@ -21,6 +21,9 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	pop.SetHasArrow(false)
 	item := func(text string, f func()) { menuRow(pop, box, text, f) }
 	box.Append(v.priorityRow(it, pop.Popdown))
+	if it.ID != "" && !it.Done {
+		box.Append(v.kindRow(it, pop.Popdown))
+	}
 	box.Append(separator())
 	item("Edit…", func() { v.askEdit(it, theme) })
 	if it.ID != "" {
@@ -106,8 +109,10 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 				ids, names = append(ids, o.ID), append(names, "After: "+bare(t))
 			}
 			name := theme
-			if len(o.Children) > 0 && o.Depth == 0 {
-				name, _ = todo.Split(o.Text)
+			if o.Depth == 0 && len(o.Children) > 0 {
+				name = o.Name()
+			} else if o.Group() {
+				name += ": " + o.Name()
 			}
 			walk(o.Children, name)
 		}
@@ -252,17 +257,12 @@ func (v *todoView) askEdit(it *todo.Item, theme string) {
 	}
 	titleF := field("Task", title)
 	detailsF := field("Details", details)
-	// The themes, by their names; the one it is under first chosen.
+	// The themes and groups, by their names; the one it is under first chosen.
 	names := []string{"No theme"}
 	at := 0
-	for _, t := range todo.Parse(v.list.Text()) {
-		if len(t.Children) == 0 || t.ID == it.ID {
-			continue
-		}
-		name, _ := todo.Split(t.Text)
-		name, _, _ = strings.Cut(name, " - ")
-		names = append(names, capital(strings.TrimSpace(name)))
-		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(theme)) {
+	for _, name := range todo.Places(v.list.Text(), it.ID) {
+		names = append(names, capital(name))
+		if strings.EqualFold(name, strings.TrimSpace(theme)) {
 			at = len(names) - 1
 		}
 	}

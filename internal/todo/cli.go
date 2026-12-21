@@ -19,7 +19,7 @@ func CLI(args []string, cwd string, out, errs io.Writer) int {
 	usage := func() {
 		fmt.Fprint(errs, `terminus todo [--dir DIR | --project NAME] COMMAND
   list                     the list, with each item's ID (" ^k3f9")
-  add [--under THEME] TEXT a task: under a theme, else on top, where the next update puts it
+  add [--under THEME] TEXT a task: under a theme or group, else on top, where the next update puts it
   add --parent ID TEXT     a subtask, under the task with the ID
   edit ID TEXT             new text for an item ("title | details", Jira keys, links)
   done ID                  tick an item
@@ -65,7 +65,7 @@ the app's. Sessions pass their working folder as --dir, as the shell may be else
 	case cmd == "add":
 		f := flag.NewFlagSet("add", flag.ContinueOnError)
 		f.SetOutput(errs)
-		under := f.String("under", "", "the theme")
+		under := f.String("under", "", "the theme or group")
 		parent := f.String("parent", "", "the ID of the task it is a subtask of")
 		if f.Parse(rest[1:]) != nil || f.NArg() == 0 {
 			usage()
@@ -263,27 +263,13 @@ func listOf(target string) *Config {
 	return nil
 }
 
-// addTo puts a task under a theme (found by its name), or on top of the list.
+// addTo puts a task under a theme or group (found by its name), or on top of the list.
 func addTo(text, theme, task string) (string, bool) {
 	task = strings.Join(strings.Fields(task), " ")
 	all := lines(text)
 	if theme != "" {
-		want := strings.ToLower(strings.TrimSpace(theme))
-		for n, l := range all {
-			m := lineRE.FindStringSubmatch(tidy(l))
-			if m == nil || m[1] != "" {
-				continue
-			}
-			name, _, _ := strings.Cut(m[3], " | ")
-			name, _, _ = strings.Cut(name, " - ")
-			if strings.ToLower(strings.TrimSpace(name)) != want {
-				continue
-			}
-			end := n + 1
-			for end < len(all) && strings.HasPrefix(all[end], " ") {
-				end++
-			}
-			out := append(append(append([]string{}, all[:end]...), "  - "+task), all[end:]...)
+		if p, ok := findPlace(all, theme); ok {
+			out := append(append(append([]string{}, all[:p.end]...), strings.Repeat(" ", p.depth+2)+"- "+task), all[p.end:]...)
 			return strings.Join(out, "\n") + "\n", true
 		}
 	}

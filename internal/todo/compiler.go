@@ -46,6 +46,7 @@ type Entry struct {
 	Theme string  `json:"theme,omitempty"`
 	At    float64 `json:"at"`
 	Under string  `json:"under,omitempty"` // a subtask: the title of its task
+	How   string  `json:"how,omitempty"`   // it was closed but not done: "not tried", "dropped"
 }
 
 func stamp(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
@@ -58,6 +59,9 @@ func (e Entry) line() string {
 	}
 	if e.Under != "" {
 		return theme + e.Text + " (a subtask of \"" + e.Under + "\")"
+	}
+	if e.How != "" {
+		return theme + e.Text + " (" + e.How + ": closed, not done)"
 	}
 	return theme + e.Text
 }
@@ -87,27 +91,28 @@ type answer struct {
 
 // State is what is kept besides the list (the same as Claude Terminal's).
 type State struct {
-	Ticked    []Entry                 `json:"ticked"`
-	Added     []Entry                 `json:"added"`
-	Closed    *[]Entry                `json:"closed,omitempty"` // nil before the first compile
-	Answers   []answer                `json:"answers"`
-	Questions []Question              `json:"questions"`
-	Checks    []Check                 `json:"checks,omitempty"`
-	Changes   []string                `json:"changes"`
-	Collapsed []string                `json:"collapsed"`
-	HideDone  bool                    `json:"hide_done"`
-	ShowNav   bool                    `json:"show_nav,omitempty"` // the themes' list at the left of the list
-	Offsets   map[string]int64        `json:"offsets"`
-	Jira      map[string][3]string    `json:"jira"` // status, summary, updated
-	MRs       map[string]MergeRequest `json:"mrs"`
-	Compiled  float64                 `json:"compiled_at,omitempty"`
-	Notes     *string                 `json:"notes,omitempty"`      // the user's list then
-	Sort      string                  `json:"sort,omitempty"`       // how the tab sorts it: oldest, smallest, biggest; else newest first
-	Seen      map[string]float64      `json:"seen,omitempty"`       // when each item was first seen, by its text
-	SeenText  map[string]string       `json:"seen_text,omitempty"`  // the text of the items in Seen known by ID
-	SeenDated bool                    `json:"seen_dated,omitempty"` // the history dated them
-	Resolving map[string]float64      `json:"resolving,omitempty"`  // when a session last checked whether a task is done, by its key
-	NotDone   map[string]Entry        `json:"not_done,omitempty"`   // why a task checked is not done yet, by its key
+	Ticked     []Entry                 `json:"ticked"`
+	Added      []Entry                 `json:"added"`
+	Closed     *[]Entry                `json:"closed,omitempty"` // nil before the first compile
+	Answers    []answer                `json:"answers"`
+	Questions  []Question              `json:"questions"`
+	Checks     []Check                 `json:"checks,omitempty"`
+	Changes    []string                `json:"changes"`
+	Collapsed  []string                `json:"collapsed"`
+	HideDone   bool                    `json:"hide_done"`
+	ShowNav    bool                    `json:"show_nav,omitempty"` // the themes' list at the left of the list
+	Offsets    map[string]int64        `json:"offsets"`
+	Jira       map[string][3]string    `json:"jira"` // status, summary, updated
+	MRs        map[string]MergeRequest `json:"mrs"`
+	Compiled   float64                 `json:"compiled_at,omitempty"`
+	StaleAsked float64                 `json:"stale_asked,omitempty"` // when the user last said what of the untouched tasks to keep
+	Notes      *string                 `json:"notes,omitempty"`       // the user's list then
+	Sort       string                  `json:"sort,omitempty"`        // how the tab sorts it: oldest, smallest, biggest; else newest first
+	Seen       map[string]float64      `json:"seen,omitempty"`        // when each item was first seen, by its text
+	SeenText   map[string]string       `json:"seen_text,omitempty"`   // the text of the items in Seen known by ID
+	SeenDated  bool                    `json:"seen_dated,omitempty"`  // the history dated them
+	Resolving  map[string]float64      `json:"resolving,omitempty"`   // when a session last checked whether a task is done, by its key
+	NotDone    map[string]Entry        `json:"not_done,omitempty"`    // why a task checked is not done yet, by its key
 }
 
 // Compiler decides when to compile the list, and does it. All of it is for one goroutine (the
@@ -132,7 +137,7 @@ type Compiler struct {
 	store                                                    *store    // where the list is kept
 	text                                                     string    // the list, as kept
 	version                                                  int       // one more at each change of it
-	jiraAt, linksAt, retryAt, triedAt, pokedAt               time.Time
+	jiraAt, linksAt, retryAt, triedAt, pokedAt, expiredAt    time.Time
 	talks                                                    map[string]taskTalk // tasks' sessions, by ID
 	quick                                                    func(system, message string) (string, error)
 	feed                                                     []FeedItem // the feed as kept; nil: read it again
@@ -356,6 +361,10 @@ func (t *Compiler) Look() {
 	}
 	if t.check() || t.busy || now.Before(t.retryAt) || t.reading && t.jiraAt.IsZero() {
 		return
+	}
+	if now.Sub(t.expiredAt) > time.Hour {
+		t.expiredAt = now
+		t.expire(now)
 	}
 	done := time.UnixMilli(int64(t.State.Compiled * 1000))
 	since := min(now.Sub(t.triedAt), now.Sub(done))
@@ -630,13 +639,19 @@ func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, 
 		if !ok {
 			return false, errors.New("Claude's answer had no list in it")
 		}
-		if file, err = applyEdits(old, edits); err != nil {
+		if file, err = applyEdits(tagged(old, t.Kinds()), edits); err != nil {
 			return false, err
 		}
 	}
-	if file, err = checkFile(nowMark.ReplaceAllString(file, ""), old); err != nil {
+	most := 2 // it may lose half of the list; a first sorting out drops more
+	if t.unsorted(old) {
+		most = 4
+	}
+	if file, err = checkFile(nowMark.ReplaceAllString(file, ""), old, most); err != nil {
 		return false, err
 	}
+	file, _ = withIDs(file, newID)
+	file, kinds := untagged(file)
 	file = crossLink(dropUnknownLinks(file, message), mrs)
 	ticked := map[string]bool{}
 	for _, e := range s.Ticked {
@@ -646,10 +661,16 @@ func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, 
 	}
 	file = addMissing(file, slices.DeleteFunc(slices.Clone(t.Issues), func(i Issue) bool { return ticked[i.Key] || t.Stage(i) == "done" }))
 	s.Changes = nil
-	if file != old {
+	if file == old {
+		t.store.as("update", func() { t.keepKinds(kinds) })
+	} else {
 		t.backup(old)
 		var err error
-		t.store.as("update", func() { err = t.keep(file) })
+		t.store.as("update", func() {
+			if err = t.keep(file); err == nil {
+				t.keepKinds(kinds)
+			}
+		})
 		if err != nil {
 			return false, err
 		}
@@ -734,19 +755,21 @@ func parseQuestions(text string, past map[string]bool) (out []Question) {
 	return out
 }
 
-// maxLevel is how many open tasks one theme, or one task, should have at most, before they are
-// divided.
-const maxLevel = 6
+// maxLevel is how many open items one theme, group or task should have right under it at most,
+// before they are put in groups; maxThemes is how many themes the list should have.
+const (
+	maxLevel  = 6
+	maxThemes = 8
+)
 
-// crowded are the themes and tasks with more than maxLevel open items right under them, as
-// lines for Claude: "- Shop (9 open tasks)".
+// crowded are the places with too many open items right under them, as lines for Claude:
+// "- Shop (9 open items under it)".
 func crowded(items []*Item) (out []string) {
 	var walk func([]*Item)
 	walk = func(items []*Item) {
 		for _, it := range items {
 			if n := it.Open(); n > maxLevel {
-				title, _ := Split(it.Text)
-				out = append(out, fmt.Sprintf("- %s (%d open items under it)", title, n))
+				out = append(out, fmt.Sprintf("- %s (%d open items under it)", it.Name(), n))
 			}
 			walk(it.Children)
 		}
@@ -754,6 +777,30 @@ func crowded(items []*Item) (out []string) {
 	walk(items)
 	return out
 }
+
+// tooManyThemes tells Claude to merge themes; "" when there are few enough.
+func tooManyThemes(items []*Item) string {
+	var names []string
+	for _, it := range items {
+		if len(it.Children) > 0 {
+			names = append(names, it.Name())
+		}
+	}
+	if len(names) <= maxThemes {
+		return ""
+	}
+	return fmt.Sprintf("## Too many themes: %d, at most %d. Merge them into broader ones in this update, each a group there\n\n%s",
+		len(names), maxThemes, strings.Join(names, ", "))
+}
+
+// unsorted is whether the list is from before tasks had kinds.
+func (t *Compiler) unsorted(text string) bool {
+	return t.store != nil && len(Parse(text)) > 0 && len(t.store.kinds()) == 0
+}
+
+const sortOut = `## The tasks have no kinds yet: sort them out in this update
+
+Go through every task of the file, once, and answer with a complete <file>. Give each its kind. Take out what TESTING below says is no task for the user, and the headings with nothing under them. Take out the "+" lines too. Don't list these under <closed>; say in <changes> how many went.`
 
 func (t *Compiler) message(notes, old string) string {
 	s := &t.State
@@ -768,10 +815,17 @@ func (t *Compiler) message(notes, old string) string {
 		old = "(empty: make it)"
 	}
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
-		"## The file as it is now, its lines numbered for the edits\n\n" + numbered(old),
+		"## The file as it is now, its lines numbered for the edits\n\n" + numbered(tagged(old, t.Kinds())),
 		"## notes.md, the user's own list\n\n" + notes}
-	if c := crowded(Parse(old)); len(c) > 0 {
-		parts = append(parts, "## Too many open items in one place (more than "+strconv.Itoa(maxLevel)+"): divide them\n\n"+strings.Join(c, "\n"))
+	if t.unsorted(old) {
+		parts = append(parts, sortOut)
+	}
+	items := Parse(old)
+	if many := tooManyThemes(items); many != "" {
+		parts = append(parts, many)
+	}
+	if c := crowded(items); len(c) > 0 {
+		parts = append(parts, "## Too many open items in one place (more than "+strconv.Itoa(maxLevel)+"): put them in groups there\n\n"+strings.Join(c, "\n"))
 	}
 	if s.Notes != nil {
 		changes := changedLines(*s.Notes, notes)

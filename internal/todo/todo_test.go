@@ -40,16 +40,16 @@ func TestParse(t *testing.T) {
 }
 
 func TestCheckFile(t *testing.T) {
-	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", ""); err == nil {
+	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", "", 2); err == nil {
 		t.Errorf("%q", got)
 	}
-	if got, err := checkFile("- a  \n\n\n\n- b\n", ""); err != nil || got != "- a\n\n- b\n" {
+	if got, err := checkFile("- a  \n\n\n\n- b\n", "", 2); err != nil || got != "- a\n\n- b\n" {
 		t.Errorf("%q %v", got, err)
 	}
-	if _, err := checkFile("- a\n", strings.Repeat("- x\n", 11)); err == nil {
+	if _, err := checkFile("- a\n", strings.Repeat("- x\n", 11), 2); err == nil {
 		t.Error("lost too much")
 	}
-	if _, err := checkFile(" ", ""); err == nil {
+	if _, err := checkFile(" ", "", 2); err == nil {
 		t.Error("empty")
 	}
 }

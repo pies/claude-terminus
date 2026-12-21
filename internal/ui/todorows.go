@@ -60,60 +60,17 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 		box.AddCSSClass("todo-loose") // no heading: a line, not a heading's gap, sets it apart
 	} else {
 		var note string
-		name, note, _ = strings.Cut(it.Text, " - ")
+		_, note, _ = strings.Cut(it.Text, " - ")
+		name = it.Name()
 		links := v.links(note)
 		if len(links) > 0 && todo.Key.ReplaceAllString(note, "") == "" {
 			note = "" // nothing but its Jira task, which gets a button
 		}
 		folded := slices.Contains(v.list.State.Collapsed, name) && !v.searching()
-		open := 0
-		for _, i := range items {
-			if !i.Done {
-				open++
-			}
-		}
-		top, _ := v.heading(name, note, folded, open, func() {
-			// A double click (which folds it and opens it again) starts a session for all its
-			// tasks. The button takes the clicks, and the list is drawn anew after each.
-			if now := time.Now(); v.headClicked == name && now.Sub(v.headAt) < doubleClick() {
-				v.headClicked = ""
-				theme := it
-				v.later(func() { v.app.startWork(v, theme, v.workText(theme, ""), false); v.render() })
-			} else {
-				v.headClicked, v.headAt = name, now
-			}
-			toggleIn(&v.list.State.Collapsed, name)
-			v.later(v.list.SaveView)
-		})
+		top := v.placeHead(it, name, note, "", folded, it.OpenTasks())
 		if len(links) > 0 {
 			top.Append(column(links))
 		}
-		if dot := v.sessionDot(it); dot != nil {
-			dot.SetVAlign(gtk.AlignCenter)
-			top.Append(dot)
-		}
-		if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
-			chip.SetVAlign(gtk.AlignCenter)
-			chip.AddCSSClass("todo-prio-head")
-			top.Prepend(chip)
-		}
-		theme := it
-		menu := gtk.NewGestureClick() // a right click: its priority
-		menu.SetButton(3)
-		menu.ConnectPressed(func(_ int, x, y float64) {
-			pop, items := gtk.NewPopover(), vbox(0, "split-menu")
-			pop.SetHasArrow(false)
-			items.Append(label("Priority", "dim-label", "caption-heading", "menu-heading"))
-			items.Append(v.priorityRow(theme, pop.Popdown))
-			pop.SetChild(items)
-			pop.SetParent(top)
-			at := gdk.NewRectangle(int(x), int(y), 1, 1)
-			pop.SetPointingTo(&at)
-			pop.ConnectClosed(func() { idle(pop.Unparent) })
-			pop.Popup()
-		})
-		top.AddController(menu)
-		v.dragTask(top, theme, "")
 		box.Append(top)
 		if folded {
 			return box
@@ -123,11 +80,96 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 	ready := func(it *todo.Item) bool { e, ok := events[it.ID]; return ok && !e.Waiting() && !it.Done }
 	items = append(slices.DeleteFunc(slices.Clone(items), func(it *todo.Item) bool { return !ready(it) }),
 		slices.DeleteFunc(slices.Clone(items), ready)...) // a task whose event happened: on top
-	for _, i := range items {
-		v.rows(box, i, name, 0)
+	for _, i := range groupsLast(items) {
+		v.rows(box, i, name, 0, false)
 	}
 	return box
 }
+
+// placeHead is the heading of a theme or a group (in the theme in): a click on it folds what is
+// under it away (key: what is kept as folded), a double click starts a session for all its tasks.
+func (v *todoView) placeHead(it *todo.Item, key, note, in string, folded bool, open int) *gtk.Box {
+	top, _ := v.heading(it.Name(), note, folded, open, func() {
+		// The double click folds it and opens it again. The button takes the clicks, and the
+		// list is drawn anew after each.
+		if now := time.Now(); v.headClicked == key && now.Sub(v.headAt) < doubleClick() {
+			v.headClicked = ""
+			v.later(func() { v.app.startWork(v, it, v.workText(it, in), false); v.render() })
+		} else {
+			v.headClicked, v.headAt = key, now
+		}
+		toggleIn(&v.list.State.Collapsed, key)
+		v.later(v.list.SaveView)
+	})
+	if dot := v.sessionDot(it); dot != nil {
+		dot.SetVAlign(gtk.AlignCenter)
+		top.Append(dot)
+	}
+	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
+		chip.SetVAlign(gtk.AlignCenter)
+		chip.AddCSSClass("todo-prio-head")
+		top.Prepend(chip)
+	}
+	menu := gtk.NewGestureClick() // a right click: its priority
+	menu.SetButton(3)
+	menu.ConnectPressed(func(_ int, x, y float64) {
+		pop, items := gtk.NewPopover(), vbox(0, "split-menu")
+		pop.SetHasArrow(false)
+		items.Append(label("Priority", "dim-label", "caption-heading", "menu-heading"))
+		items.Append(v.priorityRow(it, pop.Popdown))
+		pop.SetChild(items)
+		pop.SetParent(top)
+		at := gdk.NewRectangle(int(x), int(y), 1, 1)
+		pop.SetPointingTo(&at)
+		pop.ConnectClosed(func() { idle(pop.Unparent) })
+		pop.Popup()
+	})
+	top.AddController(menu)
+	v.dragTask(top, it, in)
+	return top
+}
+
+// group is a group of tasks in a theme (or in another group): a small heading, and its tasks
+// further in.
+func (v *todoView) group(box *gtk.Box, it *todo.Item, theme string, margin int) {
+	key := "^" + it.ID
+	folded := slices.Contains(v.list.State.Collapsed, key) && !v.searching()
+	top := v.placeHead(it, key, "", theme, folded, it.OpenTasks())
+	top.AddCSSClass("todo-group")
+	top.SetMarginStart(margin)
+	box.Append(top)
+	if folded {
+		return
+	}
+	name := it.Name()
+	if theme != "" {
+		name = theme + ": " + name
+	}
+	for _, c := range groupsLast(it.Children) {
+		v.rows(box, c, name, margin+groupIndent, false)
+	}
+}
+
+// groupsLast puts the groups after the tasks that are in none: a task after a group would look
+// like one of its.
+func groupsLast(items []*todo.Item) []*todo.Item {
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b *todo.Item) int {
+		switch {
+		case a.Group() == b.Group():
+			return 0
+		case a.Group():
+			return 1
+		}
+		return -1
+	})
+	return out
+}
+
+const (
+	groupIndent = 14 // what is in a group is this much further in
+	stepIndent  = 24 // and a task's steps this much
+)
 
 // column puts the links of a row one under the other.
 func column(links []gtk.Widgetter) *gtk.Box {
@@ -250,10 +292,15 @@ func (v *todoView) links(text string) (out []gtk.Widgetter) {
 	return out
 }
 
-func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
+// rows adds a task with its steps, or a group with its tasks. step: it is a step of a task.
+func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, step bool) {
+	if it.Group() {
+		v.group(box, it, theme, margin)
+		return
+	}
 	row := hbox(10, "todo-row")
-	row.SetMarginStart(24 * level)
-	if level > 0 {
+	row.SetMarginStart(margin)
+	if step {
 		row.AddCSSClass("todo-sub")
 	}
 	tip := "Done"
@@ -318,7 +365,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		// The task and what Claude asks about it, checks for it or starts on it are one
 		// frame, the task at its top.
 		frame := vbox(0, "todo-framed")
-		frame.SetMarginStart(24 * level)
+		frame.SetMarginStart(margin)
 		row.SetMarginStart(0)
 		frame.Append(row)
 		if it.ID != "" {
@@ -354,7 +401,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, level int) {
 		return
 	}
 	for _, c := range it.Children {
-		v.rows(box, c, full, level+1)
+		v.rows(box, c, full, margin+stepIndent, true)
 	}
 }
 
@@ -368,15 +415,23 @@ func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
 	l := wrapped("")
 	l.SetMarkup(urlMarkup(capital(bare(title))))
 	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
+	line := hbox(6)
 	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
-		line := hbox(6)
 		chip.SetVAlign(gtk.AlignStart)
-		l.SetHExpand(true)
 		line.Append(chip)
-		line.Append(l)
-		text.Append(line)
-	} else {
-		text.Append(l)
+	}
+	l.SetHExpand(true)
+	line.Append(l)
+	if chip := v.kindChip(it); chip != nil {
+		line.Append(chip)
+	}
+	text.Append(line)
+	if v.place != "" { // by what's next: where it is
+		p := label(strings.ReplaceAll(v.place, ": ", " › "), "todo-more", "todo-place")
+		p.SetXAlign(0)
+		p.SetEllipsize(pango.EllipsizeEnd)
+		text.Append(p)
+		v.place = "" // not for its steps
 	}
 	if details = bare(details); details != "" {
 		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
@@ -526,7 +581,11 @@ func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 		if e.Theme != "" {
 			theme = `<span alpha="65%">` + markdown.Escape(capital(e.Theme)) + " · </span>"
 		}
-		l.SetMarkup(theme + urlMarkup(bare(e.Text)))
+		how := ""
+		if e.How != "" {
+			how = `<span alpha="65%"> · ` + markdown.Escape(e.How) + "</span>"
+		}
+		l.SetMarkup(theme + urlMarkup(bare(e.Text)) + how)
 		l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 		l.SetHExpand(true)
 		l.SetVAlign(gtk.AlignStart)

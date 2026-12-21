@@ -77,7 +77,13 @@ The app runs `aws-vault export` with the same options and profile. Sessions get 
 
 **To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
-A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Claude keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a tab to work on it in that session: it gets the same message as a double click. A theme or task with more than 6 open tasks right under it is divided at the next update, into smaller themes or tasks with subtasks.
+A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Claude keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a tab to work on it in that session: it gets the same message as a double click.
+
+The list has at most 8 **themes**, the broad areas of your work, with **groups** in them (and in each other) where there would be more than about 6 tasks in one place. A click on a heading folds it.
+
+A task can be of a **kind**: Reply (someone waits for your answer), To judge (it needs your opinion), To test (only you can test it, as in your car), Waiting, or Later (not counted). Claude sets them, and so can you: right-click the task. **What's Next**, in the list's sort menu, lists the tasks by what they need instead of by theme: first what is urgent or someone waits for.
+
+The list also gets shorter by itself. Sessions test what they build, so that is no task for you. What you were to judge or test is closed as "not tried" after 14 days untouched, and tasks that nothing happened to for a month are shown once a week at most, to keep or drop. Both stay with the closed tasks for 7 days (⋮ → Show Done Tasks), where a click brings them back.
 
 A project can have another file, in its settings. Its list is made from that file and the project's own sessions and memories, without the sources below.
 
@@ -124,7 +130,7 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
 | Tool | |
 |---|---|
 | `todo_list` | the list: themes, their tasks, each with its ID (`^k3f9`), and who it is from |
-| `todo_add` | adds a task, `text` ("title \| details"), under a `theme`, or a subtask under a `parent` task (its ID); `from` (who asked for it), `via` (Slack, email, a meeting), `link` (to the message) and `priority` (P1–P5) |
+| `todo_add` | adds a task, `text` ("title \| details"), under a `theme` (or a group), with its `kind` if it isn't plain work, or a subtask under a `parent` task (its ID); `from` (who asked for it), `via` (Slack, email, a meeting), `link` (to the message) and `priority` (P1–P5) |
 | `todo_update` | new `details` or a whole new `text`, and `from`, `via`, `link` and `priority` (`""` takes one away); `id` can be left out for the session's own task |
 | `todo_wait` | makes a task wait for a time (`until`, such as `2026-12-16 09:00`) or for something a check finds out (`for`, such as "odyssey-go 1.10.0 on production"), or both, or for another task to be done first (`after`, its ID), or for a reply to an email (`email`: its subject, or a link; the check needs an email tool, such as a Gmail connector); you get a notification when it happens |
 | `todo_get` | all about one task: its theme, subitems, where it came from, what it waits for, and its history |

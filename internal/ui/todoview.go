@@ -63,6 +63,9 @@ type todoView struct {
 	went              int                               // the theme last clicked in the side list; -1: none
 	wentAt            float64                           // where the page went for it: while it stays there, that theme is marked
 
+	kinds       map[string]string // the tasks' kinds, as drawn
+	place       string            // by what's next: the theme and groups of the task drawn now
+	keepStale   map[string]bool   // which of the tasks asked about to keep
 	drafts      map[string]string // texts being typed, by question or task
 	composing   string            // the task (with its theme) a session is being started for
 	composer    *gtk.Entry
@@ -264,7 +267,7 @@ func (w *Window) newTodoView() *todoView {
 	}
 	v := &todoView{Box: vbox(0, "todo-view"), app: a, list: list, entry: gtk.NewEntry(), search: gtk.NewSearchEntry(),
 		status: label("", "todo-quiet"), errorText: wrapped("", "error"), spinner: adw.NewSpinner(),
-		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}}
+		body: vbox(0), nav: vbox(0, "todo-nav"), scroll: gtk.NewScrolledWindow(), drafts: map[string]string{}, keepStale: map[string]bool{}}
 	v.status.SetEllipsize(pango.EllipsizeEnd)
 	v.errorText.SetVisible(false)
 
@@ -398,8 +401,13 @@ func (v *todoView) Label() string {
 func (v *todoView) showStatus() {
 	t := v.list
 	var parts []string
-	if n := todo.OpenCount(todo.Parse(t.Text())); n > 0 {
+	items := todo.Parse(t.Text())
+	later := laterCount(items, t.Kinds())
+	if n := todo.OpenCount(items) - later; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d open", n))
+	}
+	if later > 0 {
+		parts = append(parts, fmt.Sprintf("%d for later", later))
 	}
 	switch at := (todo.Entry{At: t.State.Compiled}).Time(); {
 	case t.Paused():
@@ -520,7 +528,12 @@ func (v *todoView) render() {
 			v.current = v.list.TaskOf(c.S.ID)
 		}
 	}
-	shown := v.signature(text, items, checks, questions, closed, terms)
+	v.kinds = t.Kinds()
+	var stale []*todo.Item
+	if len(terms) == 0 {
+		stale = t.Stale(time.Now())
+	}
+	shown := fmt.Sprint(len(stale), v.kinds, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
 	if shown == v.shown {
 		return
 	}
@@ -547,13 +560,23 @@ func (v *todoView) render() {
 		count int
 	}
 	var parts []part // made before the asks are shown: a task frames those about it
-	for _, g := range groupThemes(items) {
+	groups := groupThemes(items)
+	if v.byNext() {
+		groups = nil
+		events, prio := t.Events(), t.Priorities()
+		for _, s := range nextSections(items, v.kinds, prio, func(id string) (bool, bool) {
+			e, ok := events[id]
+			return ok && e.Waiting(), ok && !e.Waiting()
+		}) {
+			parts = append(parts, part{v.next(s), s.name, len(s.tasks)})
+		}
+	}
+	for _, g := range groups {
 		if g.theme == nil {
 			parts = append(parts, part{v.theme(nil, g.items), "", 0})
 			continue
 		}
-		name, _, _ := strings.Cut(g.theme.Text, " - ")
-		parts = append(parts, part{v.theme(g.theme, g.items), capital(name), g.theme.Open()})
+		parts = append(parts, part{v.theme(g.theme, g.items), capital(g.theme.Name()), g.theme.OpenTasks()})
 	}
 	top := 0
 	box := vbox(0, "todo-asks")
@@ -562,6 +585,10 @@ func (v *todoView) render() {
 			box.Append(a.make(false))
 			top++
 		}
+	}
+	if len(stale) > 0 {
+		box.Append(v.staleCard(stale))
+		top++
 	}
 	if top > 0 {
 		v.body.Append(box)
@@ -620,12 +647,16 @@ func (v *todoView) signature(text string, items []*todo.Item, checks []todo.Chec
 	t := v.list
 	shown := fmt.Sprintf("%q %v %v %v %v %v %v %v %v %q %q %v", text, checks, t.State.HideDone, questions, t.State.Changes, closed,
 		v.openClosed, t.State.MRs, terms, v.composing, t.State.Collapsed, t.State.NotDone)
-	for _, it := range items { // in the order they show
-		shown += "|" + it.Text
-		for _, c := range it.Children {
-			shown += "," + c.Text
+	var order strings.Builder // in the order they show
+	var walk func([]*todo.Item)
+	walk = func(items []*todo.Item) {
+		for _, it := range items {
+			order.WriteString("|" + it.Text)
+			walk(it.Children)
 		}
 	}
+	walk(items)
+	shown += order.String()
 	for _, i := range t.Issues {
 		shown += i.Key + i.Status.Name
 	}
@@ -734,14 +765,25 @@ func (v *todoView) filter(items []*todo.Item, path string, terms []string, origi
 	return out
 }
 
-// openOnly leaves out done items, and themes that have nothing open.
+// laterCount is how many open tasks are for later.
+func laterCount(items []*todo.Item, kinds map[string]string) (n int) {
+	for _, it := range items {
+		if holdsTasks(it) {
+			n += laterCount(it.Children, kinds)
+		} else if !it.Done && kinds[it.ID] == todo.Later {
+			n++
+		}
+	}
+	return n
+}
+
 // subCounts are, for each task with subtasks (not a theme), how many are done, of how many.
 func subCounts(items []*todo.Item) map[string][2]int {
 	out := map[string][2]int{}
 	var walk func([]*todo.Item)
 	walk = func(items []*todo.Item) {
 		for _, it := range items {
-			if it.Depth > 0 && len(it.Children) > 0 {
+			if it.Depth > 0 && len(it.Children) > 0 && !it.Group() {
 				out[it.ID] = [2]int{len(it.Children) - it.Open(), len(it.Children)}
 			}
 			walk(it.Children)
@@ -751,9 +793,10 @@ func subCounts(items []*todo.Item) map[string][2]int {
 	return out
 }
 
+// openOnly leaves out done items, and themes and groups that have nothing open.
 func openOnly(items []*todo.Item) (out []*todo.Item) {
 	for _, it := range items {
-		if it.Done || it.Depth == 0 && len(it.Children) > 0 && it.Open() == 0 {
+		if it.Done || holdsTasks(it) && it.OpenTasks() == 0 {
 			continue
 		}
 		c := *it

@@ -16,10 +16,9 @@ import (
 // Working on a task: the message a session for it starts with, the composer for one, and where
 // it opens.
 
-// brief is what a session started for a task is told.
-// isTheme is whether an item, under theme ("" for none), is a theme: a top-level item with tasks.
+// isTheme is whether an item, under theme ("" for none), is a theme or a group: its tasks are the work.
 func isTheme(it *todo.Item, theme string) bool {
-	return theme == "" && it.Depth == 0 && len(it.Children) > 0
+	return theme == "" && it.Depth == 0 && len(it.Children) > 0 || it.Group()
 }
 
 // workText is what a session for a task (or a theme) starts with: its brief, and a question.
@@ -31,6 +30,7 @@ func (v *todoView) workText(it *todo.Item, theme string) string {
 	return v.brief(it, theme) + "\n\n" + ask
 }
 
+// brief is what a session started for a task is told.
 func (v *todoView) brief(it *todo.Item, theme string) string {
 	var out []string
 	var subs func(it *todo.Item, depth int)
@@ -63,7 +63,7 @@ func (v *todoView) brief(it *todo.Item, theme string) string {
 	whole := isTheme(it, theme) // with all its tasks
 	switch {
 	case whole:
-		out = append(out, "Work on the tasks of the theme"+idOf(it)+" from my to-do list: "+it.Text, "Its tasks:")
+		out = append(out, "Work on the tasks of the theme"+idOf(it)+" from my to-do list: "+strings.TrimSuffix(it.Text, ":"), "Its tasks:")
 		subs(it, 0)
 	default:
 		out = append(out, "Work on the task"+idOf(it)+" from my to-do list: "+it.Text)

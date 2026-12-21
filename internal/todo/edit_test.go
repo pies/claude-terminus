@@ -77,7 +77,7 @@ func TestAddUnderInCompiler(t *testing.T) {
 func TestCrowdedInMessage(t *testing.T) {
 	c := &Compiler{Config: &Config{}}
 	full := "- Shop\n" + strings.Repeat("  - a task\n", 8)
-	if msg := c.message("", full); !strings.Contains(msg, "## Too many open items in one place (more than 6): divide them\n\n- Shop (8 open items under it)") {
+	if msg := c.message("", full); !strings.Contains(msg, "## Too many open items in one place (more than 6): put them in groups there\n\n- Shop (8 open items under it)") {
 		t.Errorf("%s", msg)
 	}
 	if msg := c.message("", "- Shop\n  - one\n"); strings.Contains(msg, "Too many") {

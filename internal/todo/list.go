@@ -74,12 +74,37 @@ func (i *Item) Open() (n int) {
 	return n
 }
 
-// OpenCount is the number of open tasks: the items of each theme, and top-level ones without
-// any.
+// Group is whether it is a heading inside a theme, with the tasks under it: its line ends with a
+// colon.
+func (i *Item) Group() bool {
+	return i.Depth > 0 && len(i.Children) > 0 && strings.HasSuffix(i.Text, ":")
+}
+
+// Name is the title of a theme or group: without a theme's note, or a group's colon.
+func (i *Item) Name() string {
+	name, _ := Split(i.Text)
+	name, _, _ = strings.Cut(name, " - ")
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(name), ":"))
+}
+
+// OpenTasks is the number of open tasks of a theme or group, those of the groups in it too.
+// Steps of a task don't count.
+func (i *Item) OpenTasks() (n int) {
+	for _, c := range i.Children {
+		if c.Group() {
+			n += c.OpenTasks()
+		} else if !c.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// OpenCount is the number of open tasks: those of each theme, and top-level ones without any.
 func OpenCount(items []*Item) (n int) {
 	for _, i := range items {
 		if len(i.Children) > 0 {
-			n += i.Open()
+			n += i.OpenTasks()
 		} else if !i.Done {
 			n++
 		}
@@ -238,7 +263,8 @@ func plainSpaces(said string) string {
 var blanks = regexp.MustCompile(`\n{3,}`)
 
 // checkFile tidies the new list, or says why it can't be a good one.
-func checkFile(new, old string) (string, error) {
+// most: how many times shorter than the old one it may be.
+func checkFile(new, old string, most int) (string, error) {
 	if strings.TrimSpace(new) == "" {
 		return "", fmt.Errorf("Claude's answer had no list in it")
 	}
@@ -259,10 +285,47 @@ func checkFile(new, old string) (string, error) {
 			before++
 		}
 	}
-	if before > 10 && count*2 < before {
+	if before > 10 && count*most < before {
 		return "", fmt.Errorf("Claude's list lost too much (%d lines before, %d now)", before, count)
 	}
+	all = withoutEmptyGroups(all, old)
 	return strings.Trim(blanks.ReplaceAllString(strings.Join(all, "\n"), "\n\n"), "\n") + "\n", nil
+}
+
+// withoutEmptyGroups leaves out the groups of the old list that have nothing in them any more:
+// without tasks, one would look like a task.
+func withoutEmptyGroups(all []string, old string) []string {
+	groups := map[string]bool{}
+	var walk func([]*Item)
+	walk = func(items []*Item) {
+		for _, it := range items {
+			if it.Group() && it.ID != "" {
+				groups[it.ID] = true
+			}
+			walk(it.Children)
+		}
+	}
+	walk(Parse(old))
+	drop := map[int]bool{}
+	var look func([]*Item) bool // whether anything stays
+	look = func(items []*Item) (stays bool) {
+		for _, it := range items {
+			if !look(it.Children) && groups[it.ID] && strings.HasSuffix(it.Text, ":") {
+				drop[it.Line] = true
+			} else {
+				stays = true
+			}
+		}
+		return stays
+	}
+	look(Parse(strings.Join(all, "\n")))
+	var out []string
+	for n, l := range all {
+		if !drop[n] {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // addMissing puts Jira tasks that the answer left out at the end: none may get lost.

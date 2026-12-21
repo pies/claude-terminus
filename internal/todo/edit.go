@@ -42,26 +42,69 @@ func moveTo(text, id, theme string) (string, bool) {
 		shift(-depth)
 		return strings.Join(block, "\n") + "\n\n" + strings.Join(rest, "\n") + "\n", true
 	}
-	want := strings.ToLower(strings.TrimSpace(theme))
-	for n, l := range rest {
-		m := lineRE.FindStringSubmatch(tidy(l))
-		if m == nil || m[1] != "" || m[4] == id {
-			continue
-		}
-		name, _ := Split(m[3])
-		name, _, _ = strings.Cut(name, " - ")
-		if strings.ToLower(strings.TrimSpace(name)) != want {
-			continue
-		}
-		e := n + 1
-		for e < len(rest) && strings.HasPrefix(rest[e], " ") {
-			e++
-		}
-		shift(2 - depth)
-		out := append(append(append([]string{}, rest[:e]...), block...), rest[e:]...)
-		return strings.Join(out, "\n") + "\n", true
+	p, ok := findPlace(rest, theme)
+	if !ok {
+		return text, false
 	}
-	return text, false
+	shift(p.depth + 2 - depth)
+	out := append(append(append([]string{}, rest[:p.end]...), block...), rest[p.end:]...)
+	return strings.Join(out, "\n") + "\n", true
+}
+
+// place is a theme or a group, where tasks can go.
+type place struct {
+	name string // with the theme and groups it is in: "Podcasts: In the car"
+	own  string // its own: "In the car"
+	id   string
+	end  int // the line after its last item
+	depth,
+	items int
+}
+
+func places(all []string) (out []place) {
+	var walk func(items []*Item, in string)
+	walk = func(items []*Item, in string) {
+		for _, it := range items {
+			if it.Depth > 0 && !it.Group() {
+				continue
+			}
+			p := place{name: in + it.Name(), own: it.Name(), id: it.ID, end: it.Line + 1, depth: it.Depth, items: len(it.Children)}
+			for p.end < len(all) && strings.TrimSpace(all[p.end]) != "" && len(tidy(all[p.end]))-len(strings.TrimLeft(tidy(all[p.end]), " ")) > it.Depth {
+				p.end++
+			}
+			out = append(out, p)
+			walk(it.Children, p.name+": ")
+		}
+	}
+	walk(Parse(strings.Join(all, "\n")), "")
+	return out
+}
+
+// findPlace finds a theme or group by its name, in full or its own; a theme comes first.
+func findPlace(all []string, name string) (place, bool) {
+	name = strings.TrimSuffix(strings.TrimSpace(name), ":")
+	found := places(all)
+	for _, p := range found {
+		if strings.EqualFold(p.name, name) {
+			return p, true
+		}
+	}
+	for _, p := range found {
+		if strings.EqualFold(p.own, name) {
+			return p, true
+		}
+	}
+	return place{}, false
+}
+
+// Places are the names of the themes with tasks and of the groups, without the item with this ID.
+func Places(text, without string) (out []string) {
+	for _, p := range places(lines(text)) {
+		if p.items > 0 && (without == "" || p.id != without) {
+			out = append(out, p.name)
+		}
+	}
+	return out
 }
 
 // EditItem gives an item a new text ("title | details", its keys and links), moves it to

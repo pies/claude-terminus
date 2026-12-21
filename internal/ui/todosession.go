@@ -9,9 +9,11 @@ import (
 	"claude-terminus/internal/todo"
 )
 
-// The To Do sidebar sorts the list by when items came, or by the themes' sizes.
+// The To Do sidebar lists the tasks by what's next, or by theme: sorted by when items came, or by
+// the themes' sizes.
 
 var todoSorts = []struct{ sort, text, tip string }{
+	{sortNext, "What's Next", "By what each task needs, not by theme: first what is urgent or someone waits for"},
 	{"", "Newest", "The items that came last on top"},
 	{"oldest", "Oldest", "The items that have been there longest on top"},
 	{"smallest", "Smallest", "The themes with the fewest items on top"},
@@ -97,7 +99,7 @@ func (v *todoView) ordered(items []*todo.Item) []*todo.Item {
 	case "smallest", "biggest":
 		out := slices.Clone(items)
 		sign := map[string]int{"smallest": 1, "biggest": -1}[sort]
-		size := func(it *todo.Item) int { return max(1, len(it.Children)) }
+		size := func(it *todo.Item) int { return max(1, it.OpenTasks()) }
 		slices.SortStableFunc(out, func(a, b *todo.Item) int { return sign * (size(a) - size(b)) })
 		return out
 	default:
@@ -110,11 +112,11 @@ func (v *todoView) ordered(items []*todo.Item) []*todo.Item {
 // ones stay in order. An item with subitems ranks by the highest of theirs, not by its own score.
 // Subtasks, below a task, keep their order.
 func rank(items []*todo.Item, score func(*todo.Item) float64, ascending bool) []*todo.Item {
-	out, _ := rankBest(items, score, ascending)
+	out, _ := rankBest(items, score, ascending, false)
 	return out
 }
 
-func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending bool) (out []*todo.Item, best float64) {
+func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending, steps bool) (out []*todo.Item, best float64) {
 	type ranked struct {
 		it   *todo.Item
 		best float64
@@ -124,7 +126,7 @@ func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending bool
 		own := score(it)
 		c := *it
 		var sub float64
-		c.Children, sub = rankBest(it.Children, score, ascending)
+		c.Children, sub = rankBest(it.Children, score, ascending, !holdsTasks(it))
 		r := ranked{&c, own}
 		if len(c.Children) > 0 { // a theme ranks by its tasks, not by its own line
 			r.best = sub
@@ -134,8 +136,7 @@ func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending bool
 			best = r.best
 		}
 	}
-	if len(items) > 0 && items[0].Depth >= 4 { // two spaces a level
-		// Subtasks are steps: they keep their order.
+	if steps { // of a task: they keep their order
 		for _, r := range list {
 			out = append(out, r.it)
 		}

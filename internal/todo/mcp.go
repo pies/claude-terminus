@@ -159,18 +159,21 @@ const (
 	priorityArg = "its priority, P1 (the most urgent) to P5, when the user gave one or it is clear (an outage, a deadline today); else leave it out"
 )
 
+const kindArg = "what kind of task it is, if it isn't plain work to do: \"reply\" (someone waits for the user's answer), \"waiting\" (for a person, a release, a date), \"later\" (an idea), \"judge\" (it needs the user's opinion), or \"test\" (only the user can test it, as in their car)"
+
 const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
 
 var mcpTools = []map[string]any{
-	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them; \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\"), and its priority, if it has one (\"[P2]\", P1 the most urgent).", nil, nil),
-	tool("todo_add", "Adds a task to the user's To Do list, under a theme. When someone asked for it, say who (from), how (via) and where (link), not in the text. "+itemFormat, map[string]string{
+	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them, some in groups (a line that ends with \":\"); \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\"), and its priority, if it has one (\"[P2]\", P1 the most urgent). A tag before that says what kind of task it is, if not plain work: #reply, #judge, #test, #waiting, #later.", nil, nil),
+	tool("todo_add", "Adds a task to the user's To Do list, under a theme. Not for a next step of a task that is there (put it in that task's details), and not for testing what you built: test it yourself. Add one to judge only when it needs the user's opinion (how a new UI feels, whether a computed order makes sense), and one to test only when no test, script or device you can reach could do it (Android Auto in their car). When someone asked for it, say who (from), how (via) and where (link), not in the text. "+itemFormat, map[string]string{
 		"text":     "the task: \"title | details\"",
-		"theme":    "the theme it goes under, by its name (as todo_list shows it); else it goes on top, and the app's next update finds it a theme",
+		"theme":    "the theme or group it goes under, by its name (as todo_list shows it; \"Theme: Group\" when two groups have the same name); else it goes on top, and the app's next update finds it a theme",
 		"parent":   "for a subtask (a step of a bigger task): the ID of the task it goes under, in place of theme",
 		"from":     fromArg,
 		"via":      viaArg,
 		"link":     linkArg,
 		"priority": priorityArg,
+		"kind":     kindArg,
 	}, []string{"text"}),
 	tool("todo_update", "Changes an item of the To Do list: new details (the title stays), or a whole new text, or who it is from and how it came. When the task now waits for something (a date, a deploy, a run), also call todo_wait: the details alone don't make the app watch for it. "+itemFormat, map[string]string{
 		"id":       "the item's ID; without one, the task this session was started for",
@@ -180,6 +183,7 @@ var mcpTools = []map[string]any{
 		"via":      viaArg + "; \"\" takes it away",
 		"link":     linkArg + "; \"\" takes it away",
 		"priority": priorityArg + "; \"\" takes it away",
+		"kind":     kindArg + "; \"todo\" makes it plain work again",
 	}, nil),
 	tool("todo_wait", "Makes a task wait for an event: a time (until), or something that happens elsewhere (for), like a deploy (\"odyssey-go 1.10.0 on production\") or a merge; or both, to check from that time on; or another task to be done first (after), or a reply to an email (email); alone or together. The app tells the user when it happens: a time when it comes, a task when it is ticked, the rest by a check every half hour. None of them: the task waits for nothing.", map[string]string{
 		"id":    "the task's ID; without one, the task this session was started for",
@@ -305,6 +309,11 @@ func (c mcpCall) list() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	kinds := map[string]string{}
+	for id, k := range c.l.s.kinds() {
+		kinds[id] = k.kind
+	}
+	text = tagged(text, kinds)
 	text = withPriorities(withOrigins(text, c.l.s.origins()), c.l.s.priorities())
 	if t := c.s.task(c.l); t != "" {
 		text = "(This session's task is ^" + t + ".)\n\n" + text
@@ -316,9 +325,12 @@ func (c mcpCall) list() (string, error) {
 }
 
 func (c mcpCall) add(args map[string]string) (string, error) {
+	kind, err := ParseKind(args["kind"])
+	if err != nil {
+		return "", err
+	}
 	var id string
 	found := true
-	var err error
 	if args["parent"] != "" {
 		id, err = c.l.addSub(args["parent"], args["text"])
 	} else {
@@ -330,6 +342,7 @@ func (c mcpCall) add(args map[string]string) (string, error) {
 	if p, err := ParsePriority(args["priority"]); err == nil && p > 0 {
 		c.l.s.setPriority(id, p)
 	}
+	c.l.s.setKind(id, kind)
 	if o := (Origin{clean(args["from"]), clean(args["via"]), clean(args["link"])}); o.Label() != "" {
 		c.l.s.setOrigin(id, o)
 	}
@@ -346,18 +359,27 @@ func (c mcpCall) update(id string, args map[string]string) (string, error) {
 	via, newVia := args["via"]
 	link, newLink := args["link"]
 	prio, newPrio := args["priority"]
-	var err error
+	kindText, newKind := args["kind"]
+	kind, err := ParseKind(kindText)
+	if err != nil {
+		return "", err
+	}
 	if text := args["text"]; text != "" {
 		err = c.l.edit(id, text)
 	} else if details, ok := args["details"]; ok {
 		err = c.l.note(id, details)
-	} else if !newWho && !newVia && !newLink && !newPrio {
-		return "", errors.New("give details, text, from, via, link or priority")
+	} else if !newWho && !newVia && !newLink && !newPrio && !newKind {
+		return "", errors.New("give details, text, from, via, link, priority or kind")
 	} else if c.l.item(id) == nil {
 		return "", fmt.Errorf("no item has the ID %s", id)
 	}
 	if err != nil {
 		return "", err
+	}
+	if newKind {
+		if err := c.l.s.setKind(id, kind); err != nil {
+			return "", err
+		}
 	}
 	if newPrio {
 		p, err := ParsePriority(prio)
@@ -470,8 +492,7 @@ func (l *listDB) about(id string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s ^%s\n", mark, it.Text, it.ID)
 	if theme != it {
-		name, _ := Split(theme.Text)
-		fmt.Fprintf(&b, "Theme: %s ^%s\n", name, theme.ID)
+		fmt.Fprintf(&b, "Theme: %s ^%s\n", theme.Name(), theme.ID)
 	}
 	if len(it.Children) > 0 {
 		b.WriteString("Subitems:\n")
