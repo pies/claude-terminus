@@ -291,3 +291,28 @@ func TestStoppedText(t *testing.T) {
 		t.Errorf("%v %q", v.whole, v.texts["m1"])
 	}
 }
+
+func TestModelSwitchAndThinking(t *testing.T) {
+	s, _, o, feed := start(t)
+	no, yes := false, true
+	s.Models = []ModelInfo{{Value: "haiku", ResolvedModel: "claude-haiku-5-5", ThinkingOff: &no},
+		{Value: "old", ResolvedModel: "claude-haiku-4-5", ThinkingOff: &yes}}
+	s.Model = "claude-haiku-5-5"
+	if !s.AlwaysThinks() {
+		t.Error("haiku 5.5 can't stop thinking")
+	}
+	s.SetModel(s.Models[1])
+	// Before the next turn, the context usage still names the old model.
+	feed(`{"type":"control_response","response":{"subtype":"success","request_id":"get_context_usage-2","response":{"rawMaxTokens":200000,"model":"claude-haiku-5-5"}}}`)
+	if s.Model != "claude-haiku-4-5" || s.AlwaysThinks() {
+		t.Fatal(s.Model)
+	}
+	s.SetThinking(false)
+	if last := o.sent[len(o.sent)-1]; !s.NoThinking || !strings.Contains(last, `"max_thinking_tokens":0`) {
+		t.Error(last)
+	}
+	s.SetThinking(true)
+	if last := o.sent[len(o.sent)-1]; s.NoThinking || !strings.Contains(last, `"max_thinking_tokens":null`) {
+		t.Error(last)
+	}
+}

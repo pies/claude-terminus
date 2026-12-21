@@ -40,6 +40,8 @@ var shortcuts = []struct {
 		{"Go back to an earlier prompt (twice, with nothing typed)", "", []string{"Escape"}},
 		{"Run Claude's command in the background", "", []string{"<Ctrl>b"}},
 		{"Permission mode", "", []string{"<Shift>Tab"}},
+		{"Switch model", "", []string{"<Alt>p"}},
+		{"Thinking on or off", "", []string{"<Alt>t"}},
 		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
 		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
 		{"Paste all of a long text, not a [Pasted text] in its place", "", []string{"<Ctrl><Shift>v"}},

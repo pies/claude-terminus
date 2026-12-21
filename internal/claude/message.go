@@ -217,6 +217,8 @@ type ModelInfo struct {
 	ResolvedModel string `json:"resolvedModel"`
 	DisplayName   string `json:"displayName"`
 	Description   string `json:"description"`
+	// ThinkingOff says whether thinking can be turned off; nil when Claude Code doesn't say.
+	ThinkingOff *bool `json:"supportsThinkingOff"`
 }
 
 // decode is json.Unmarshal, but a field of another type than expected is left empty instead

@@ -478,6 +478,9 @@ func (c *Conversation) start() {
 	}
 	c.proc = proc
 	c.S.Started(proc)
+	if c.S.NoThinking { // as it was before a restart
+		c.S.SetThinking(false)
+	}
 	if !c.resume && c.fork != "" && c.S.Title != "" {
 		c.S.Rename(c.S.Title) // else it has the other one's name
 	}
@@ -1030,6 +1033,15 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		return ctrl
 	case ctrl && key == gdk.KEY_r:
 		c.search.start()
+	case mods == gdk.AltMask && key == gdk.KEY_p: // as in Claude Code
+		c.bar.modelBtn.Popup()
+	case mods == gdk.AltMask && key == gdk.KEY_t:
+		if !c.S.NoThinking && c.S.AlwaysThinks() {
+			c.hint(claude.ModelName(c.S.Model)+" always thinks: it can't be turned off", 3000)
+			break
+		}
+		c.S.SetThinking(c.S.NoThinking)
+		c.hint(map[bool]string{true: "Thinking off", false: "Thinking on"}[c.S.NoThinking], 2000)
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()
 	case cmd && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():

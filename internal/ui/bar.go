@@ -16,6 +16,7 @@ var modeNames = map[string]string{"default": "Manual mode", "auto": "Auto mode",
 
 // sessionBar is the line under a conversation: mode, model, context, what is going on.
 type sessionBar struct {
+	thinking *gtk.Button // says that thinking is off
 	*gtk.Box
 	s                                                           *claude.Session
 	closed                                                      func() // a menu has closed
@@ -40,8 +41,14 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 	b.modelBtn.SetChild(b.model)
 	b.modelBtn.SetCSSClasses([]string{"flat", "session-model"})
 	b.modelBtn.SetVAlign(gtk.AlignCenter)
-	b.modelBtn.SetTooltipText("Switch model")
+	b.modelBtn.SetTooltipText("Switch model (Alt+P)")
 	b.modelBtn.SetCreatePopupFunc(func(*gtk.MenuButton) { b.fillModels() })
+	b.thinking = gtk.NewButtonWithLabel("No thinking")
+	b.thinking.SetCSSClasses([]string{"flat", "session-mode", "dim-label"})
+	b.thinking.SetVAlign(gtk.AlignCenter)
+	b.thinking.SetFocusOnClick(false)
+	b.thinking.SetTooltipText("Claude doesn't think before it answers: click to turn thinking on (Alt+T)")
+	b.thinking.ConnectClicked(func() { s.SetThinking(true) })
 	b.context = label("", "numeric")
 	click := gtk.NewGestureClick()
 	click.ConnectPressed(func(n int, _, _ float64) {
@@ -73,7 +80,7 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 	gap.SetHExpand(true)
 	b.spent = label("", "dim-label", "numeric")
 	b.spent.SetTooltipText("Tokens used by this session's model calls")
-	for _, w := range []gtk.Widgetter{b.mode, b.modelBtn, b.context, b.turns, b.folder, b.activity, b.todo, b.tasks, gap, b.spent} {
+	for _, w := range []gtk.Widgetter{b.mode, b.modelBtn, b.thinking, b.context, b.turns, b.folder, b.activity, b.todo, b.tasks, gap, b.spent} {
 		b.Append(w)
 	}
 	b.update()
@@ -117,6 +124,7 @@ func (b *sessionBar) update() {
 		model = "Model"
 	}
 	b.model.SetText(model)
+	b.thinking.SetVisible(s.NoThinking && !s.AlwaysThinks())
 
 	used, size := s.ContextUsed, s.ContextWindow()
 	pct := 100 * float64(used) / float64(size)

@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- Alt+P opens the model menu and Alt+T turns thinking off or on, as in Claude Code. With thinking off, the bar says "No thinking"; click it to turn thinking on again. Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 always think, so on them Alt+T only says so.
+- After a model switch, the bar shows the new model at once, not the old one until Claude's next answer.
 - Ctrl+F searches in the conversation or file, or in To Do when the focus is there (Ctrl+Shift+F still does). In the prompt, the Right arrow moves a character on.
 - Ctrl+W closes the tab (Ctrl+Shift+W still does), or a picture or dialog that is open over the window. In the prompt, Alt+Backspace deletes a word. (On a Mac, ⌘W, as before.)
 - Ctrl+Shift+R or F5 reloads the session. While Claude works, it waits until Claude is done; press it again to stop Claude and reload now. Split Right, which had Ctrl+Shift+R, is on Ctrl+\\ now.

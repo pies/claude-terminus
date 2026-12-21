@@ -83,6 +83,7 @@ type tabState struct {
 	Title    string   `json:"title,omitempty"`
 	Color    string   `json:"color,omitempty"`
 	Effort   string   `json:"effort,omitempty"`
+	NoThink  bool     `json:"noThinking,omitempty"`
 	Dirs     []string `json:"dirs,omitempty"`
 	Fork     string   `json:"fork,omitempty"` // until the session has a transcript of its own
 	At       string   `json:"at,omitempty"`

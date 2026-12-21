@@ -7,7 +7,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 ## What it does
 
 - **Conversations**: answers as they come, with tables and coloured diffs. Tool calls fold open. Permission requests, questions and plans are cards that you answer with a click or with 1, 2, 3. While part of an answer shows without your prompt for it, the prompt stays at the top; a click goes back to it.
-- **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode. A click on the ❯ (or `/color`) gives the prompt one of 24 colors, or any other.
+- **A prompt like the terminal's**: history, Ctrl+R, the line editing keys, `/` commands, `@` files, pasted and dropped pictures, Shift+Tab for the mode, Alt+P for the model, Alt+T for thinking. A click on the ❯ (or `/color`) gives the prompt one of 24 colors, or any other.
 - **New tabs start in Claude Code's default mode** (`permissions.defaultMode` in its settings), or in the one set in Preferences. Shift+Tab changes the mode; tabs that come back after a restart keep their own.
 - **`!` commands** show their output as it comes, with a line for what they ask. No full-screen programs.
 - **Tabs and splits** that come back after a restart. The marks on them say whether Claude works, waits for you or has finished. You get a notification when you are elsewhere. A tab can have an icon: your own, or one that Claude (Haiku) chooses for its title (Set Icon… → Choose Automatically, or for every tab in Preferences). Ctrl+O opens a session, or goes to a tab in any window or project.

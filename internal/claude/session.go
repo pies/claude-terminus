@@ -89,12 +89,13 @@ type Sender interface{ Send(v any) }
 // Session is the state of a conversation, kept from Claude Code's messages. All of it is
 // used from one goroutine (the interface's).
 type Session struct {
-	ID    string
-	Cwd   string
-	Title string
-	Color string // of the prompt; "" or "default": none
-	View  View
-	Out   Sender // nil while claude is not running
+	NoThinking bool // the user turned thinking off (Alt+T)
+	ID         string
+	Cwd        string
+	Title      string
+	Color      string // of the prompt; "" or "default": none
+	View       View
+	Out        Sender // nil while claude is not running
 
 	// OnLimits gets the account's usage limits whenever Claude Code reports them.
 	OnLimits func([]Limit)
@@ -308,6 +309,27 @@ func (s *Session) SetModel(m ModelInfo) {
 	s.ContextSize = 0
 	s.control("get_context_usage", nil)
 	s.View.Changed()
+}
+
+// SetThinking turns Claude's thinking on (as the model has it by default) or off.
+func (s *Session) SetThinking(on bool) {
+	s.NoThinking = !on
+	var max any // null: the default
+	if !on {
+		max = 0
+	}
+	s.control("set_max_thinking_tokens", map[string]any{"max_thinking_tokens": max})
+	s.View.Changed()
+}
+
+// AlwaysThinks is true when the session's model can't have its thinking turned off.
+func (s *Session) AlwaysThinks() bool {
+	for _, m := range s.Models {
+		if m.ResolvedModel == s.Model && m.ThinkingOff != nil {
+			return !*m.ThinkingOff
+		}
+	}
+	return false
 }
 
 func (s *Session) Rename(title string) {
@@ -852,7 +874,9 @@ func (s *Session) response(r *ControlResponse) {
 		if decode(r.Response, &u); u.Max > 0 {
 			s.ContextSize = u.Max
 		}
-		if u.Model != "" { // it is named nowhere else before the first answer
+		// It is named nowhere else before the first answer; after a set_model it still names
+		// the old model until the next turn.
+		if u.Model != "" && s.Model == "" {
 			s.Model = u.Model
 		}
 	case "generate_session_title":
