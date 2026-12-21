@@ -21,10 +21,10 @@ def width(lines):
 WORK = ["Claude's work,", "folded"]
 PICTURES = ["Pictures", "in prompts"]
 TABLES = ["Tables, and", "files that open", "in a tab"]
-DONE = ["Show completed", "tasks"]
+DOCK = ["Goes to any side", "of the window"]
 QUESTION = ["Checks Claude", "offers to run"]
 TODO = ["A list Claude", "keeps up to date"]
-SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DONE, QUESTION, TODO))
+SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DOCK, QUESTION, TODO))
 GAP = 22  # between the side bubbles and the window
 L = R = round(SIDE + GAP + 12)
 T, Bm = 110, 30
@@ -115,21 +115,22 @@ def right(s, y, target_x):
     arrow((x0, T + y), (L + target_x, T + y))
 
 # top
-down(["Projects with their own", "folder and account"], 80, 8, "rb", tx=60)
+down(["Projects with their own", "folder and account"], 80, 10, "rb", tx=60)
 down("Tabs come back after a restart", 300, 56)
-down("Split the window", 957, 56)
-down("Usage limits of your plan", 1180, 8, "lb", tx=1197)
+down("Split the window", 970, 58)
+down("Usage limits of your plan", 1188, 10, "lb", tx=1205)
 # left
-left(PICTURES, 180, 22)
-left(WORK, 323, 26)
-left(TABLES, 463, 26)
+left(PICTURES, 214, 58)
+left(WORK, 360, 62)
+left(TABLES, 605, 62)
 # inside, where it is empty
-up("When Claude answered", 970, 404, "rt", tx=943, y=640)
-# right; Show done's arrow goes under the bar, and up to the switch
-x0, y0, x1, y1 = bubble(DONE, L + W + GAP, T + 152, "lm", SIDE)
-arrow((x0, T + 152), (L + 1281, T + 152), (L + 1281, T + 136))
-right(QUESTION, 262, 1382)
-right(TODO, 450, 1388)
+x0, y0, x1, y1 = bubble(["When Claude", "answered"], L + 983, T + 290, "rt")
+arrow((L + 957, y1), (L + 957, T + 404))
+# right; the first arrow goes under To Do's header, and up to its layout button
+x0, y0, x1, y1 = bubble(DOCK, L + W + GAP, T + 135, "lm", SIDE)
+arrow((x0, T + 135), (L + 1345, T + 135), (L + 1345, T + 80))
+right(QUESTION, 285, 1346)
+right(TODO, 476, 1346)
 draw_bubbles()
 draw_arrows()  # over the bubbles' borders, so that nothing closes them off
 small = big.resize((cw, ch), Image.LANCZOS)
