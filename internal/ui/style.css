@@ -104,6 +104,8 @@ button.todo-not-done-go { opacity: 0.8; color: @warning_color; }
 .todo-shows button, .todo-sort > button, .todo-add-button > button { min-height: 24px; padding: 0 10px; font-size: 0.9em; }
 .todo-sort > button { padding-right: 6px; }
 .todo-add-button > button { padding: 0 7px; }
+button.todo-notnow { padding: 0 7px; min-height: 22px; font-size: 0.82em; font-weight: normal; opacity: 0.5; }
+.todo-row:hover button.todo-notnow { opacity: 1; }
 button.todo-session { padding: 0; min-width: 22px; min-height: 22px; -gtk-icon-size: 8px; opacity: 0.45; }
 button.todo-session-working { color: @accent_color; opacity: 1; }
 button.todo-session-waiting { color: @warning_color; opacity: 1; }

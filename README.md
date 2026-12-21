@@ -81,7 +81,7 @@ A task can have **subtasks**, its steps: right-click it and choose **Add Subtask
 
 The list has at most 8 **themes**, the broad areas of your work, with **groups** in them (and in each other) where there would be more than about 6 tasks in one place. A click on a heading folds it.
 
-A task can be of a **kind**: Reply (someone waits for your answer), To judge (it needs your opinion), To test (only you can test it, as in your car), Waiting, or Later (not counted). Claude sets them, and so can you: right-click the task. **What's Next**, in the list's sort menu, lists the tasks by what they need instead of by theme: first what is urgent or someone waits for.
+A task can be of a **kind**: Reply (someone waits for your answer), To judge (it needs your opinion), To test (only you can test it, as in your car), Waiting, or Later (not counted). Claude sets them, and so can you: right-click the task. **What's Next**, in the list's sort menu, lists the tasks by what they need instead of by theme: first what is urgent or someone waits for. **Not now**, on each task there, puts it back until the next morning.
 
 The list also gets shorter by itself. Sessions test what they build, so that is no task for you. What you were to judge or test is closed as "not tried" after 14 days untouched, and tasks that nothing happened to for a month are shown once a week at most, to keep or drop. Both stay with the closed tasks for 7 days (⋮ → Show Done Tasks), where a click brings them back.
 

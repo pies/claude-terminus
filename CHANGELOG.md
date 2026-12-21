@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- To Do: Not now, on each task in What's Next, puts it back until tomorrow morning, or until what it waits for happens. It goes to a folded section further down, where Now takes it up again.
+- To Do: a Default order: the themes from A to Z, the tasks in them in the order they came. It replaces Newest as the order lists start with; Newest is still in the menu.
 - To Do: a task's session shows the task at its top: a tick for done, its title, theme and details as they are in the list now, and a button that opens To Do at it (unfolding what hides it, and lighting it up).
 - To Do: at most 8 themes, with groups of tasks in them. A theme that gets long is no longer split into more themes: its tasks go into groups, which can hold groups too. The first update after this sorts out the whole list (⋮ → Undo Last Update goes back).
 - To Do: tasks have kinds: Reply, To judge, To test, Waiting and Later. Claude sets them; right-click a task to change one. Tasks for later aren't counted.

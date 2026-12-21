@@ -339,6 +339,9 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 		}
 		v.redraw()
 	}
+	if b := v.notNowButton(it); b != nil && !step {
+		row.Append(b)
+	}
 	if dot := v.sessionDot(it); dot != nil {
 		dot.SetVAlign(gtk.AlignStart)
 		row.Append(dot)

@@ -125,7 +125,7 @@ func openStore(path string) (*store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(storeSchema + kindsSchema + feedSchema); err != nil {
+	if _, err := db.Exec(storeSchema + kindsSchema + notNowSchema + feedSchema); err != nil {
 		db.Close()
 		return nil, err
 	}

@@ -24,7 +24,7 @@ const areas = `- Podcasts ^aaaa
 func TestNextSections(t *testing.T) {
 	kinds := map[string]string{"cccc": todo.Judge, "gggg": todo.Later, "iiii": todo.Reply, "dddd": todo.Test}
 	prio := map[string]int{"kkkk": 1}
-	got := nextSections(todo.Parse(areas), kinds, prio, func(id string) (bool, bool) { return id == "jjjj", false })
+	got := nextSections(todo.Parse(areas), kinds, prio, nil, func(id string) (bool, bool) { return id == "jjjj", false })
 	var said []string
 	for _, s := range got {
 		line := s.name + ":"
@@ -38,9 +38,14 @@ func TestNextSections(t *testing.T) {
 		t.Errorf("\n%s\n%s", s, want)
 	}
 	// What a task waited for happened: it is on top, whatever its kind.
-	got = nextSections(todo.Parse(areas), map[string]string{"jjjj": todo.Waiting}, nil, func(id string) (bool, bool) { return false, id == "jjjj" })
+	got = nextSections(todo.Parse(areas), map[string]string{"jjjj": todo.Waiting}, nil, map[string]bool{"jjjj": false}, func(id string) (bool, bool) { return false, id == "jjjj" })
 	if got[0].name != "First" || got[0].tasks[0].it.ID != "jjjj" {
 		t.Errorf("%+v", got[0])
+	}
+	// Put back: apart, whatever its priority; an idea stays one.
+	got = nextSections(todo.Parse(areas), kinds, prio, map[string]bool{"kkkk": true, "gggg": true}, func(string) (bool, bool) { return false, false })
+	if n := len(got); got[n-2].name != "Not now" || len(got[n-2].tasks) != 1 || got[n-2].tasks[0].it.ID != "kkkk" || got[n-1].tasks[0].it.ID != "gggg" {
+		t.Errorf("%+v", got)
 	}
 }
 

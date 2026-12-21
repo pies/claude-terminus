@@ -164,6 +164,9 @@ func (v *todoView) tick() {
 		if ticks++; ticks%30 == 3 {
 			list.Look()
 			v.showStatus()
+			if v.byNext() {
+				v.render() // what was put back returns in the morning
+			}
 			if q, ok := list.NextResolve(time.Now()); ok {
 				v.startCheck(q) // a task that may be done: a session checks it
 			}

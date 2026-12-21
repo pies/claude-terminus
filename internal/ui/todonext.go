@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"time"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
@@ -11,7 +12,10 @@ import (
 // The To Do list by what's next, in place of by area: the tasks of all themes together, in
 // sections by what each needs. And tasks' kinds, which put them there.
 
-const sortNext = "next"
+const (
+	sortNext = "next"
+	notNow   = "notnow" // the section of the tasks put back
+)
 
 // nextSection is a part of the list by what's next.
 type nextSection struct {
@@ -26,14 +30,19 @@ type nextTask struct {
 }
 
 // nextSections sorts the open tasks into sections: what is urgent or someone waits for, then
-// work, what to judge and test, what waits, and what is for later. Within one, the order stays, by priority.
-func nextSections(items []*todo.Item, kinds map[string]string, prio map[string]int, waits func(id string) (waiting, ready bool)) []nextSection {
+// work, what to judge and test, what waits, what the user put back, and what is for later. Within
+// one, the order stays, by priority.
+func nextSections(items []*todo.Item, kinds map[string]string, prio map[string]int, back map[string]bool, waits func(id string) (waiting, ready bool)) []nextSection {
 	out := []nextSection{{key: "first", name: "First"}, {key: "todo", name: "To do"}, {key: todo.Judge, name: "To judge"}, {key: todo.Test, name: "To test"},
-		{key: todo.Waiting, name: "Waiting"}, {key: todo.Later, name: "Later"}}
+		{key: todo.Waiting, name: "Waiting"}, {key: notNow, name: "Not now"}, {key: todo.Later, name: "Later"}}
 	section := func(it *todo.Item) int {
 		waiting, ready := waits(it.ID)
 		p := prio[it.ID]
 		switch kind := kinds[it.ID]; {
+		case kind == todo.Later && !ready:
+			return 6
+		case back[it.ID]:
+			return 5
 		case ready, kind == todo.Reply:
 			return 0
 		case waiting, kind == todo.Waiting:
@@ -44,8 +53,6 @@ func nextSections(items []*todo.Item, kinds map[string]string, prio map[string]i
 			return 2
 		case kind == todo.Test:
 			return 3
-		case kind == todo.Later:
-			return 5
 		}
 		return 1
 	}
@@ -82,10 +89,10 @@ func holdsTasks(it *todo.Item) bool {
 	return it.Group() || it.Depth == 0 && len(it.Children) > 0
 }
 
-// next is a section of the list by what's next. Later is folded until it is opened.
+// next is a section of the list by what's next. Not now and Later are folded until they are opened.
 func (v *todoView) next(s nextSection) *gtk.Box {
 	key := "next:" + s.key
-	folded := slices.Contains(v.list.State.Collapsed, key) != (s.key == todo.Later) && !v.searching()
+	folded := slices.Contains(v.list.State.Collapsed, key) != (s.key == todo.Later || s.key == notNow) && !v.searching()
 	if folded && v.seek != "" && slices.ContainsFunc(s.tasks, func(t nextTask) bool { return t.it.ID == v.seek }) {
 		toggleIn(&v.list.State.Collapsed, key) // the task to show is in it
 		v.later(v.list.SaveView)
@@ -100,6 +107,8 @@ func (v *todoView) next(s nextSection) *gtk.Box {
 	if folded {
 		return box
 	}
+	v.section = s.key
+	defer func() { v.section = "" }()
 	for _, t := range s.tasks {
 		v.place = t.place
 		v.rows(box, t.it, t.place, 0, false)
@@ -118,6 +127,24 @@ func (v *todoView) kindChip(it *todo.Item) *gtk.Label {
 	l := label(todo.KindName(kind), "todo-kind", "todo-kind-"+kind)
 	l.SetVAlign(gtk.AlignStart)
 	return l
+}
+
+// notNowButton puts a task back until tomorrow, by what's next, or takes it up again; nil where
+// that is of no use.
+func (v *todoView) notNowButton(it *todo.Item) *gtk.Button {
+	if v.section == "" || v.section == todo.Later || it.ID == "" || it.Done {
+		return nil
+	}
+	text, tip, on := "Not now", "Put it back until tomorrow morning: it goes to Not now, further down", true
+	if v.section == notNow {
+		text, tip, on = "Now", "Take it up again", false
+	}
+	b := gtk.NewButtonWithLabel(text)
+	b.SetCSSClasses([]string{"flat", "todo-notnow"})
+	b.SetVAlign(gtk.AlignStart)
+	b.SetTooltipText(tip)
+	b.ConnectClicked(func() { v.later(func() { v.list.SetNotNow(it.ID, on, time.Now()) }) })
+	return b
 }
 
 func (v *todoView) byNext() bool { return sortOf(v.list.State.Sort) == sortNext }

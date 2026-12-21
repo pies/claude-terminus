@@ -38,6 +38,18 @@ func TestRank(t *testing.T) {
 	}
 }
 
+func TestByName(t *testing.T) {
+	items := withOthers(todo.Parse("- Call home\n\n- shop\n  - totals\n  - logo\n\n- Garden\n  - seeds\n  - beds\n\n- Zoo\n  - visit\n"))
+	age := map[string]float64{"totals": 3, "logo": 1, "seeds": 5, "beds": 7, "visit": 1, "call home": 1}
+	out := byName(items, func(it *todo.Item) float64 { return age[todo.Same(it.Text)] })
+	if want := "Garden seeds beds shop logo totals Zoo visit Other tasks Call home"; texts(out) != want {
+		t.Errorf("%q", texts(out))
+	}
+	if sortOf("latest") != "" || sortOf("newest") != "newest" {
+		t.Error("sortOf")
+	}
+}
+
 func TestRankKeepsSteps(t *testing.T) {
 	items := todo.Parse("- Shop\n  - release\n    - tag\n    - email\n  - logo\n")
 	age := map[string]float64{"release": 1, "tag": 1, "email": 9, "logo": 5}

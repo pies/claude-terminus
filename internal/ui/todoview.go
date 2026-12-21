@@ -66,6 +66,7 @@ type todoView struct {
 	wentAt            float64                           // where the page went for it: while it stays there, that theme is marked
 
 	kinds       map[string]string // the tasks' kinds, as drawn
+	section     string            // by what's next: the key of the section drawn now
 	place       string            // by what's next: the theme and groups of the task drawn now
 	keepStale   map[string]bool   // which of the tasks asked about to keep
 	drafts      map[string]string // texts being typed, by question or task
@@ -536,7 +537,11 @@ func (v *todoView) render() {
 	if len(terms) == 0 {
 		stale = t.Stale(time.Now())
 	}
-	shown := fmt.Sprint(len(stale), v.kinds, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
+	var back map[string]bool
+	if v.byNext() {
+		back = t.NotNow(time.Now())
+	}
+	shown := fmt.Sprint(len(stale), v.kinds, back, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
 	if shown == v.shown {
 		return
 	}
@@ -567,7 +572,7 @@ func (v *todoView) render() {
 	if v.byNext() {
 		groups = nil
 		events, prio := t.Events(), t.Priorities()
-		for _, s := range nextSections(items, v.kinds, prio, func(id string) (bool, bool) {
+		for _, s := range nextSections(items, v.kinds, prio, back, func(id string) (bool, bool) {
 			e, ok := events[id]
 			return ok && e.Waiting(), ok && !e.Waiting()
 		}) {
@@ -584,7 +589,7 @@ func (v *todoView) render() {
 	top := 0
 	box := vbox(0, "todo-asks")
 	for _, a := range unplaced {
-		if !v.placed[a.item] {
+		if !v.placed[a.item] && !back[a.item] { // (one about a task put back waits with it)
 			box.Append(a.make(false))
 			top++
 		}
