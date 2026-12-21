@@ -10,7 +10,7 @@ import (
 )
 
 // A task of the To Do list, with its subtasks, or a theme, with its tasks, can be dragged onto
-// a tab: its session gets the message a double click starts a new one with.
+// a session, or its tab: that gets the message a double click starts a new one with.
 
 type taskDrag struct {
 	from  *todoView
@@ -18,7 +18,7 @@ type taskDrag struct {
 	theme string
 }
 
-// dragTask lets a row (or a theme's heading) be dragged to a tab.
+// dragTask lets a row (or a theme's heading) be dragged to a session.
 func (v *todoView) dragTask(w gtk.Widgetter, it *todo.Item, theme string) {
 	d := gtk.NewDragSource()
 	d.SetActions(gdk.ActionCopy)
@@ -47,22 +47,53 @@ func (p *pane) takeTasks() {
 		return gdk.ActionCopy
 	})
 	p.bar.ConnectExtraDragDrop(func(page *adw.TabPage, _ *glib.Value) bool {
-		t := a.dragged
 		c, ok := a.tab(page).(*Conversation)
-		if t == nil || !ok || c.closed {
-			return false
-		}
-		text := t.from.workText(t.it, t.theme)
-		if t.it.ID != "" {
-			t.from.list.LinkSession(t.it.ID, c.S.ID)
-		}
-		if c.S.Out != nil {
-			c.send(text)
-		} else { // not started yet: it goes once it is
-			c.first = text
-			c.entry.set(text, true)
-		}
-		a.focus(c)
-		return true
+		return ok && c.work(a.dragged)
 	})
+}
+
+// takeTasks lets a task be dropped anywhere on the conversation. frame shows over it meanwhile.
+func (c *Conversation) takeTasks(over *gtk.Overlay) {
+	note := label("Work on this here", "drop-note")
+	note.SetHAlign(gtk.AlignCenter)
+	note.SetVAlign(gtk.AlignCenter)
+	note.SetHExpand(true)
+	frame := hbox(0, "tool-drop-preview")
+	frame.Append(note)
+	frame.SetCanTarget(false)
+	frame.SetVisible(false)
+	over.AddOverlay(frame)
+	drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionCopy)
+	drop.SetPropagationPhase(gtk.PhaseCapture) // before the prompt, which takes any text
+	drop.ConnectAccept(func(gdk.Dropper) bool { return theApp.dragged != nil && !c.closed })
+	drop.ConnectEnter(func(_, _ float64) gdk.DragAction {
+		frame.SetVisible(true)
+		return gdk.ActionCopy
+	})
+	drop.ConnectLeave(func() { frame.SetVisible(false) })
+	drop.ConnectDrop(func(*glib.Value, float64, float64) bool {
+		frame.SetVisible(false)
+		return c.work(theApp.dragged)
+	})
+	c.AddController(drop)
+	c.AddCSSClass("takes-tasks")
+}
+
+// work gives the session a dragged task.
+func (c *Conversation) work(t *taskDrag) bool {
+	if t == nil || c.closed {
+		return false
+	}
+	text := t.from.workText(t.it, t.theme)
+	if t.it.ID != "" {
+		t.from.list.LinkSession(t.it.ID, c.S.ID)
+	}
+	if c.S.Out != nil {
+		c.send(text)
+	} else { // not started yet: it goes once it is
+		c.first = text
+		c.entry.set(text, true)
+	}
+	theApp.focus(c)
+	return true
 }

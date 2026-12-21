@@ -182,6 +182,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	over.AddOverlay(c.down)
 	c.pinned = c.newPinned()
 	over.AddOverlay(c.pinned)
+	c.takeTasks(over)
 	c.Append(over)
 	c.Append(c.composer())
 	c.bar = newSessionBar(c.S, func() { c.send("/compact") }, func() {

@@ -206,6 +206,8 @@ button.tool-button { min-width: 30px; min-height: 30px; padding: 0; }
 button.tool-shown { background-color: alpha(currentColor, 0.14); }
 .todo-feed-items > label { margin-left: 16px; margin-right: 16px; }
 .todo-feed-status-line { padding: 4px 16px 2px 16px; }
+.takes-tasks:drop(active) { box-shadow: none; } /* its frame is a .tool-drop-preview */
+.drop-note { background-color: @accent_bg_color; color: @accent_fg_color; font-weight: bold; padding: 8px 18px; border-radius: 99px; }
 .tool-drop-preview { background-color: alpha(@accent_bg_color, 0.25); border: 2px solid @accent_bg_color; border-radius: 8px; }
 menubutton.tool-layout > button { opacity: 0.7; min-width: 24px; min-height: 24px; padding: 2px; }
 menubutton.tool-layout > button:hover, menubutton.tool-layout > button:checked { opacity: 1; }

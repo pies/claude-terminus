@@ -13,7 +13,7 @@
 - Sessions: when part of an answer shows and your prompt for it doesn't, the prompt is at the top of the session, one line. Click it to go to it.
 - To Do: a closed task you reopen tells Claude its old theme, so it goes back there.
 - New: with every source off, it says to turn one on in ⋮ (it said ⚙, which is gone).
-- To Do: drag a task (with its subtasks) or a theme's heading (with its tasks) onto a tab to work on it there. That session gets the same message as a double click, and the task is linked to it.
+- To Do: drag a task (with its subtasks) or a theme's heading (with its tasks) onto a session, anywhere on its conversation or on its tab, to work on it there. That session gets the same message as a double click, and the task is linked to it.
 - To Do: subtasks. Right-click a task and choose "Add Subtask…". A task with subtasks shows how many are done ("1/3"); click it to fold them. Subtasks keep their order whatever the sort. Claude keeps the ones you add under their task, and the Terminus MCP's `todo_add` (and `terminus todo add --parent ID`) can add them too.
 - Tool windows: in "Show in Header", drag a row by its ⠿ handle to change the order of the header. Each window keeps the order. To Do's name can be moved among its buttons too.
 - To Do New: the search works as To Do's. It is a field in the header when there is room, and a 🔍 button with the field in a pop-up when New is narrow. It no longer opens a row of its own.

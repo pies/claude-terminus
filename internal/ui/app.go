@@ -59,7 +59,7 @@ type App struct {
 	dragging       bool              // a tab
 	carried        *pane             // its only tab is dragged
 	landed         func()            // where it was dropped
-	dragged        *taskDrag         // a task of a To Do list, dragged to a tab
+	dragged        *taskDrag         // a task of a To Do list, dragged to a session
 	dropOn         func() *pane      // a tab was dropped on its conversation
 	icons          tabIcons          // Claude chooses tabs' icons
 }
