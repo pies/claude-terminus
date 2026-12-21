@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: an update no longer fails with "a line that isn't an item" when Claude indents tasks with `&nbsp;` or other hard spaces.
 - Tabs: Claude (Haiku) can choose a tab's icon to fit its title, as in Claude Terminal. Set Icon… → Choose Automatically does it for one tab, and again after /clear. Preferences → Icons for tabs does it for every tab without an icon (off by default).
 - Sessions: when your prompt has scrolled out of sight above its answer, it stays at the top of the session, one line. Click it to go back to it. Scrolled up, it is the prompt of the answer you are reading.
 - To Do: a closed task you reopen tells Claude its old theme, so it goes back there.

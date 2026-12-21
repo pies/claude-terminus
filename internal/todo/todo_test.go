@@ -313,3 +313,17 @@ func TestShortResult(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainSpaces(t *testing.T) {
+	for in, want := range map[string]string{
+		"- Shop\n&nbsp;&nbsp;- fix | merged":  "- Shop\n  - fix | merged",
+		"- Shop\n &nbsp;+ done":               "- Shop\n  + done",
+		"L7 + &nbsp;&nbsp;- a toggle":         "L7 +   - a toggle",
+		"- Shop\n  - fix":                     "- Shop\n  - fix",
+		"- Shop\n  - show &nbsp;- as a space": "- Shop\n  - show &nbsp;- as a space",
+	} {
+		if got := plainSpaces(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

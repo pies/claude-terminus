@@ -225,6 +225,16 @@ func part(text, tag string) (string, bool) {
 	return fence.ReplaceAllString(strings.Trim(body, "\n"), ""), ok && ok2
 }
 
+var hardIndent = regexp.MustCompile(`(?m)^(L\d+ *[=+] ?)?((?:&nbsp;| )+)([-+] )`)
+
+// plainSpaces turns the hard spaces that Claude sometimes indents items with into plain ones.
+// "&nbsp;" elsewhere in an item is its text.
+func plainSpaces(said string) string {
+	return hardIndent.ReplaceAllStringFunc(strings.ReplaceAll(said, " ", " "), func(s string) string {
+		return strings.ReplaceAll(s, "&nbsp;", " ")
+	})
+}
+
 var blanks = regexp.MustCompile(`\n{3,}`)
 
 // checkFile tidies the new list, or says why it can't be a good one.

@@ -623,6 +623,7 @@ func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, 
 		return true, nil
 	}
 	s := &t.State
+	said = plainSpaces(said)
 	file, whole := part(said, "file")
 	if !whole { // only what changed
 		edits, ok := part(said, "edits")
