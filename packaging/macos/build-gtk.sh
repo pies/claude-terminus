@@ -29,6 +29,10 @@ build() {
     curl -fsSL -o "${url##*/}" "$url"
     tar xf "${url##*/}"
     cd "$(tar tf "${url##*/}" | head -1 | cut -d/ -f1)"
+    # Our fixes, in patches/<name>-*.patch
+    for p in "$here/patches/$name"-*.patch; do
+      [ -e "$p" ] && patch -p1 --forward < "$p"
+    done
     meson setup _build --prefix="$prefix" --libdir=lib --buildtype=release \
       --wrap-mode=default -Ddefault_library=shared "$@"
     meson compile -C _build
@@ -77,7 +81,8 @@ build gdk-pixbuf $gnome/gdk-pixbuf/2.44/gdk-pixbuf-2.44.8.tar.xz \
   -Dothers=disabled -Dintrospection=disabled -Dman=false -Ddocumentation=false -Dtests=false \
   -Dinstalled_tests=false -Dgio_sniffing=false -Dthumbnailer=disabled -Dbuiltin_loaders=png,jpeg
 
-# It brings libtiff along.
+# It brings libtiff along. Patched: fast typing (keys sent within one millisecond, as tools that
+# type for you do) came out garbled, each key handled as the first of them.
 build gtk $gnome/gtk/4.24/gtk-4.24.2.tar.xz \
   -Dx11-backend=false -Dwayland-backend=false -Dbroadway-backend=false -Dmacos-backend=true \
   -Dmedia-gstreamer=disabled -Dprint-cpdb=disabled -Dprint-cups=disabled -Dvulkan=disabled \

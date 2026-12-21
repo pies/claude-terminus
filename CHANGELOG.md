@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Mac: typing that comes very fast, as from tools that type for you, no longer comes out garbled ("/color" was "/cccoo"). Our GTK is patched: keys sent within one millisecond were each taken for the first of them.
 - Alt+P opens the model menu and Alt+T turns thinking off or on, as in Claude Code. With thinking off, the bar says "No thinking"; click it to turn thinking on again. Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 always think, so on them Alt+T only says so.
 - After a model switch, the bar shows the new model at once, not the old one until Claude's next answer.
 - Ctrl+F searches in the conversation or file, or in To Do when the focus is there (Ctrl+Shift+F still does). In the prompt, the Right arrow moves a character on.

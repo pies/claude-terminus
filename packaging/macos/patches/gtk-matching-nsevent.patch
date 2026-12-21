@@ -1,0 +1,32 @@
+--- a/gdk/macos/gdkmacosdisplay.c
++++ b/gdk/macos/gdkmacosdisplay.c
+@@ -960,13 +960,28 @@
+ NSEvent *
+ _gdk_macos_display_get_matching_nsevent (GdkEvent *event)
+ {
++  gboolean is_key = event->event_type == GDK_KEY_PRESS ||
++                    event->event_type == GDK_KEY_RELEASE;
++
++  /* The event itself first: keys typed within the same millisecond have the
++   * same type, device and time, and would all get the first one's NSEvent. */
++  for (GList *iter = event_map.head; iter; iter = iter->next)
++    {
++      GdkToNSEventMap *map = iter->data;
++
++      if (map->gdk_event == event)
++        return map->nsevent;
++    }
++
+   for (GList *iter = event_map.head; iter; iter = iter->next)
+     {
+       GdkToNSEventMap *map = iter->data;
+ 
+       if (map->gdk_event->event_type == event->event_type &&
+           map->gdk_event->device == event->device &&
+-          map->gdk_event->time == event->time)
++          map->gdk_event->time == event->time &&
++          (!is_key ||
++           gdk_key_event_get_keycode (map->gdk_event) == gdk_key_event_get_keycode (event)))
+         {
+           return map->nsevent;
+         }

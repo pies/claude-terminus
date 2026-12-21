@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 240
     env:
       # The app runs on macOS 14 and later: GTK and its libraries are built for it here (Homebrew
-      # has them only for 15 and later), kept in the cache until build-gtk.sh changes.
+      # has them only for 15 and later), kept in the cache until build-gtk.sh or its patches change.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       GTK_PREFIX: /Users/runner/gtk-macos14
       PKG_CONFIG_LIBDIR: /Users/runner/gtk-macos14/lib/pkgconfig:/Users/runner/gtk-macos14/share/pkgconfig:${{ github.workspace }}/packaging/macos/pkgconfig
@@ -30,7 +30,7 @@ jobs:
         id: gtk
         with:
           path: /Users/runner/gtk-macos14
-          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh') }}
+          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh', 'packaging/macos/patches/*') }}
       - name: Build GTK and libadwaita for macOS 14
         if: steps.gtk.outputs.cache-hit != 'true'
         run: packaging/macos/build-gtk.sh "$GTK_PREFIX"
@@ -38,7 +38,7 @@ jobs:
         if: steps.gtk.outputs.cache-hit != 'true'
         with:
           path: /Users/runner/gtk-macos14
-          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh') }}
+          key: gtk-macos14-${{ hashFiles('packaging/macos/build-gtk.sh', 'packaging/macos/patches/*') }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -46,6 +46,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             packaging/macos/build-gtk.sh
+            packaging/macos/patches/*
       - name: Test
         run: go test ./internal/...
       - name: Build
