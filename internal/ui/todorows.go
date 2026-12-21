@@ -126,6 +126,9 @@ func (v *todoView) placeHead(it *todo.Item, key, note, in string, folded bool, o
 	})
 	top.AddController(menu)
 	v.dragTask(top, it, in)
+	if it.ID != "" && it.ID == v.seek {
+		v.seekRow = top
+	}
 	return top
 }
 
@@ -389,13 +392,18 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 	} else {
 		box.Append(row)
 	}
-	if it.ID != "" && it.ID == v.current {
+	if it.ID != "" && (it.ID == v.current || it.ID == v.seek) {
 		mark := gtk.Widgetter(row)
 		if p := row.Parent(); p != nil && gtk.BaseWidget(p).HasCSSClass("todo-framed") {
 			mark = p
 		}
-		gtk.BaseWidget(mark).AddCSSClass("todo-current")
-		v.currentRow = mark
+		if it.ID == v.current {
+			gtk.BaseWidget(mark).AddCSSClass("todo-current")
+			v.currentRow = mark
+		}
+		if it.ID == v.seek {
+			v.seekRow = mark
+		}
 	}
 	if folded {
 		return

@@ -77,7 +77,7 @@ The app runs `aws-vault export` with the same options and profile. Sessions get 
 
 **To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
-A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Claude keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a session (its conversation or its tab) to work on it there: it gets the same message as a double click.
+A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Claude keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a session (its conversation or its tab) to work on it there: it gets the same message as a double click. The session of a task shows it at its top, with a tick for done and a button that finds it in the list.
 
 The list has at most 8 **themes**, the broad areas of your work, with **groups** in them (and in each other) where there would be more than about 6 tasks in one place. A click on a heading folds it.
 

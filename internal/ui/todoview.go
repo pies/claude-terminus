@@ -56,6 +56,8 @@ type todoView struct {
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
 	currentRow        gtk.Widgetter                     // its row (or frame) in the list
+	seek              string                            // the ID of a task to scroll to, while the list is drawn
+	seekRow           gtk.Widgetter                     // its row, once drawn
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
 	placed            map[string]bool                   // the tasks whose asks are in their frame
 	toComposer        bool                              // the composer was just opened: scroll to it
@@ -166,6 +168,7 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 				v.render()
 			}
 		}
+		a.showTaskBars(t)
 	}
 	t.OnEvent = func(e todo.Event) { a.eventHappened(t, e) }
 	t.Scope = func() todo.Scope {
@@ -627,6 +630,9 @@ func (v *todoView) render() {
 	cur := v.currentRow
 	if v.current == was {
 		cur = nil // it is shown where it was: the list stays put
+	}
+	if v.seekRow != nil {
+		cur = v.seekRow
 	}
 	for _, ms := range []uint{1, 60} { // once the new list is laid out
 		after(ms, func() bool {

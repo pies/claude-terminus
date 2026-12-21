@@ -177,7 +177,7 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 	}
 	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
 	c.todoList = from.list.Target
-	from.list.LinkSession(it.ID, c.S.ID)
+	from.list.LinkSession(it.ID, c.S.ID) // (its task bar looks when the tab shows)
 	c.first = text
 	c.entry.set(text, true)
 	place(c)

@@ -158,6 +158,7 @@ func (v *todoView) tick() {
 		if now := list.Version(); now != seen {
 			seen = now
 			v.render()
+			v.app.showTaskBars(list)
 		}
 		v.feed.update()
 		if ticks++; ticks%30 == 3 {

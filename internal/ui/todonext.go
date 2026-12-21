@@ -86,6 +86,11 @@ func holdsTasks(it *todo.Item) bool {
 func (v *todoView) next(s nextSection) *gtk.Box {
 	key := "next:" + s.key
 	folded := slices.Contains(v.list.State.Collapsed, key) != (s.key == todo.Later) && !v.searching()
+	if folded && v.seek != "" && slices.ContainsFunc(s.tasks, func(t nextTask) bool { return t.it.ID == v.seek }) {
+		toggleIn(&v.list.State.Collapsed, key) // the task to show is in it
+		v.later(v.list.SaveView)
+		folded = false
+	}
 	box := vbox(0, "todo-theme")
 	top, _ := v.heading(s.name, "", folded, len(s.tasks), func() {
 		toggleIn(&v.list.State.Collapsed, key)

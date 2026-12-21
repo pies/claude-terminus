@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- To Do: a task's session shows the task at its top: a tick for done, its title, theme and details as they are in the list now, and a button that opens To Do at it (unfolding what hides it, and lighting it up).
 - To Do: at most 8 themes, with groups of tasks in them. A theme that gets long is no longer split into more themes: its tasks go into groups, which can hold groups too. The first update after this sorts out the whole list (⋮ → Undo Last Update goes back).
 - To Do: tasks have kinds: Reply, To judge, To test, Waiting and Later. Claude sets them; right-click a task to change one. Tasks for later aren't counted.
 - To Do: What's Next, in the sort menu, lists the tasks by what they need instead of by theme.

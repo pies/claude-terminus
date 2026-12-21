@@ -71,6 +71,7 @@ type Conversation struct {
 	allow        []string // tools it may use without asking (a check's)
 	first        string   // sent once claude has started (until then it is in the prompt)
 	todoList     string   // the To Do list (its Target) of the task it was started for, if any
+	task         *taskBar // at the top: the To Do task it works on
 	taskShown    string   // its taskState as the To Do lists last heard it
 	stick        bool     // stay at the bottom as messages come
 	unseen       bool     // something came below what is in view
@@ -176,6 +177,9 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 		}
 	})
 	c.find = newFinder(c)
+	c.task = newTaskBar(c)
+	c.Append(c.task)
+	c.ConnectMap(func() { idle(c.task.update) })
 	c.Append(c.find)
 	over := gtk.NewOverlay()
 	over.SetChild(c.scroll)
@@ -855,6 +859,7 @@ func (c *Conversation) Changed() {
 	if st := c.taskState(); st != c.taskShown && theApp != nil {
 		was := c.taskShown
 		c.taskShown = st // a task it works on shows it
+		c.task.update()  // its own ID may be another one now (/clear)
 		seen := map[*todo.Compiler]bool{}
 		for _, v := range theApp.todoViews() {
 			v.redraw()
