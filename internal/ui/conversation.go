@@ -102,6 +102,7 @@ type Conversation struct {
 	stash    string
 	offered  string // the last ! command a link put into the prompt
 	escAt    time.Time
+	reloadAt time.Time     // a reload was asked for while Claude worked
 	fold     func()        // folds the tool call whose text is being clicked
 	presses  int           // on such texts
 	copyFrom func() string // the text selected in the conversation
@@ -546,11 +547,30 @@ func (c *Conversation) SetAccount(name string) {
 
 // renew starts claude again if that waits for it to be idle. The conversation goes on.
 func (c *Conversation) renew() {
-	s, p := c.S, c.proc
-	if !c.stale || c.closed || p == nil || c.Working() || len(s.Pending)+len(s.Background)+len(s.Agents) > 0 {
+	p := c.proc
+	if !c.stale || c.closed || p == nil || c.inUse() {
 		return
 	}
 	c.restart()
+}
+
+// inUse is whether starting claude again would cut something off.
+func (c *Conversation) inUse() bool {
+	return c.Working() || len(c.S.Pending)+len(c.S.Background)+len(c.S.Agents) > 0
+}
+
+// askReload reloads the session, at once if that stops nothing, else once Claude is done, or when
+// it is asked again soon.
+func (c *Conversation) askReload() {
+	const soon = 4 * time.Second
+	if c.proc != nil && c.inUse() && time.Since(c.reloadAt) > soon {
+		c.reloadAt, c.stale = time.Now(), true
+		c.hint("Reloads once Claude is done; again to stop it and reload now", uint(soon.Milliseconds()))
+		return
+	}
+	c.reloadAt = time.Time{}
+	c.hint("Reloading…", 1500)
+	c.reload()
 }
 
 // moveTo goes on in another folder.
@@ -1008,7 +1028,7 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 			c.entry.Emit("move-cursor", gtk.MovementDisplayLines, 1, false)
 		}
 		return ctrl
-	case ctrl && key == gdk.KEY_r:
+	case mods == gdk.ControlMask|gdk.ShiftMask && (key == gdk.KEY_H || key == gdk.KEY_h), mac && ctrl && key == gdk.KEY_r:
 		c.search.start()
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()

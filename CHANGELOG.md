@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- Ctrl+W closes the tab (Ctrl+Shift+W still does), or a picture or dialog that is open over the window. In the prompt, Alt+Backspace deletes a word. (On a Mac, ⌘W, as before.)
+- Ctrl+R reloads the session. While Claude works, it waits until Claude is done; press it again to stop Claude and reload now. The search of earlier prompts is on Ctrl+Shift+H instead. (On a Mac, ⌘R reloads, and Ctrl+R still searches.)
 - To Do: Not now, on each task in What's Next, puts it back until tomorrow morning, or until what it waits for happens. It goes to a folded section further down, where Now takes it up again.
 - To Do: a Default order: the themes from A to Z, the tasks in them in the order they came. It replaces Newest as the order lists start with; Newest is still in the menu.
 - To Do: a task's session shows the task at its top: a tick for done, its title, theme and details as they are in the list now, and a button that opens To Do at it (unfolding what hides it, and lighting it up).

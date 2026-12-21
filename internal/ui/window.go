@@ -295,6 +295,10 @@ func (w *Window) actions() {
 	withPane("send-tab-prev", func(*pane) { w.sendTab(-1) })
 	withPane("send-tab-next", func(*pane) { w.sendTab(1) })
 	withPane("close-tab", func(p *pane) {
+		if d := w.VisibleDialog(); d != nil { // a picture, or Preferences: that is on top
+			d.Close()
+			return
+		}
 		if page := p.view.SelectedPage(); page != nil {
 			p.view.ClosePage(page)
 		}
@@ -326,7 +330,11 @@ func (w *Window) actions() {
 			f.startSearch()
 		}
 	})
-	withTab("reload-session", (*Conversation).reload)
+	withTab("reload-session", func(c *Conversation) {
+		if w.VisibleDialog() == nil {
+			c.askReload()
+		}
+	})
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)
