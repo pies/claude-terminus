@@ -57,8 +57,7 @@ func (c *Conversation) mcp(string) {
 			}
 			d.selectFirst()
 		}
-		d.search.ConnectSearchChanged(fill)
-		fill()
+		d.onSearch(fill)
 		d.ConnectClosed(c.Focus)
 		d.Present(c)
 	})

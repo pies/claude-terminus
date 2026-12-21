@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- Open a Session is on Ctrl+O now (it was Ctrl+Shift+O), and it also finds open tabs: sessions and files, in all windows and projects, closed projects too. Choosing one goes to its tab, and opens its project if that is closed. The tabs used last are listed before you search; what fits the search best is on top.
+- Lists with a search: Enter right after typing takes what you typed, not what was on top before.
 - To Do: an update no longer fails with "a line that isn't an item" when Claude indents tasks with `&nbsp;` or other hard spaces.
 - Tabs: Claude (Haiku) can choose a tab's icon to fit its title, as in Claude Terminal. Set Icon… → Choose Automatically does it for one tab, and again after /clear. Preferences → Icons for tabs does it for every tab without an icon (off by default).
 - Sessions: when your prompt has scrolled out of sight above its answer, it stays at the top of the session, one line. Click it to go back to it. Scrolled up, it is the prompt of the answer you are reading.

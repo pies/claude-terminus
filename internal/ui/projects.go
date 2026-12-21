@@ -62,7 +62,7 @@ func (a *App) newProject() {
 	w.Present()
 	w.projectSettings(func() {
 		if w.layout == nil && !w.closing {
-			w.launchTab()
+			w.launchFirst()
 		}
 	})
 }

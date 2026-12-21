@@ -451,8 +451,7 @@ func (c *Conversation) rewind() {
 		}
 		d.selectFirst()
 	}
-	d.search.ConnectSearchChanged(fill)
-	fill()
+	d.onSearch(fill)
 	d.ConnectClosed(c.Focus)
 	d.Present(c)
 }
@@ -648,8 +647,7 @@ func (c *Conversation) memory(string) {
 			}
 			d.selectFirst()
 		}
-		d.search.ConnectSearchChanged(fill)
-		fill()
+		d.onSearch(fill)
 		d.ConnectClosed(c.Focus)
 		d.Present(c)
 	})
@@ -701,8 +699,7 @@ func (c *Conversation) chooseCommand(title string, list []claude.Command) {
 		}
 		d.selectFirst()
 	}
-	d.search.ConnectSearchChanged(fill)
-	fill()
+	d.onSearch(fill)
 	d.ConnectClosed(c.Focus)
 	d.Present(c)
 }
@@ -764,8 +761,7 @@ func (c *Conversation) tasks(string) {
 		}
 		d.selectFirst()
 	}
-	d.search.ConnectSearchChanged(fill)
-	fill()
+	d.onSearch(fill)
 	d.ConnectClosed(c.Focus)
 	d.Present(c)
 }

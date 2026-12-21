@@ -161,7 +161,7 @@ func (w *Window) overview() {
 			d.selectFirst()
 		}
 	}
-	d.search.ConnectSearchChanged(fill)
+	d.onSearch(fill)
 	open := true
 	d.ConnectClosed(func() { open = false; w.refocus() })
 	after(1000, func() bool {
@@ -170,6 +170,5 @@ func (w *Window) overview() {
 		}
 		return open
 	})
-	fill()
 	d.Present(w)
 }

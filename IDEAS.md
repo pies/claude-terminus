@@ -12,7 +12,6 @@ One idea that takes in several. Use it for a while before settling the details.
 
 ## Working in a session
 
-- **A better Open a Session window** (to try). Ctrl+Shift+O also finds open tabs, in all windows and projects, and goes to them. A better shortcut, such as Ctrl+K.
 - **Prompts sent later** (to try). A slash command that sends a prompt at a time or when the turn ends, such as `/later 9:00 …` or `/after …`. Not `/schedule`: Claude Code has that name.
 - **A worktree for each session** (to try). Its own checkout and branch, so parallel sessions in one repo don't change each other's files. Claude Code can already make them; the app would make it one click and clean up. Not the same as a local copy of all company repos for searching, which is also wanted.
 - **Diff review with comments** (to try). A special mode: select lines in a session's changes, write a note, and the session gets it; commit, push and the MR from there.

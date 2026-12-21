@@ -15,6 +15,9 @@ type listDialog struct {
 	search *gtk.SearchEntry
 	list   *gtk.ListBox
 	runs   []func() // by row; nil for a heading
+
+	onFill    func() // makes the list
+	filledFor string // the search it was made for
 }
 
 func newListDialog(title, hint string, width, height int) *listDialog {
@@ -41,7 +44,12 @@ func newListDialog(title, hint string, width, height int) *listDialog {
 		run()
 	}
 	d.list.ConnectRowActivated(activate)
-	d.search.ConnectActivate(func() { activate(d.list.SelectedRow()) })
+	d.search.ConnectActivate(func() {
+		if d.onFill != nil && d.search.Text() != d.filledFor {
+			d.refill()
+		}
+		activate(d.list.SelectedRow())
+	})
 	d.search.ConnectStopSearch(func() { d.Close() })
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
@@ -79,6 +87,19 @@ func newListDialog(title, hint string, width, height int) *listDialog {
 	d.SetChild(d.view)
 	d.SetFocus(d.search)
 	return d
+}
+
+// onSearch fills the list now and as the search changes. That comes a moment after the typing,
+// so Enter fills it first if it is behind: it must not take what the list showed before.
+func (d *listDialog) onSearch(fill func()) {
+	d.onFill = fill
+	d.search.ConnectSearchChanged(d.refill)
+	d.refill()
+}
+
+func (d *listDialog) refill() {
+	d.filledFor = d.search.Text()
+	d.onFill()
 }
 
 func (d *listDialog) clear() {

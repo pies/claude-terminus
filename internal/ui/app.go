@@ -242,7 +242,7 @@ func (a *App) actions() {
 		act.ConnectActivate(func(*glibv2.Variant) { f() })
 		a.AddAction(act)
 	}
-	add("new-window", func() { w := a.newWindow(); w.Present(); w.launchTab() })
+	add("new-window", func() { w := a.newWindow(); w.Present(); w.launchFirst() })
 	add("new-project", a.newProject)
 	add("quit", a.Quit)
 	zoom := func(f func(z float64) float64) func() {

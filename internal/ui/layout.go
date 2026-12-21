@@ -357,28 +357,25 @@ func (n *node) state(active *pane) *layoutState {
 }
 
 // tabs is the number of tabs in it.
-func (st *layoutState) tabs() int {
+func (st *layoutState) tabs() int { return len(st.all()) }
+
+// all are its tabs.
+func (st *layoutState) all() []tabState {
 	if st == nil {
-		return 0
+		return nil
 	}
-	n := len(st.Tabs)
+	out := slices.Clone(st.Tabs)
 	for _, s := range st.Sides {
-		n += s.tabs()
+		out = append(out, s.all()...)
 	}
-	return n
+	return out
 }
 
 // folders are those of its tabs, each once.
 func (st *layoutState) folders() []string {
-	if st == nil {
-		return nil
-	}
 	var out []string
-	for _, t := range st.Tabs {
+	for _, t := range st.all() {
 		out = append(out, claude.ShortPath(t.Cwd))
-	}
-	for _, s := range st.Sides {
-		out = append(out, s.folders()...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

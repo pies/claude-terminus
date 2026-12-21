@@ -442,7 +442,11 @@ func (w *Window) inSplit(p *pane, o gtk.Orientation, before bool) placer {
 	}
 }
 
-func (w *Window) launchTab() { w.launch("Open a Session", w.inTab) }
+// launchTab opens a session, or goes to an open tab.
+func (w *Window) launchTab() { w.launch("Open a Session", w.inTab, true) }
+
+// launchFirst is for a window that was just made: going to another one's tab would leave it empty.
+func (w *Window) launchFirst() { w.launch("Open a Session", w.inTab, false) }
 
 func (w *Window) launchSplit(o gtk.Orientation, before bool) {
 	title := "Split Right"
@@ -451,7 +455,7 @@ func (w *Window) launchSplit(o gtk.Orientation, before bool) {
 	} else if o == gtk.OrientationVertical {
 		title = "Split Down"
 	}
-	w.launch(title, w.inSplit(w.active, o, before))
+	w.launch(title, w.inSplit(w.active, o, before), false)
 }
 
 // OpenNew starts a session in a folder.
