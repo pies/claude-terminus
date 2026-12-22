@@ -234,6 +234,8 @@ menubutton.tool-layout > button:hover, menubutton.tool-layout > button:checked {
 .tool-head entry { min-height: 28px; padding-top: 0; padding-bottom: 0; }
 .tool-head button, .tool-head menubutton > button, .tool-head .todo-sort > button, .tool-head .todo-add-button > button { min-height: 28px; padding-top: 0; padding-bottom: 0; }
 .tool-head button.image-button, .tool-head menubutton.image-button > button, .tool-head menubutton.tool-layout > button { min-width: 28px; padding-left: 0; padding-right: 0; }
+.place-cell { background-color: alpha(currentColor, 0.14); border-radius: 1px; }
+.place-here { background-color: @accent_bg_color; }
 .tool-menu-heading { padding: 6px 10px 2px 10px; font-size: 0.9em; }
 .tool-part-row { padding-left: 6px; }
 

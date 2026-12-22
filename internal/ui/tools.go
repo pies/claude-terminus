@@ -64,9 +64,9 @@ type namedPlace struct {
 }
 
 var placeNames = []namedPlace{
-	{toolPlace{Side: "left"}, "Left Top"}, {toolPlace{Side: "left", Second: true}, "Left Bottom"},
-	{toolPlace{Side: "right"}, "Right Top"}, {toolPlace{Side: "right", Second: true}, "Right Bottom"},
-	{toolPlace{Side: "bottom"}, "Bottom Left"}, {toolPlace{Side: "bottom", Second: true}, "Bottom Right"},
+	{toolPlace{Side: "left"}, "Left Sidebar, Upper"}, {toolPlace{Side: "left", Second: true}, "Left Sidebar, Lower"},
+	{toolPlace{Side: "right"}, "Right Sidebar, Upper"}, {toolPlace{Side: "right", Second: true}, "Right Sidebar, Lower"},
+	{toolPlace{Side: "bottom"}, "Bottom Panel, Left"}, {toolPlace{Side: "bottom", Second: true}, "Bottom Panel, Right"},
 }
 
 type toolWindow struct {
@@ -304,7 +304,11 @@ func (tw *toolWindow) menu() *gtk.Popover {
 			continue
 		}
 		place := p.place
-		item("Move to "+p.name, func() { tw.t.move(tw.id, place, -1) })
+		b := menuRow(pop, items, "", func() { tw.t.move(tw.id, place, -1) })
+		row := hbox(10)
+		row.Append(placePicture(place))
+		row.Append(label("Move to " + p.name))
+		b.SetChild(row)
 	}
 	items.Append(separator())
 	if tw.parts != nil {
@@ -326,6 +330,36 @@ func (tw *toolWindow) menu() *gtk.Popover {
 	}
 	pop.SetChild(items)
 	return pop
+}
+
+// placePicture is a small window with its places, this one lit.
+func placePicture(place toolPlace) *gtk.Box {
+	cell := func(in *gtk.Box, p toolPlace, w, h int) {
+		c := hbox(0, "place-cell")
+		if p == place {
+			c.AddCSSClass("place-here")
+		}
+		c.SetSizeRequest(w, h)
+		in.Append(c)
+	}
+	side := func(name string) *gtk.Box {
+		b := vbox(1)
+		cell(b, toolPlace{Side: name}, 7, 10)
+		cell(b, toolPlace{Side: name, Second: true}, 7, 10)
+		return b
+	}
+	bottom := hbox(1)
+	cell(bottom, toolPlace{Side: "bottom"}, 9, 6)
+	cell(bottom, toolPlace{Side: "bottom", Second: true}, 9, 6)
+	mid := vbox(1)
+	cell(mid, toolPlace{}, 19, 14) // the sessions
+	mid.Append(bottom)
+	pic := hbox(1, "place-picture")
+	pic.SetVAlign(gtk.AlignCenter)
+	pic.Append(side("left"))
+	pic.Append(mid)
+	pic.Append(side("right"))
+	return pic
 }
 
 // dragFrom lets the icon, or the header, be dragged to a place in a bar.

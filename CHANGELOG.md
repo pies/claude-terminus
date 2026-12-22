@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Tool windows: the places to move one to have clearer names ("Right Sidebar, Lower" and "Bottom Panel, Right" were "Right Bottom" and "Bottom Right"), and a small picture of each.
 - New is for catching up now, not a list of events. What is about the same thing is one card, whatever it came through: a name, a summary of where it stands, who it is from, and how many are new. Open a card to see its parts; several messages from one person, or similar Jira events, are one line there (×3), which opens too. Cards are under Just in, Needs you and Good to know. ☆, ＋ and Archive work on a whole card, on a line, or on one thing. Claude (Haiku) sorts them after each look that finds something.
 - To Do: less room between the themes, so more fits.
 - When Claude Code was updated outside the app (it also does that by itself), the header says "Claude Code was updated" while sessions still run the old version. A click reloads those: at once if they are idle, else once Claude is done in them.
