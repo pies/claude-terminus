@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -70,7 +71,7 @@ func (a *App) showClaudeUpdate() {
 		} else {
 			b.SetLabel("Update Claude Code")
 			b.SetTooltipText("Claude Code " + u.out + " is out; this computer has " + u.have +
-				". Running sessions go on with the old one until they are reloaded")
+				". Sessions are reloaded to use the new one, once Claude is done in them")
 		}
 	}
 }
@@ -91,7 +92,7 @@ func (a *App) updateClaude(w *Window) {
 			if err == nil && have != "" && !newer(u.out, have) {
 				u.have, u.out = have, ""
 				a.showClaudeUpdate()
-				t := adw.NewToast("Claude Code is now " + have + ". New sessions use it; reload one (Ctrl+Shift+R) to move it over")
+				t := adw.NewToast("Claude Code is now " + have + ". " + a.renewSessions())
 				t.SetTimeout(15)
 				w.toasts.AddToast(t)
 				return
@@ -106,6 +107,33 @@ func (a *App) updateClaude(w *Window) {
 			d.Present(w)
 		})
 	}()
+}
+
+// renewSessions starts Claude Code again in the sessions it runs in, so they go on with the new
+// version: at once where that cuts nothing off, else once Claude is done. It says how many.
+func (a *App) renewSessions() string {
+	now, later := 0, 0
+	for c := range a.conversations() {
+		if c.proc == nil {
+			continue // it starts with the new one when it is used
+		}
+		if c.inUse() {
+			later++
+		} else {
+			now++
+		}
+		c.stale = true
+		c.renew()
+	}
+	switch {
+	case now+later == 0:
+		return "Sessions use it from their next prompt"
+	case later == 0:
+		return "Sessions were reloaded to use it"
+	case now == 0:
+		return "Sessions reload to use it once Claude is done in them"
+	}
+	return fmt.Sprintf("%s reloaded to use it, %d more once Claude is done", plural(now, "session"), later)
 }
 
 // lastLines is the end of a text: at most n lines.
