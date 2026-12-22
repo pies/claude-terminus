@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- When Claude Code was updated outside the app (it also does that by itself), the header says "Claude Code was updated" while sessions still run the old version. A click reloads those: at once if they are idle, else once Claude is done in them.
 - When a newer Claude Code is out, a notice says so and "Update Claude Code" shows in the header: it runs `claude update`, then reloads the sessions Claude Code runs in, so they use the new version: at once if they are idle, else once Claude is done in them. New models, such as Opus 5.6 and Sonnet 5.6, are in the model menu once Claude Code knows them. It looks at start and every 6 hours, on the channel set in Claude Code (`autoUpdatesChannel`).
 - Mac: typing that comes very fast, as from tools that type for you, no longer comes out garbled ("/color" was "/cccoo"). Our GTK is patched: keys sent within one millisecond were each taken for the first of them.
 - Alt+P opens the model menu and Alt+T turns thinking off or on, as in Claude Code. With thinking off, the bar says "No thinking"; click it to turn thinking on again. Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 always think, so on them Alt+T only says so.

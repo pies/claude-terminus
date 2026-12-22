@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,35 @@ func Version() string {
 		return ""
 	}
 	return v
+}
+
+// Program is the path of the claude that sessions run, as the login shell finds it; "" if none.
+func Program() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, Shell(), "-lc", "command -v claude").Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n") // a profile may print too
+	if path := lines[len(lines)-1]; filepath.IsAbs(path) {
+		return path
+	}
+	return ""
+}
+
+// ProgramNow tells a program file from the one that an update puts in its place: where its
+// links lead, its time and its size. "" if it isn't there, as in the middle of an update.
+func ProgramNow(path string) string {
+	if path == "" { // else it would be the current folder
+		return ""
+	}
+	file, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return ""
+	}
+	st, err := os.Stat(file)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(file, " ", st.ModTime().UnixNano(), " ", st.Size())
 }
 
 var versionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
