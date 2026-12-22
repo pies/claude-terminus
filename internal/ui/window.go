@@ -39,6 +39,7 @@ type Window struct {
 	vaultBtn   *gtk.MenuButton
 	todoBtn    *gtk.Button
 	updateBtn  *gtk.Button
+	claudeBtn  *gtk.Button // updates Claude Code
 	vaultBar   *vaultBar
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
@@ -75,6 +76,9 @@ func (a *App) newWindow() *Window {
 	w.updateBtn.SetVisible(a.newer)
 	w.updateBtn.ConnectClicked(w.update)
 	header.PackEnd(w.updateBtn)
+	w.claudeBtn = w.newClaudeButton()
+	header.PackEnd(w.claudeBtn)
+	idle(a.showClaudeUpdate)
 	if a.restartWaits {
 		idle(a.showUpdate)
 	}

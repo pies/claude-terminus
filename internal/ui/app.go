@@ -51,6 +51,7 @@ type App struct {
 	saving         bool
 	newer, restart bool // version
 	restartWaits   bool // the restart waits until nothing runs
+	claude         claudeUpdate
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
 	closedTabs     []closedTab       // tabs closed in this run, the last one last (Ctrl+Shift+T)
@@ -210,6 +211,7 @@ func (a *App) Show() *Window {
 	if first {
 		a.readUsage()
 		a.watchProgram()
+		a.watchClaude()
 		a.showProblems()
 		a.offerWhatsNew(w)
 		a.checkSetup(false)
