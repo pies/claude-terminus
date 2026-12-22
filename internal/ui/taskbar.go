@@ -111,7 +111,7 @@ func (b *taskBar) update() {
 	}
 	setClass(b, "done", at.it.Done)
 	w := b.c.pane.win
-	b.show.SetVisible(!(at.it.Done && b.list.State.HideDone) && (w.todoList() == b.list || w.app.workWindow(b.list) != nil))
+	b.show.SetVisible(!(at.it.Done && b.list.State.HideDone) && (w.todoList() == b.list || w.app.listWindow(b.list) != nil))
 }
 
 func (b *taskBar) toggle() {
@@ -192,7 +192,7 @@ func (w *Window) revealTask(list *todo.Compiler, id string) {
 		return
 	}
 	if w.todoList() != list {
-		if w = w.app.workWindow(list); w == nil {
+		if w = w.app.listWindow(list); w == nil {
 			return
 		}
 		w.Present()
@@ -201,6 +201,19 @@ func (w *Window) revealTask(list *todo.Compiler, id string) {
 	if w.todo != nil {
 		w.todo.reveal(id)
 	}
+}
+
+// listWindow is a window that shows a list: the one of its work, else any.
+func (a *App) listWindow(t *todo.Compiler) *Window {
+	if w := a.workWindow(t); w != nil {
+		return w
+	}
+	for _, w := range a.windows {
+		if !w.closing && w.todoList() == t {
+			return w
+		}
+	}
+	return nil
 }
 
 // reveal scrolls to a task, out of what hides it, and lights it up for a moment.
