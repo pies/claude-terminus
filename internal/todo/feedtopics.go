@@ -213,8 +213,8 @@ A topic is one matter that the user would think of as one: a question somebody a
 Inside a topic, put things that say the same into one part: messages of one person about one thing, the same event found several times, similar changes of several issues, the same error in many places. A part's title says what they come to ("Ann asks when the shop opens", "17 SHOP tasks moved to Ben"). A thing like no other is a part of its own, with an empty title.
 
 For each topic:
-- "topic": its name, at most 6 words, that would still fit if more came. No dates.
-- "summary": one or two short sentences, at most 35 words together: what happened and how it stands now, then what is wanted from the user, if anything. Name people and issue keys. Say only what the things say; don't guess what isn't there, and don't count the things.
+- "topic": its name, at most 6 words, that would still fit if more came. No dates. The user doesn't see it.
+- "summary": what the user reads, without the name, so it must say by itself what it is about. One or two short sentences, at most 30 words together: what happened and how it stands now, then what is wanted from the user, if anything. Name people and issue keys. Say only what the things say; don't guess what isn't there, and don't count the things.
 - "needs": true only when a person waits for the user, or the user must act on it; false for what is only good to know, what is settled, and for automatic errors that don't say they are urgent.
 
 Some things have a topic already. Keep those topics and their names; add a new thing to one where it fits, else start a new topic. Join old topics only when they are clearly the same matter.

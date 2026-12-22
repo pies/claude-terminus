@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -143,24 +144,16 @@ func (f *feedView) card(c *feedCard) *gtk.Box {
 	head := vbox(2, "todo-feed-card-head")
 	what := hbox(6)
 	what.Append(f.fold(c.Name))
-	texts := vbox(2)
-	texts.SetHExpand(true)
-	top := hbox(6)
-	title := wrapped(c.Name, "todo-feed-item")
-	title.SetHExpand(true)
-	top.Append(title)
+	text := wrapped(cmp.Or(c.Summary, c.Name), "todo-feed-summary") // its name is only for sorting, and for a task made of it
+	text.SetHExpand(true)
+	what.Append(text)
 	if n := unseenCount(c.items, f.v.list.FeedSeen()); n > 0 {
 		head.AddCSSClass("todo-feed-unseen")
 		badge := label(fmt.Sprint(n), "todo-feed-count")
 		badge.SetVAlign(gtk.AlignStart)
 		badge.SetTooltipText(plural(n, "new thing"))
-		top.Append(badge)
+		what.Append(badge)
 	}
-	texts.Append(top)
-	if c.Summary != "" {
-		texts.Append(wrapped(c.Summary, "todo-feed-summary"))
-	}
-	what.Append(texts)
 	f.opens(what, c.Name)
 	head.Append(what)
 	head.Append(f.foot(card, c.items, c.Name, c.Summary, "this topic"))

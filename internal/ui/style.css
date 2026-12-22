@@ -193,7 +193,8 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-section { font-size: 0.85em; font-weight: bold; opacity: 0.6; padding-top: 10px; padding-bottom: 2px; }
 .todo-feed-card { margin: 3px 8px; border-radius: 10px; background-color: alpha(currentColor, 0.045); }
 .todo-feed-card-head { padding: 7px 6px 3px 6px; }
-.todo-feed-summary { font-size: 0.93em; opacity: 0.85; }
+.todo-feed-summary { opacity: 0.8; }
+.todo-feed-unseen .todo-feed-summary { opacity: 1; }
 .todo-feed-arrow { opacity: 0.5; margin-top: 2px; }
 .todo-feed-foot { padding-left: 22px; }
 .todo-feed-foot button.todo-feed-act { min-height: 26px; min-width: 26px; padding: 0; opacity: 0.45; }
