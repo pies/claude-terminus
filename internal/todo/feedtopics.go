@@ -210,7 +210,7 @@ const sortPrompt = `You help the user catch up. You get the new things from thei
 
 A topic is one matter that the user would think of as one: a question somebody asks, a merge request with its reviews, a set of issues handed over, one incident. It takes in things from any source: a chat message, an email and a Jira change about the same issue are one topic. Routine things of one kind that have no matter of their own (automatic errors, bot reviews, failed pipelines) go together into a few wide topics by service or kind, such as "Errors in order-service", not one topic each. Don't put things together only because they are from the same person or the same source. For 50 things, 8 to 15 topics are about right.
 
-Inside a topic, put things that say the same into one part: messages of one person about one thing, the same event found several times, similar changes of several issues, the same error in many places. A part's title says what they come to ("Kasia asks when the RARS certificates expire", "17 MF tasks moved to Patryk"). A thing like no other is a part of its own, with an empty title.
+Inside a topic, put things that say the same into one part: messages of one person about one thing, the same event found several times, similar changes of several issues, the same error in many places. A part's title says what they come to ("Ann asks when the shop opens", "17 SHOP tasks moved to Ben"). A thing like no other is a part of its own, with an empty title.
 
 For each topic:
 - "topic": its name, at most 6 words, that would still fit if more came. No dates.
