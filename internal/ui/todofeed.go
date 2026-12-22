@@ -39,10 +39,11 @@ type feedView struct {
 	find         *gtk.SearchEntry // what to look for in it; shown with the search button
 	every        time.Duration    // how often it looks now, as of everyAt
 	everyAt      time.Time
+	open         map[string]bool // topics and parts of them that the user opened
 }
 
 func (v *todoView) newFeed() *feedView {
-	f := &feedView{Box: vbox(0, "todo-feed"), v: v, items: vbox(0, "todo-feed-items"), count: label("", "todo-feed-count"),
+	f := &feedView{open: map[string]bool{}, Box: vbox(0, "todo-feed"), v: v, items: vbox(0, "todo-feed-items"), count: label("", "todo-feed-count"),
 		status: label("", "todo-quiet", "todo-feed-status"), spinner: adw.NewSpinner()}
 	head := hbox(8, "todo-feed-head")
 	f.title = label("New", "heading", "tool-title")
@@ -129,7 +130,7 @@ func (f *feedView) update() {
 	if len(sources) > 0 {
 		tip = strings.TrimSpace("Reads " + strings.Join(sources, ", ") + fmt.Sprintf(" every %d minutes now (more often at busy hours), only reading.\n", int(every.Minutes())) + failed)
 	}
-	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes or more often, a session (Haiku) reads the mail, chat and Jira connectors of the account, only reading."))
+	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes or more often, a session (Haiku) reads the mail, chat and Jira connectors of the account, only reading, and sorts what is new into topics."))
 	if failed != "" {
 		f.status.AddCSSClass("error")
 	} else {
@@ -148,7 +149,8 @@ func (f *feedView) update() {
 	}
 	all := len(items)
 	items = findFeed(items, strings.Fields(strings.ToLower(f.find.Text())))
-	shown := fmt.Sprint(items, status, seenAt, all)
+	topics := list.FeedTopics()
+	shown := fmt.Sprint(items, topics, f.open, status, seenAt, all, f.find.Text() != "")
 	if shown == f.shown {
 		return
 	}
@@ -178,13 +180,7 @@ func (f *feedView) update() {
 		f.items.Append(l)
 		return
 	}
-	for _, it := range items {
-		row := f.row(it)
-		if it.Got.After(seenAt) {
-			row.AddCSSClass("todo-feed-unseen")
-		}
-		f.items.Append(row)
-	}
+	f.fillTopics(items, topics)
 }
 
 // feedStatus is the line under New's header: what it does, or did last.
@@ -221,7 +217,7 @@ func findFeed(items []todo.FeedItem, terms []string) []todo.FeedItem {
 	}
 	var found []todo.FeedItem
 	for _, it := range items {
-		if matches(strings.Join([]string{it.Title, it.Detail, it.Who, it.Source}, " "), terms) {
+		if matches(strings.Join([]string{it.Title, it.Detail, it.Who, it.Source, it.Topic, it.Part}, " "), terms) {
 			found = append(found, it)
 		}
 	}
@@ -239,9 +235,9 @@ func (f *feedView) welcome() *gtk.Box {
 	title.SetXAlign(0)
 	box.Append(title)
 	for _, t := range []string{
-		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes (more often at your busy hours) a small session (Haiku) looks at them and lists here what needs you. It only reads.",
+		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes (more often at your busy hours) a small session (Haiku) looks at them and sums up here what is new, by topic, what needs you first. It only reads.",
 		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then ↻.",
-		"Add a thing to your list with ＋, star it, or archive it. Hide this part with the 🔔 button at the top.",
+		"Click a topic for what is in it. Add it to your list with ＋, star it, or archive it. Hide this part with the 🔔 button at the top.",
 	} {
 		l := wrapped(t, "todo-more")
 		l.SetXAlign(0)
@@ -267,63 +263,30 @@ func (f *feedView) do(change func()) {
 	})
 }
 
-func (f *feedView) row(it todo.FeedItem) *gtk.Box {
-	v := f.v
-	row := hbox(10, "todo-feed-row")
+// itemRow is one thing's row, bold if it is new.
+func (f *feedView) itemRow(it todo.FeedItem) *gtk.Box {
+	row := vbox(2, "todo-feed-row")
+	setClass(row, "todo-feed-unseen", it.Got.After(f.v.list.FeedSeen()))
+	setClass(row, "todo-feed-starred", it.Star)
+	top := hbox(6)
 	icon := gtk.NewImageFromIconName(feedIcon(it.Source))
 	icon.SetVAlign(gtk.AlignStart)
 	icon.SetTooltipText(it.Source)
 	icon.AddCSSClass("todo-feed-icon")
-	row.Append(icon)
-	texts := vbox(2)
-	texts.SetHExpand(true)
-	title := label(it.Title, "todo-feed-item")
-	title.SetXAlign(0)
-	title.SetWrap(true)
-	title.SetWrapMode(pango.WrapWordChar)
+	top.Append(icon)
+	title := wrapped(it.Title, "todo-feed-item")
+	title.SetHExpand(true)
 	if it.Link != "" {
 		title.SetMarkup(`<a href="` + markdown.Escape(it.Link) + `">` + markdown.Escape(it.Title) + `</a>`)
-		title.ConnectActivateLink(func(uri string) bool { openLink(uri, v); return true })
+		title.ConnectActivateLink(func(uri string) bool { openLink(uri, f.v); return true })
 		title.SetTooltipText(it.Link)
 	}
-	texts.Append(title)
-	var meta []string
-	if it.Who != "" {
-		meta = append(meta, it.Who)
-	}
-	if it.Source != "" {
-		meta = append(meta, it.Source)
-	}
-	meta = append(meta, when(it.At))
-	m := label(strings.Join(meta, " · "), "todo-quiet")
-	m.SetXAlign(0)
-	m.SetEllipsize(pango.EllipsizeEnd)
-	texts.Append(m)
+	top.Append(title)
+	row.Append(top)
 	if it.Detail != "" {
-		d := wrapped(it.Detail, "todo-more")
-		d.SetXAlign(0)
-		texts.Append(d)
+		row.Append(wrapped(it.Detail, "todo-feed-summary", "todo-feed-detail"))
 	}
-	row.Append(texts)
-	starIcon, starTip := "non-starred-symbolic", "Star it: important (it stays on top, and Archive All leaves it)"
-	if it.Star {
-		starIcon, starTip = "starred-symbolic", "Starred: important. Click to unstar"
-		row.AddCSSClass("todo-feed-starred")
-	}
-	star := iconButton(starIcon, starTip, func() { f.do(func() { v.list.StarFeed(it.Key, !it.Star) }) })
-	star.AddCSSClass("flat")
-	star.AddCSSClass("todo-feed-star")
-	star.SetVAlign(gtk.AlignStart)
-	row.Append(star)
-	add := iconButton("ct-add-symbolic", "Add it to the list as a task", func() { row.SetVisible(false); f.do(func() { v.list.AddFeed(it) }) })
-	add.AddCSSClass("flat")
-	add.SetVAlign(gtk.AlignStart)
-	row.Append(add)
-	dismiss := iconButton("ct-archive-symbolic", "Archive: it goes from the list (nothing changes in its source)", func() { row.SetVisible(false); f.do(func() { v.list.DismissFeed(it.Key) }) })
-	dismiss.AddCSSClass("flat")
-	dismiss.AddCSSClass("todo-feed-archive")
-	dismiss.SetVAlign(gtk.AlignStart)
-	row.Append(dismiss)
+	row.Append(f.foot(row, []todo.FeedItem{it}, it.Title, it.Detail, "it"))
 	return row
 }
 

@@ -61,3 +61,29 @@ func TestFeedSeenAndFind(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedCards(t *testing.T) {
+	at := time.Date(2026, 12, 20, 9, 5, 0, 0, time.Local)
+	items := []todo.FeedItem{
+		{Key: "1", Topic: "Certificates", Part: "Ann asks", Who: "Ann", Source: "Slack", At: at},
+		{Key: "2"},
+		{Key: "3", Topic: "Errors", Source: "Sentry"},
+		{Key: "4", Topic: "Certificates"},
+		{Key: "5", Topic: "Certificates", Part: "Ann asks", Who: "Ann", Source: "Email", At: at.Add(-time.Hour)},
+		{Key: "6", Topic: "Errors"},
+		{Key: "7", Topic: "gone"},
+	}
+	cards, loose := feedCards(items, map[string]todo.FeedTopic{"Certificates": {Name: "Certificates"}, "Errors": {Name: "Errors"}})
+	if len(loose) != 2 || len(cards) != 2 || cards[0].Name != "Certificates" || len(cards[0].items) != 3 {
+		t.Fatalf("%+v %+v", cards, loose)
+	}
+	if p := cards[0].parts; len(p) != 2 || len(p[0].items) != 2 || p[1].items[0].Key != "4" {
+		t.Errorf("%+v", p)
+	}
+	if len(cards[1].parts) != 2 { // things without a part don't go together
+		t.Errorf("%+v", cards[1].parts)
+	}
+	if m := feedMeta(cards[0].items); m != "Ann · Slack, Email · "+when(at) {
+		t.Error(m)
+	}
+}

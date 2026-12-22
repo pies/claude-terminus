@@ -44,6 +44,9 @@ type FeedItem struct {
 	At     time.Time `json:"at"`
 	Star   bool      `json:"star"` // the user marked it important
 	Got    time.Time `json:"-"`    // when the feed found it
+	Topic  string    `json:"-"`    // the matter it belongs to (FeedTopic); "" if not sorted
+	Part   string    `json:"-"`    // what it and others in the topic come to; "" if it stands alone
+	Sorted bool      `json:"-"`    // it was put into a topic as it is now
 }
 
 const feedSchema = `
@@ -57,7 +60,10 @@ CREATE TABLE IF NOT EXISTS feed (
 	at     INTEGER NOT NULL DEFAULT 0, -- when it happened, Unix seconds
 	got    INTEGER NOT NULL DEFAULT 0, -- when the feed found it
 	gone   INTEGER NOT NULL DEFAULT 0, -- (before feed_archive: 1 archived, 2 added as a task)
-	star   INTEGER NOT NULL DEFAULT 0  -- 1: the user marked it important
+	star   INTEGER NOT NULL DEFAULT 0, -- 1: the user marked it important
+	topic  TEXT NOT NULL DEFAULT '',   -- the matter it belongs to (feed_topics)
+	part   TEXT NOT NULL DEFAULT '',   -- what it and others in the topic come to
+	sorted INTEGER NOT NULL DEFAULT 0  -- 1: it was put into a topic as it is now
 );
 -- When new things come: how many happened at each hour of each day of the week (local time).
 CREATE TABLE IF NOT EXISTS feed_stats (
@@ -83,7 +89,7 @@ CREATE TABLE IF NOT EXISTS feed_archive (
 CREATE TABLE IF NOT EXISTS feed_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);`
 
 func (s *store) feedItems() (out []FeedItem) {
-	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star, got FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
+	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star, got, topic, part, sorted FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
 	if err != nil {
 		return nil
 	}
@@ -91,7 +97,7 @@ func (s *store) feedItems() (out []FeedItem) {
 	for rows.Next() {
 		var f FeedItem
 		var at, got int64
-		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star, &got) == nil {
+		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star, &got, &f.Topic, &f.Part, &f.Sorted) == nil {
 			f.At, f.Got = time.Unix(at, 0), time.Unix(got, 0)
 			out = append(out, f)
 		}
@@ -114,7 +120,7 @@ func (s *store) addFeed(items []FeedItem, now time.Time) error {
 		}
 		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link,
-			at = MAX(at, excluded.at)`,
+			sorted = CASE WHEN excluded.at > at THEN 0 ELSE sorted END, at = MAX(at, excluded.at)`,
 			f.Key, f.Source, f.Title, f.Detail, f.Who, f.Link, f.At.Unix(), now.Unix())
 		if err != nil {
 			return err
@@ -248,6 +254,7 @@ func (t *Compiler) Feed() []FeedItem {
 		return nil
 	}
 	if t.feed == nil {
+		t.topics = t.store.feedTopics()
 		t.feed = t.store.feedItems()
 		if t.feed == nil {
 			t.feed = []FeedItem{}
@@ -291,18 +298,45 @@ func (t *Compiler) SeeFeed() {
 }
 
 // StarFeed marks it important, or not: it stays on top, and Archive All leaves it.
-func (t *Compiler) StarFeed(key string, on bool) {
+func (t *Compiler) StarFeed(on bool, keys ...string) {
 	if t.store == nil {
 		return
 	}
-	t.store.db.Exec(`UPDATE feed SET star = ? WHERE key = ?`, on, key)
+	for _, key := range keys {
+		t.store.db.Exec(`UPDATE feed SET star = ? WHERE key = ?`, on, key)
+	}
 	t.feed = nil
 	t.feedVersion++
 	t.Changed()
 }
 
-// DismissFeed archives it: kept in feed_archive, and no longer shown. An empty key: all but the starred.
-func (t *Compiler) DismissFeed(key string) { t.dropFeed(key, "archived") }
+// DismissFeed archives them: kept in feed_archive, and no longer shown. An empty key: all but the starred.
+func (t *Compiler) DismissFeed(keys ...string) { t.dropFeed("archived", keys...) }
+
+// AddFeedAll makes one task of several things: what they come to, with the link of the newest.
+func (t *Compiler) AddFeedAll(title, detail string, items []FeedItem) {
+	if len(items) == 0 {
+		return
+	}
+	text := title
+	if detail != "" {
+		text += " | " + detail
+	}
+	o := Origin{Who: items[0].Who, Via: items[0].Source}
+	var keys []string
+	for _, it := range items { // the newest first
+		if it.Who != o.Who {
+			o.Who = ""
+		}
+		if it.Source != o.Via {
+			o.Via = ""
+		}
+		o.Link = cmpOr(o.Link, it.Link)
+		keys = append(keys, it.Key)
+	}
+	t.AddFrom(text, o)
+	t.dropFeed("task", keys...)
+}
 
 // AddFeed makes a task of it, with who it is from and through what.
 func (t *Compiler) AddFeed(f FeedItem) {
@@ -311,15 +345,17 @@ func (t *Compiler) AddFeed(f FeedItem) {
 		text += " | " + f.Detail
 	}
 	t.AddFrom(text, Origin{Who: f.Who, Via: f.Source, Link: f.Link})
-	t.dropFeed(f.Key, "task")
+	t.dropFeed("task", f.Key)
 }
 
-func (t *Compiler) dropFeed(key, how string) {
+func (t *Compiler) dropFeed(how string, keys ...string) {
 	if t.store == nil {
 		return
 	}
-	if err := t.store.archiveFeed(key, how, time.Now()); err != nil {
-		t.Error = "Archive: " + err.Error()
+	for _, key := range keys {
+		if err := t.store.archiveFeed(key, how, time.Now()); err != nil {
+			t.Error = "Archive: " + err.Error()
+		}
 	}
 	t.feed = nil
 	t.feedVersion++
@@ -361,7 +397,6 @@ func (t *Compiler) readFeed(now bool) {
 		var servers []FeedServer
 		items, sources, err := readFeed(account, dir, since, o, &servers)
 		t.Post(func() {
-			t.feeding = false
 			if servers != nil {
 				t.keepServers(servers)
 			}
@@ -375,9 +410,12 @@ func (t *Compiler) readFeed(now bool) {
 					t.store.setFeedState("error", err.Error())
 				}
 			}
-			t.feed = nil
-			t.feedVersion++
-			t.Changed()
+			t.sortFeed(func() { // the new things show once they are sorted
+				t.feeding = false
+				t.feed = nil
+				t.feedVersion++
+				t.Changed()
+			})
 		})
 	}()
 }

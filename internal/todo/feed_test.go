@@ -82,7 +82,7 @@ func TestFeedStar(t *testing.T) {
 	c := newTestCompiler(t)
 	now := time.Now()
 	c.store.addFeed([]FeedItem{{Key: "new", Title: "New", At: now}, {Key: "old", Title: "Old", At: now.Add(-time.Hour)}}, now)
-	c.StarFeed("old", true)
+	c.StarFeed(true, "old")
 	if f := c.Feed(); len(f) != 2 || f[0].Key != "old" || !f[0].Star {
 		t.Fatalf("the starred one is not on top: %+v", f)
 	}
@@ -100,7 +100,7 @@ func TestFeedArchive(t *testing.T) {
 	c := newTestCompiler(t)
 	now := time.Now()
 	c.store.addFeed([]FeedItem{{Key: "a", Title: "A", At: now}, {Key: "b", Title: "B", At: now}, {Key: "s", Title: "S", At: now}}, now)
-	c.StarFeed("s", true)
+	c.StarFeed(true, "s")
 	c.DismissFeed("a")
 	c.AddFeed(FeedItem{Key: "b", Title: "B"})
 	c.DismissFeed("") // all but the starred

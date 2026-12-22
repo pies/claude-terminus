@@ -2,6 +2,8 @@
 
 ## 1.2.4
 
+- New is for catching up now, not a list of events. What is about the same thing is one card, whatever it came through: a name, a summary of where it stands, who it is from, and how many are new. Open a card to see its parts; several messages from one person, or similar Jira events, are one line there (×3), which opens too. Cards are under Just in, Needs you and Good to know. ☆, ＋ and Archive work on a whole card, on a line, or on one thing. Claude (Haiku) sorts them after each look that finds something.
+- To Do: less room between the themes, so more fits.
 - When Claude Code was updated outside the app (it also does that by itself), the header says "Claude Code was updated" while sessions still run the old version. A click reloads those: at once if they are idle, else once Claude is done in them.
 - When a newer Claude Code is out, a notice says so and "Update Claude Code" shows in the header: it runs `claude update`, then reloads the sessions Claude Code runs in, so they use the new version: at once if they are idle, else once Claude is done in them. New models, such as Opus 5.6 and Sonnet 5.6, are in the model menu once Claude Code knows them. It looks at start and every 6 hours, on the channel set in Claude Code (`autoUpdatesChannel`).
 - Mac: typing that comes very fast, as from tools that type for you, no longer comes out garbled ("/color" was "/cccoo"). Our GTK is patched: keys sent within one millisecond were each taken for the first of them.

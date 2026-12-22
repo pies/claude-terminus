@@ -84,7 +84,7 @@ textview.file-text, textview.file-text > text { background: none; }
 .todo-search-row { padding-top: 0; }
 .todo-body { background-color: @view_bg_color; color: @view_fg_color; }  /* as the Jira tab's list */
 entry.todo-add > image { opacity: 0.45; margin-right: 10px; margin-left: 1px; }
-.todo-theme { margin-top: 26px; }
+.todo-theme { margin-top: 12px; }
 .todo-theme.todo-loose { margin-top: 6px; padding-top: 4px; border-top: 1px solid alpha(currentColor, 0.12); }
 .todo-top { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid alpha(currentColor, 0.12); }
 button.todo-head { padding: 0; font-weight: normal; border-radius: 0; background: none; }
@@ -184,15 +184,24 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-count { font-size: 0.78em; font-weight: bold; padding: 1px 6px; min-height: 0; border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
 .todo-feed-status { font-size: 0.85em; }
 .todo-feed-unseen .todo-feed-item { font-weight: bold; }
-.todo-feed-row { padding: 8px 8px 8px 16px; }
+.todo-feed-row { padding: 6px 6px 2px 14px; }
+.todo-feed-detail { padding-left: 22px; }
 .todo-feed-row:not(:first-child) { border-top: 1px solid alpha(currentColor, 0.07); }
 .todo-feed-icon { opacity: 0.7; margin-top: 2px; }
-.todo-feed-row button.todo-feed-star { opacity: 0.45; }
-.todo-feed-row:hover button.todo-feed-star, .todo-feed-starred button.todo-feed-star { opacity: 1; }
-.todo-feed-starred button.todo-feed-star { color: @warning_color; }
 .todo-feed-starred { background-color: alpha(@warning_bg_color, 0.08); }
-.todo-feed-row button.todo-feed-archive { opacity: 0.45; }
-.todo-feed-row:hover button.todo-feed-archive { opacity: 1; }
+/* New's topics: a card each, with what happened; opened, its parts and things. */
+.todo-feed-section { font-size: 0.85em; font-weight: bold; opacity: 0.6; padding-top: 10px; padding-bottom: 2px; }
+.todo-feed-card { margin: 3px 8px; border-radius: 10px; background-color: alpha(currentColor, 0.045); }
+.todo-feed-card-head { padding: 7px 6px 3px 6px; }
+.todo-feed-summary { font-size: 0.93em; opacity: 0.85; }
+.todo-feed-arrow { opacity: 0.5; margin-top: 2px; }
+.todo-feed-foot { padding-left: 22px; }
+.todo-feed-foot button.todo-feed-act { min-height: 26px; min-width: 26px; padding: 0; opacity: 0.45; }
+.todo-feed-card-head:hover button.todo-feed-act, .todo-feed-row:hover button.todo-feed-act, .todo-feed-part > box:hover button.todo-feed-act, .todo-feed-starred-foot button.todo-feed-star { opacity: 1; }
+.todo-feed-starred-foot button.todo-feed-star { color: @warning_color; }
+.todo-feed-parts { border-top: 1px solid alpha(currentColor, 0.07); }
+.todo-feed-part { padding: 6px 6px 2px 14px; }
+.todo-feed-part:not(:first-child) { border-top: 1px solid alpha(currentColor, 0.07); }
 /* The agent sidebar, at the right of the panes. */
 .conv-tool button.conv-agent-show { min-height: 0; min-width: 0; padding: 0 4px; opacity: 0.6; }
 .conv-tool button.conv-agent-show:hover { opacity: 1; }

@@ -140,8 +140,9 @@ type Compiler struct {
 	jiraAt, linksAt, retryAt, triedAt, pokedAt, expiredAt    time.Time
 	talks                                                    map[string]taskTalk // tasks' sessions, by ID
 	quick                                                    func(system, message string) (string, error)
-	feed                                                     []FeedItem // the feed as kept; nil: read it again
-	feeding, serving                                         bool       // the feed reads its sources; finds out which there are
+	feed                                                     []FeedItem           // the feed as kept; nil: read it again
+	topics                                                   map[string]FeedTopic // the feed's, read with it
+	feeding, serving                                         bool                 // the feed reads its sources; finds out which there are
 	feedVersion                                              int
 }
 
