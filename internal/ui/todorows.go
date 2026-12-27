@@ -124,7 +124,7 @@ func (v *todoView) placeHead(it *todo.Item, key, note, in string, folded bool, o
 		pop.ConnectClosed(func() { idle(pop.Unparent) })
 		pop.Popup()
 	})
-	top.AddController(menu)
+	control(top, menu)
 	v.dragTask(top, it, in)
 	if it.ID != "" && it.ID == v.seek {
 		v.seekRow = top
@@ -358,14 +358,14 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 			startNow()
 		}
 	})
-	row.AddController(twice)
+	control(row, twice)
 	menu := gtk.NewGestureClick()
 	menu.SetButton(3)
 	menu.ConnectPressed(func(_ int, x, y float64) {
 		menu.SetState(gtk.EventSequenceClaimed)
 		v.taskMenu(row, x, y, it, theme, compose)
 	})
-	row.AddController(menu)
+	control(row, menu)
 	v.dragTask(row, it, theme)
 	if asks := v.asks[it.ID]; v.composing == full || it.ID != "" && len(asks) > 0 {
 		// The task and what Claude asks about it, checks for it or starts on it are one
@@ -486,7 +486,7 @@ func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
 				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
 			}
 		})
-		n.AddController(click)
+		control(n, click)
 		n.SetCursorFromName("pointer")
 		text.Append(n)
 	}

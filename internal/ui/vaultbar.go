@@ -227,7 +227,7 @@ func newVaultBar(w *Window) *vaultBar {
 	// What is typed after a click anywhere here must not go to Claude.
 	click := gtk.NewGestureClick()
 	click.ConnectPressed(func(int, float64, float64) { b.grab() })
-	line.AddController(click)
+	control(line, click)
 	b.SetChild(line)
 	return b
 }

@@ -119,7 +119,7 @@ func (c *Conversation) runShell(command string) {
 		}
 		return true
 	})
-	r.input.AddController(keys)
+	control(r.input, keys)
 	r.box.Append(r.out)
 	r.box.Append(r.input)
 	c.stick = true

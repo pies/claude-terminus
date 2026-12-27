@@ -99,11 +99,11 @@ func (w *Window) newPane() *pane {
 
 	focus := gtk.NewEventControllerFocus()
 	focus.ConnectEnter(func() { w.activate(p) })
-	p.AddController(focus)
+	control(p, focus)
 	click := gtk.NewGestureClick()
 	click.SetPropagationPhase(gtk.PhaseCapture)
 	click.ConnectPressed(func(int, float64, float64) { idle(p.focus) })
-	p.bar.AddController(click)
+	control(p.bar, click)
 
 	p.view.ConnectClosePage(func(page *adw.TabPage) bool { p.closePage(page); return true })
 	p.view.ConnectSetupMenu(func(page *adw.TabPage) {
@@ -123,7 +123,7 @@ func (w *Window) newPane() *pane {
 		w.app.droppedOn(func() *pane { return p })
 		return true
 	})
-	p.view.AddController(drop)
+	control(p.view, drop)
 	p.carry()
 	w.takeTab(p, func() *pane { return p })
 	p.view.ConnectCreateWindow(func() *adw.TabView {

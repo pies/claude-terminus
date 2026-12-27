@@ -133,7 +133,7 @@ func (v *todoView) composerBox(it *todo.Item, full, brief string, margin int) *g
 		}
 		return false
 	})
-	v.composer.AddController(keys)
+	control(v.composer, keys)
 	entry := v.composer
 	b := gtk.NewButtonWithLabel("Start Session")
 	b.SetCSSClasses([]string{"pill", "todo-run"})

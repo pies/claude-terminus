@@ -30,7 +30,7 @@ func (v *todoView) dragTask(w gtk.Widgetter, it *todo.Item, theme string) {
 		d.SetIcon(gtk.NewWidgetPaintable(w).CurrentImage(), 0, 0)
 	})
 	d.ConnectDragEnd(func(gdk.Dragger, bool) { v.app.dragged = nil })
-	gtk.BaseWidget(w).AddController(d)
+	control(w, d)
 }
 
 // takeTasks lets the tab bar of a pane take a dragged task, on a tab.
@@ -75,7 +75,7 @@ func (c *Conversation) takeTasks(over *gtk.Overlay) {
 		frame.SetVisible(false)
 		return c.work(theApp.dragged)
 	})
-	c.AddController(drop)
+	control(c, drop)
 	c.AddCSSClass("takes-tasks")
 }
 

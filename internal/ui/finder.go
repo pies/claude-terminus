@@ -44,7 +44,7 @@ func newFinder(c *Conversation) *finder {
 		}
 		return true
 	})
-	f.entry.AddController(keys)
+	control(f.entry, keys)
 	line := hbox(6, "file-bar")
 	line.Append(f.entry)
 	line.Append(f.status)

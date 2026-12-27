@@ -93,7 +93,7 @@ func (a *App) newWindow() *Window {
 	w.takeTab(empty, w.firstPane)
 	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove) // as in newPane
 	drop.ConnectDrop(func(*glib.Value, float64, float64) bool { a.droppedOn(w.firstPane); return true })
-	empty.AddController(drop)
+	control(empty, drop)
 	w.stack.AddNamed(w.root, "tabs")
 	content := adw.NewToolbarView()
 	content.AddTopBar(header)
@@ -674,7 +674,15 @@ func (w *Window) drop(t tab) {
 		w.app.waits = append(w.app.waits, c.Close())
 	}
 	if f, ok := t.(*fileView); ok {
+		f.closed = true
 		f.endClicks()
+		after(1000, func() bool { // once its tab is gone
+			f.save() // done already, unless it failed
+			f.emptied = true
+			takeApart(f)
+			takeApart(f.view)
+			return false
+		})
 	}
 }
 

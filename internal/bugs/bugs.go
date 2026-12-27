@@ -304,3 +304,6 @@ func WatchLoop() {
 		}
 	}()
 }
+
+// Dir is the folder of the reports.
+func Dir() string { return dir }

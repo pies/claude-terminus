@@ -73,11 +73,11 @@ func (v *todoView) themesButton() (pop *gtk.Popover, stop func()) {
 		})
 	})
 	hover.ConnectLeave(func() { hovering = 0; closeSoon() })
-	v.themesBtn.AddController(hover)
+	control(v.themesBtn, hover)
 	inside := gtk.NewEventControllerMotion()
 	inside.ConnectEnter(func(float64, float64) { inPop = true })
 	inside.ConnectLeave(func() { inPop = false; closeSoon() })
-	pop.AddController(inside)
+	control(pop, inside)
 	pop.ConnectShow(func() { v.fillThemes(pop, list) })
 	return pop, func() { hovering = 0 }
 }

@@ -35,6 +35,8 @@ type fileView struct {
 	seen      string // the file's time and size, as shown
 	scroll    *gtk.ScrolledWindow
 	view      *numberedView
+	closed    bool // its tab is gone
+	emptied   bool // and what it showed: there is nothing to save any more
 	page      *adw.Clamp
 	doc       *gtk.Box
 	labels    []*gtk.Label // of the document, in order
@@ -95,7 +97,7 @@ func newFileView(path, cwd string) *fileView {
 		}
 		return back
 	})
-	f.search.AddController(keys)
+	control(f.search, keys)
 	f.editable = code.IsDocument(path)
 	f.source.SetLabel("Edit")
 	f.source.AddCSSClass("flat")
@@ -288,6 +290,9 @@ func (f *fileView) colour() {
 	go func() {
 		spans := code.Highlight(f.path, text)
 		idle(func() {
+			if f.closed {
+				return
+			}
 			if f.text != text || f.document() {
 				return
 			}
@@ -540,7 +545,7 @@ func (f *fileView) edited() {
 
 // save writes what was typed, if anything.
 func (f *fileView) save() {
-	if !f.dirty {
+	if !f.dirty || f.emptied { // never the empty text of a tab that was taken apart
 		return
 	}
 	text := f.typedText()

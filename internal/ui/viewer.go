@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -122,13 +123,15 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 		v.step = func(by int) {
 			if n := at + by; n >= 0 && n < len(all) {
 				at = n
-				v.set(all[at])
+				if t := decoded(all[at]); t != nil {
+					v.set(t)
+				}
 				d.SetTitle(fmt.Sprintf("Picture %d of %d", at+1, len(all)))
 			}
 		}
 		v.step(0)
 	}
-	d.AddController(v.keys())
+	control(d, v.keys())
 	outside := false
 	click := gtk.NewGestureClick() // the dialog is as large as the window, with the rest dimmed
 	click.SetPropagationPhase(gtk.PhaseCapture)
@@ -141,7 +144,7 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 			idle(v.close)
 		}
 	})
-	d.AddController(click)
+	control(d, click)
 	v.header.PackStart(iconButton("window-new-symbolic", "Open in a window of its own", func() {
 		w, win := newViewer(v.texture, path), adw.NewWindow()
 		w.scale = v.scale
@@ -151,36 +154,47 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 		win.AddCSSClass("viewer")
 		win.SetContent(w)
 		w.close = win.Close
-		win.AddController(w.keys())
+		control(win, w.keys())
+		win.ConnectCloseRequest(func() bool { after(500, func() bool { w.free(); return false }); return false })
 		d.Close()
 		win.Present()
 	}))
+	d.ConnectClosed(func() { after(500, func() bool { v.free(); return false }) }) // it fades out first
 	d.Present(from)
+}
+
+// free lets go of the picture: Go's garbage collector sees only a small object, not the many
+// megabytes behind it.
+func (v *viewer) free() {
+	takeApart(v.scroll)
+	v.pic.SetPaintable(nil)
+	v.texture, v.step = nil, nil
+	go runtime.GC()
 }
 
 func (v *viewer) controllers() {
 	px, py := -1.0, -1.0
 	motion := gtk.NewEventControllerMotion()
 	motion.ConnectMotion(func(x, y float64) { px, py = x, y })
-	v.scroll.AddController(motion)
+	control(v.scroll, motion)
 	wheel := gtk.NewEventControllerScroll(gtk.EventControllerScrollVertical)
 	wheel.SetPropagationPhase(gtk.PhaseCapture)
 	wheel.ConnectScroll(func(_, dy float64) bool {
 		v.zoom(v.now()*math.Pow(1.15, -dy), px, py)
 		return true
 	})
-	v.scroll.AddController(wheel)
+	control(v.scroll, wheel)
 	pinch := gtk.NewGestureZoom()
 	start := 1.0
 	pinch.ConnectBegin(func(*gdk.EventSequence) { start = v.now() })
 	pinch.ConnectScaleChanged(func(f float64) { v.zoom(start*f, px, py) })
-	v.scroll.AddController(pinch)
+	control(v.scroll, pinch)
 	drag := gtk.NewGestureDrag()
 	var fx, fy float64
 	h, u := v.scroll.HAdjustment(), v.scroll.VAdjustment()
 	drag.ConnectDragBegin(func(float64, float64) { fx, fy = h.Value(), u.Value() })
 	drag.ConnectDragUpdate(func(dx, dy float64) { h.SetValue(fx - dx); u.SetValue(fy - dy) })
-	v.scroll.AddController(drag)
+	control(v.scroll, drag)
 	click := gtk.NewGestureClick()
 	click.ConnectReleased(func(n int, x, y float64) {
 		switch {
@@ -193,7 +207,7 @@ func (v *viewer) controllers() {
 			v.zoom(0, x, y)
 		}
 	})
-	v.scroll.AddController(click)
+	control(v.scroll, click)
 }
 
 func (v *viewer) keys() *gtk.EventControllerKey {
@@ -251,6 +265,9 @@ func scaled(t gdk.Texturer, w, h float64) *gdk.Paintable {
 }
 
 func (v *viewer) draw() {
+	if v.texture == nil { // closed
+		return
+	}
 	s := v.now()
 	if s == v.shown {
 		return

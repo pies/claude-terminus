@@ -9,6 +9,7 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/gdkpixbuf/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -390,7 +391,7 @@ func (t *toolRow) text(w gtk.Widgetter) gtk.Widgetter {
 			t.pressed(selected)
 		}
 	})
-	gtk.BaseWidget(w).AddController(click)
+	control(w, click)
 	return w
 }
 
@@ -479,13 +480,13 @@ func diffView(changes []claude.Change, cwd string) *gtk.TextView {
 	return v
 }
 
-// picture is a thumbnail, at most this high.
-// shownPictures are the pictures in conversations, by their widget.
-var shownPictures = map[uintptr]gdk.Texturer{}
+// shownPictures are the pictures in conversations (base64), by their widget: takeApart forgets
+// them. They are decoded only to be looked at: a screenshot takes 8 MB or more then.
+var shownPictures = map[uintptr]string{}
 
 // picturesAround are the pictures of the conversation that a picture is in, and its place
 // among them; nil if it is in none.
-func picturesAround(from gtk.Widgetter) ([]gdk.Texturer, int) {
+func picturesAround(from gtk.Widgetter) ([]string, int) {
 	list := gtk.BaseWidget(from).Parent()
 	for list != nil && !gtk.BaseWidget(list).HasCSSClass("conv-list") {
 		list = gtk.BaseWidget(list).Parent()
@@ -493,13 +494,13 @@ func picturesAround(from gtk.Widgetter) ([]gdk.Texturer, int) {
 	if list == nil {
 		return nil, 0
 	}
-	var all []gdk.Texturer
+	var all []string
 	at, want := 0, glib.InternObject(from).Native()
 	var walk func(w gtk.Widgetter)
 	walk = func(w gtk.Widgetter) {
 		for c := gtk.BaseWidget(w).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
 			key := glib.InternObject(c).Native()
-			if t := shownPictures[key]; t != nil {
+			if t := shownPictures[key]; t != "" {
 				if key == want {
 					at = len(all)
 				}
@@ -513,16 +514,52 @@ func picturesAround(from gtk.Widgetter) ([]gdk.Texturer, int) {
 	return all, at
 }
 
-func picture(data string, height int) gtk.Widgetter {
+// decoded is the whole picture; nil if it can't be read.
+func decoded(data string) *gdk.Texture {
 	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return nil
 	}
-	texture, err := gdk.NewTextureFromBytes(glibv2.NewBytesWithGo(raw))
+	t, err := gdk.NewTextureFromBytes(glibv2.NewBytesWithGo(raw))
 	if err != nil {
 		return nil
 	}
-	w, h := float64(texture.Width()), float64(texture.Height())
+	return gdk.BaseTexture(t)
+}
+
+// thumbnail is a picture at most so high, and the size of the whole one. It has twice the
+// pixels, for screens that show things at 200 %.
+func thumbnail(data string, height int) (t *gdk.Texture, w, h int) {
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return nil, 0, 0
+	}
+	load := gdkpixbuf.NewPixbufLoader()
+	load.ConnectSizePrepared(func(width, height0 int) {
+		w, h = width, height0
+		if h > 2*height {
+			load.SetSize(max(1, w*2*height/h), 2*height)
+		}
+	})
+	werr := load.Write(raw)
+	if err := load.Close(); err == nil && werr == nil && w > 0 && h > 0 {
+		if buf := load.Pixbuf(); buf != nil {
+			return gdk.NewTextureForPixbuf(buf), w, h
+		}
+	}
+	if t = decoded(data); t == nil { // a kind that only GTK reads
+		return nil, 0, 0
+	}
+	return t, t.Width(), t.Height()
+}
+
+// picture is a thumbnail, at most this high.
+func picture(data string, height int) gtk.Widgetter {
+	texture, fullW, fullH := thumbnail(data, height)
+	if texture == nil {
+		return nil
+	}
+	w, h := float64(fullW), float64(fullH)
 	scale := min(1, float64(height)/h)
 	p := gtk.NewPictureForPaintable(scaled(texture, max(1, w*scale), max(1, h*scale)))
 	p.SetCanShrink(true)
@@ -530,14 +567,18 @@ func picture(data string, height int) gtk.Widgetter {
 	p.SetSizeRequest(-1, int(h*scale))
 	p.SetHAlign(gtk.AlignStart)
 	p.AddCSSClass("side-image")
-	p.SetTooltipText(fmt.Sprintf("%d×%d, click to enlarge", texture.Width(), texture.Height()))
+	p.SetTooltipText(fmt.Sprintf("%d×%d, click to enlarge", fullW, fullH))
 	p.SetCursorFromName("pointer")
 	click := gtk.NewGestureClick()
-	click.ConnectReleased(func(int, float64, float64) { showPicture(texture, "", p) })
+	click.ConnectReleased(func(int, float64, float64) {
+		if t := decoded(data); t != nil {
+			showPicture(t, "", p)
+		}
+	})
 	key := glib.InternObject(p).Native()
-	shownPictures[key] = texture
+	shownPictures[key] = data
 	p.ConnectDestroy(func() { delete(shownPictures, key) })
-	p.AddController(click)
+	control(p, click)
 	// It asks for the height that it would have at the full width of its row.
 	clamp := adw.NewClamp()
 	clamp.SetUnit(adw.LengthUnitPx)

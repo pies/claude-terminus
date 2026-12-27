@@ -42,7 +42,7 @@ func newPromptSearch(c *Conversation, over gtk.Widgetter) *promptSearch {
 	keys.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
 		return s.key(key, state&gtk.AcceleratorGetDefaultModMask())
 	})
-	s.entry.AddController(keys)
+	control(s.entry, keys)
 	s.list.list.ConnectRowSelected(func(*gtk.ListBoxRow) { s.show() })
 	s.list.list.ConnectRowActivated(func(*gtk.ListBoxRow) { s.end(true, false) })
 	s.preview.SetLines(6)

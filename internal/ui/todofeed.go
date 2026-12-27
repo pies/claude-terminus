@@ -53,7 +53,7 @@ func (v *todoView) newFeed() *feedView {
 	f.count.SetCursorFromName("pointer")
 	seen := gtk.NewGestureClick()
 	seen.ConnectReleased(func(int, float64, float64) { f.do(v.list.SeeFeed) })
-	f.count.AddController(seen)
+	control(f.count, seen)
 	f.countBox = hbox(0) // the count comes and goes; the user may hide this
 	f.countBox.SetVAlign(gtk.AlignCenter)
 	f.countBox.Append(f.count)

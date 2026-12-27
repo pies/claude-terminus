@@ -256,7 +256,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 		}
 		return c.key(keyval, state&gtk.AcceleratorGetDefaultModMask())
 	})
-	c.entry.AddController(keys)
+	control(c.entry, keys)
 	drop := gtk.NewDropTarget(gdk.GTypeFileList, gdk.ActionCopy)
 	drop.ConnectDrop(func(v *glib.Value, _, _ float64) bool {
 		files, ok := v.GoValue().(*gdk.FileList)
@@ -266,7 +266,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 		return ok
 	})
 	drop.SetPropagationPhase(gtk.PhaseCapture) // before the field, which takes their names
-	c.AddController(drop)
+	control(c, drop)
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetChild(c.entry)
 	scroll.SetPropagateNaturalHeight(true)
@@ -279,7 +279,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.mark.SetTooltipText("Color of the prompt")
 	markClick := gtk.NewGestureClick()
 	markClick.ConnectReleased(func(int, float64, float64) { c.chooseColor() })
-	c.mark.AddController(markClick)
+	control(c.mark, markClick)
 	c.hintBox = label("", "caption", "dim-label")
 	c.hintBox.SetVisible(false)
 	c.promptBox = hbox(0, "conv-prompt")
@@ -537,6 +537,14 @@ func (c *Conversation) later(f func()) {
 	}
 }
 
+// free lets go of all that it shows.
+func (c *Conversation) free() {
+	takeApart(c.search.pop)
+	takeApart(c)
+	takeApart(c.entry) // by itself: found from its parent, it is just a text view
+	c.forget()
+}
+
 // Close stops claude. The returned function waits for its end.
 func (c *Conversation) Close() (wait func()) {
 	c.closed = true
@@ -544,8 +552,8 @@ func (c *Conversation) Close() (wait func()) {
 	c.endClicks()
 	c.search.pop.Unparent()
 	after(1000, func() bool { // once its tab is gone
-		takeApart(c)
-		c.forget()
+		c.free()
+		after(5000, func() bool { go giveBack(); return false }) // once Go has let go of it too
 		return false
 	})
 	if c.running != nil {
@@ -1305,7 +1313,7 @@ func (c *Conversation) dropped(files *gdk.FileList) {
 }
 
 func (c *Conversation) showImages() {
-	clearBox(c.attach)
+	takeApart(c.attach)
 	for i, img := range c.images {
 		p := picture(img.Data, 80)
 		if p == nil {

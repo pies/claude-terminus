@@ -136,7 +136,7 @@ func (f *feedView) opens(w *gtk.Box, key string) {
 			f.update()
 		})
 	})
-	w.AddController(click)
+	control(w, click)
 }
 
 func (f *feedView) card(c *feedCard) *gtk.Box {

@@ -18,10 +18,15 @@ static gboolean on_pointer(GtkEventController *c, GdkEvent *e, gpointer data) {
 	return FALSE;
 }
 
+extern void terminusForget(guintptr);
+
+static void forget_pointer(gpointer data, GClosure *closure) { terminusForget((guintptr) data); }
+
 static void watch_pointer(guintptr widget, guintptr handle) {
 	GtkEventController *c = gtk_event_controller_legacy_new();
 	gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
-	g_signal_connect(c, "event", G_CALLBACK(on_pointer), (gpointer) handle);
+	g_signal_connect_data(c, "event", G_CALLBACK(on_pointer), (gpointer) handle, forget_pointer, 0);
+	gtk_event_controller_set_name(c, "ct"); // ours, for takeApart
 	gtk_widget_add_controller(GTK_WIDGET((gpointer) widget), c);
 }
 */

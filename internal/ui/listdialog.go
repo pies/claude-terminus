@@ -69,7 +69,7 @@ func newListDialog(title, hint string, width, height int) *listDialog {
 		}
 		return false
 	})
-	d.search.AddController(keys)
+	control(d.search, keys)
 
 	clamp := adw.NewClamp()
 	clamp.SetMaximumSize(1100)

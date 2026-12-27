@@ -60,7 +60,7 @@ func (p *pane) carry() {
 			idle(f)
 		}
 	})
-	p.bar.AddController(source)
+	control(p.bar, source)
 }
 
 // takeTab makes over a place for a dragged only tab. into is asked for the pane when one
@@ -93,7 +93,7 @@ func (w *Window) takeTab(over gtk.Widgetter, into func() *pane) {
 		}
 		return true
 	})
-	gtk.BaseWidget(over).AddController(drop)
+	control(over, drop)
 }
 
 // give moves the only tab to another pane.

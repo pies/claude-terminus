@@ -56,7 +56,7 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 			compact()
 		}
 	})
-	b.context.AddController(click)
+	control(b.context, click)
 	b.turns = label("", "numeric")
 	b.turns.SetTooltipText("Prompts sent since the session was opened")
 	b.folder = label("")
@@ -75,7 +75,7 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 			idle(b.showTasks)
 		}
 	})
-	b.tasks.AddController(tasks)
+	control(b.tasks, tasks)
 	gap := hbox(0)
 	gap.SetHExpand(true)
 	b.spent = label("", "dim-label", "numeric")

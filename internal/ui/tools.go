@@ -265,10 +265,10 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 	tw.frame.Append(tw.body)
 	tw.frame.SetVExpand(true)
 	tw.frame.SetHExpand(true)
-	row.AddController(t.dragFrom(tw))
+	control(row, t.dragFrom(tw))
 	tw.btn = iconButton(icon, title, func() { t.toggle(tw.id) })
 	tw.btn.AddCSSClass("tool-button")
-	tw.btn.AddController(t.dragFrom(tw))
+	control(tw.btn, t.dragFrom(tw))
 	click := gtk.NewGestureClick()
 	click.SetButton(3)
 	click.ConnectPressed(func(int, float64, float64) {
@@ -277,7 +277,7 @@ func (t *tools) add(id, title, icon string, place toolPlace) *toolWindow {
 		pop.ConnectClosed(func() { idle(pop.Unparent) })
 		pop.Popup()
 	})
-	tw.btn.AddController(click)
+	control(tw.btn, click)
 	t.byID[id] = tw
 	t.bars[place.key()].Append(tw.btn)
 	return tw
@@ -414,7 +414,7 @@ func (t *tools) dropZone() {
 		t.show(id)
 		return true
 	})
-	t.zone.AddController(drop)
+	control(t.zone, drop)
 }
 
 // dropPlace is where a tool window dropped at x, y on panes of width w and height h goes: the
@@ -465,7 +465,7 @@ func (t *tools) edgeBar(first, second, foot string) *gtk.Box {
 			}
 			return ok
 		})
-		part.AddController(drop)
+		control(part, drop)
 	}
 	return bar
 }
@@ -667,7 +667,7 @@ func (tw *toolWindow) fillPartRows(rows *gtk.Box) {
 		drag.ConnectPrepare(func(x, y float64) *gdk.ContentProvider {
 			return gdk.NewContentProviderForValue(glib.NewValue("part:" + key))
 		})
-		row.AddController(drag)
+		control(row, drag)
 		drop := gtk.NewDropTarget(glib.TypeString, gdk.ActionMove)
 		drop.ConnectDrop(func(v *glib.Value, x, y float64) bool {
 			moved, ok := dropped(v, "part")
@@ -678,7 +678,7 @@ func (tw *toolWindow) fillPartRows(rows *gtk.Box) {
 			idle(func() { tw.fillPartRows(rows) })
 			return true
 		})
-		row.AddController(drop)
+		control(row, drop)
 		rows.Append(row)
 	}
 }
