@@ -20,6 +20,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/running"
 	"claude-terminus/internal/todo"
 )
 
@@ -75,6 +76,7 @@ func TestLeaks(t *testing.T) {
 	}
 	n := 0
 	var list *todoView
+	var runs *runningView
 	for _, test := range []struct {
 		name string
 		step func()
@@ -123,6 +125,24 @@ func TestLeaks(t *testing.T) {
 			os.WriteFile(path, []byte("package main\n\n"+strings.Repeat("func f() { println(1) }\n", 300)), 0o600)
 			f := newFileView(path, home)
 			closeTab(tabs, f, func() { (&Window{app: a}).drop(f) })
+		}},
+		{"running", func() {
+			if runs == nil {
+				w := a.newWindow()
+				w.Present()
+				runs = w.runs
+			}
+			var all []*running.Session // others each time, and some that stay
+			for i := range 20 {
+				s := &running.Session{Pid: i + 1, ID: fmt.Sprint(i), Cwd: home, App: running.Terminal, CPU: float64(n % 90)}
+				if i%2 == 0 {
+					n++
+					s.Pid = 1000 + n
+				}
+				all = append(all, s)
+			}
+			runs.fill(all)
+			spin(10 * time.Millisecond)
 		}},
 		{"todo", func() {
 			if list == nil {

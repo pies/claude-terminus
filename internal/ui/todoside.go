@@ -33,6 +33,7 @@ func (w *Window) newToolWindows() {
 	agent.available = func() bool { return w.agent != nil }
 	agent.prepare = w.resumeAgent
 	agent.hidden = w.pauseAgent
+	w.runs = newRunningView(w, t.add("running", "Running: the Claude sessions that run now", "system-run-symbolic", toolPlace{Side: "right", Second: true}))
 	w.todoBtn, w.feedBtn = list.btn, feed.btn
 	w.todoBtn.SetTooltipText(w.app.withKey("To Do", "win.todo"))
 	t.update()
@@ -123,7 +124,8 @@ func toolsFrom(st windowState) *toolsState {
 	if st.TodoRight {
 		side, agent = "right", toolPlace{Side: "left"}
 	}
-	t := &toolsState{Places: map[string]toolPlace{"todo": {Side: side}, "feed": {Side: side, Second: true}, "agent": agent},
+	t := &toolsState{Places: map[string]toolPlace{"todo": {Side: side}, "feed": {Side: side, Second: true}, "agent": agent,
+		"running": {Side: agent.Side, Second: true}},
 		Sizes: map[string]int{}}
 	if st.TodoWidth > 0 {
 		t.Sizes[side] = st.TodoWidth

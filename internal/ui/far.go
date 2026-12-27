@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -32,6 +33,30 @@ type link struct {
 	mu     sync.Mutex
 	client *server.Client
 	far    sync.Map // key of a session -> *far
+
+	follows *server.Client // the one that tells us of all its sessions
+	over    atomic.Pointer[server.Overview]
+}
+
+// overview is what the server last said of all its sessions; nil: nothing yet, or the app has no
+// server. The first time asks it to tell, which can take a moment.
+func (l *link) overview() *server.Overview {
+	l.mu.Lock()
+	k := l.client
+	ask := k != nil && l.follows != k
+	if ask {
+		l.follows = k
+	}
+	l.mu.Unlock()
+	if k == nil {
+		return nil
+	}
+	if ask {
+		if _, err := k.Call(server.Call{Do: "follow"}); err != nil {
+			slog.Warn("no overview from the server", "error", err)
+		}
+	}
+	return l.over.Load()
 }
 
 var appBuild = server.Build() // of this app, also once a newer one is in its place
@@ -57,7 +82,11 @@ func (l *link) to() (*server.Client, error) {
 	return k, nil
 }
 
-func (l *link) news(u *server.Update, _ *server.Overview) {
+func (l *link) news(u *server.Update, o *server.Overview) {
+	if o != nil {
+		l.over.Store(o)
+		return
+	}
 	v, ok := l.far.Load(u.Key)
 	if !ok {
 		return
@@ -75,6 +104,7 @@ func (l *link) news(u *server.Update, _ *server.Overview) {
 func (l *link) lost() {
 	l.mu.Lock()
 	l.client = nil
+	l.over.Store(nil)
 	l.mu.Unlock()
 	l.far.Range(func(_, v any) bool {
 		f := v.(*far)
@@ -433,3 +463,16 @@ func (s *farShell) Hidden() bool     { return s.s.Hidden }
 func (s *farShell) Type(text string) { s.f.Do("type", text) }
 func (s *farShell) Interrupt()       { s.f.Do("stop-shell", "") }
 func (s *farShell) Hangup()          {}
+
+// closeSession ends a session in the server that has no tab here.
+func (l *link) closeSession(key string) {
+	l.mu.Lock()
+	k := l.client
+	l.mu.Unlock()
+	if k == nil {
+		return
+	}
+	if _, err := k.Call(server.Call{Do: "close", Key: key}); err != nil {
+		slog.Warn("a session was not closed", "error", err)
+	}
+}

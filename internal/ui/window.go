@@ -23,6 +23,7 @@ type Window struct {
 	tools      *tools            // To Do, New and Agent, around the panes
 	feedBtn    *gtk.Button       // New's icon in the edge bar
 	agent      *agentView        // the agent it shows, if any
+	runs       *runningView      // the sessions that run on this computer
 	onlyAction *gio.SimpleAction // the tab menu's Only Messages
 	*adw.ApplicationWindow
 	id         string // for the tab menu

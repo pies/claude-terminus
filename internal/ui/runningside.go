@@ -1,0 +1,503 @@
+package ui
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
+
+	"claude-terminus/internal/claude"
+	"claude-terminus/internal/running"
+	"claude-terminus/internal/server"
+)
+
+// The Running tool window (tools.go), at the right's lower half unless moved: every Claude session
+// that runs on this computer, in this app or another, as a tree: the computer, the app, the session. Read again every three seconds while it shows.
+
+const runningEvery = 3000 // ms
+
+type runningView struct {
+	w      *Window
+	total  *gtk.Label
+	list   *gtk.ListBox
+	scroll *gtk.ScrolledWindow
+	empty  *gtk.Label
+	rows   []*runningRow
+	groups map[string]*groupRow // the computers and the apps, by the key of their line
+	folded map[string]bool
+	reader running.Reader // used by one goroutine at a time
+	shown  bool
+	round  int // of showing it: the timer of an earlier one ends
+	busy   bool
+	over   *server.Overview
+}
+
+// runningRow is a session's row. It stays, and its texts change.
+type runningRow struct {
+	*gtk.ListBoxRow
+	s                *running.Session
+	conv             *Conversation // its tab, if it has one here
+	icon             *gtk.Image
+	spinner          *adw.Spinner
+	title, aws, uses *gtk.Label
+	stop             *gtk.Button
+	stopping         bool
+}
+
+// groupRow is the row of a computer or of an app. A click folds it.
+type groupRow struct {
+	*gtk.ListBoxRow
+	key         string
+	arrow       *gtk.Image
+	title, uses *gtk.Label
+}
+
+// runningLine is a line of the tree: a computer (depth 0) or an app (1) with all its sessions, or
+// a session (2).
+type runningLine struct {
+	depth     int
+	key, text string // of a computer or an app
+	sessions  []*running.Session
+}
+
+// runningTree sorts the sessions by computer and app; those of an app stay in their order.
+func runningTree(all []*running.Session) (out []runningLine) {
+	all = slices.Clone(all)
+	slices.SortStableFunc(all, func(a, b *running.Session) int {
+		return cmp.Or(cmp.Compare(a.Host, b.Host), cmp.Compare(appText(a), appText(b)))
+	})
+	host, app := -1, -1 // the lines of the last ones
+	for i, s := range all {
+		newHost := i == 0 || all[i-1].Host != s.Host
+		if newHost {
+			host = len(out)
+			out = append(out, runningLine{0, s.Host, s.Host, nil})
+		}
+		if newHost || appText(all[i-1]) != appText(s) {
+			app = len(out)
+			out = append(out, runningLine{1, s.Host + "\n" + appText(s), appText(s), nil})
+		}
+		out[host].sessions = append(out[host].sessions, s)
+		out[app].sessions = append(out[app].sessions, s)
+		out = append(out, runningLine{2, "", "", []*running.Session{s}})
+	}
+	return out
+}
+
+func newRunningView(w *Window, tw *toolWindow) *runningView {
+	v := &runningView{w: w, total: label("", "todo-quiet"), list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
+		groups: map[string]*groupRow{}, folded: map[string]bool{},
+		empty: wrapped("No Claude session runs on this computer.", "dim-label", "running-empty")}
+	tw.head.Append(label("Running", "heading", "tool-title"))
+	v.total.SetEllipsize(pango.EllipsizeEnd)
+	tw.head.Append(v.total)
+	v.list.SetSelectionMode(gtk.SelectionNone)
+	v.list.AddCSSClass("running-list")
+	v.list.ConnectRowActivated(func(r *gtk.ListBoxRow) {
+		i := r.Index()
+		for _, g := range v.groups {
+			if g.Index() == i {
+				v.folded[g.key] = !v.folded[g.key]
+				v.fold()
+				return
+			}
+		}
+		for _, o := range v.rows {
+			if o.Index() == i {
+				v.open(o)
+				return
+			}
+		}
+	})
+	v.scroll.SetChild(v.list)
+	v.scroll.SetVExpand(true)
+	v.scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	v.empty.SetVisible(false)
+	tw.body.Append(v.empty)
+	tw.body.Append(v.scroll)
+	tw.prepare = v.resume
+	tw.hidden = func() { v.shown = false }
+	return v
+}
+
+// resume reads what runs, again and again while it shows.
+func (v *runningView) resume() bool {
+	if v.shown {
+		return true
+	}
+	v.shown = true
+	v.round++
+	round := v.round
+	tick := func() bool {
+		if !v.shown || v.round != round || !slices.Contains(v.w.app.windows, v.w) { // hidden, or its window closed
+			return false
+		}
+		v.read()
+		return true
+	}
+	idle(func() {
+		tick()
+		after(500, func() bool { tick(); return false }) // the CPU used is known from the second time on
+		after(runningEvery, tick)
+	})
+	return true
+}
+
+func (v *runningView) read() {
+	if v.busy {
+		return
+	}
+	v.busy = true
+	go func() {
+		all := v.reader.Read()
+		over := v.w.app.link.overview()
+		idle(func() {
+			v.busy = false
+			if v.shown {
+				v.over = over
+				v.fill(all)
+			}
+		})
+	}()
+}
+
+// fill shows the sessions. The rows of those that still run stay.
+func (v *runningView) fill(all []*running.Session) {
+	old, oldGroups := map[int]*runningRow{}, v.groups
+	for _, r := range v.rows {
+		old[r.s.Pid] = r
+	}
+	v.rows, v.groups = nil, map[string]*groupRow{}
+	var rows []*gtk.ListBoxRow
+	for _, line := range runningTree(all) {
+		if line.depth < 2 {
+			g := oldGroups[line.key]
+			if g == nil {
+				g = newGroupRow(line)
+				v.list.Append(g)
+			}
+			delete(oldGroups, line.key)
+			v.groups[line.key] = g
+			setText(g.uses, groupText(line.sessions))
+			rows = append(rows, g.ListBoxRow)
+			continue
+		}
+		s := line.sessions[0]
+		r := old[s.Pid]
+		if r == nil || !r.s.Same(s) {
+			r = v.newRow()
+			v.list.Append(r)
+		} else {
+			delete(old, s.Pid)
+		}
+		r.s = s
+		v.rows = append(v.rows, r)
+		rows = append(rows, r.ListBoxRow)
+		v.show(r)
+	}
+	for _, r := range old {
+		v.list.Remove(r)
+		takeApart(r)
+	}
+	for _, g := range oldGroups {
+		v.list.Remove(g)
+		takeApart(g)
+	}
+	for i, r := range rows {
+		if r.Index() != i {
+			v.list.Remove(r)
+			v.list.Insert(r, i)
+		}
+	}
+	v.fold()
+	total := ""
+	if len(all) > 0 {
+		total = plural(len(all), "session")
+	}
+	setText(v.total, total)
+	v.empty.SetVisible(len(all) == 0)
+	v.scroll.SetVisible(len(all) > 0)
+}
+
+// fold hides what is in the folded groups.
+func (v *runningView) fold() {
+	for key, g := range v.groups {
+		host, _, isApp := strings.Cut(key, "\n")
+		g.SetVisible(!isApp || !v.folded[host])
+		icon := "pan-down-symbolic"
+		if v.folded[key] {
+			icon = "pan-end-symbolic"
+		}
+		if g.arrow.IconName() != icon {
+			g.arrow.SetFromIconName(icon)
+		}
+	}
+	for _, r := range v.rows {
+		r.SetVisible(!v.folded[r.s.Host] && !v.folded[r.s.Host+"\n"+appText(r.s)])
+	}
+}
+
+func newGroupRow(l runningLine) *groupRow {
+	g := &groupRow{key: l.key, arrow: gtk.NewImage(), title: label(l.text), uses: label("", "dim-label", "caption")}
+	line := hbox(6)
+	line.Append(g.arrow)
+	if l.depth == 0 {
+		line.Append(gtk.NewImageFromIconName("computer-symbolic"))
+		g.title.AddCSSClass("heading")
+	}
+	g.title.SetEllipsize(pango.EllipsizeEnd)
+	g.title.SetHExpand(true)
+	line.Append(g.title)
+	line.Append(g.uses)
+	g.ListBoxRow = row(line, "running-group", fmt.Sprintf("running-depth%d", l.depth))
+	g.SetActivatable(true)
+	return g
+}
+
+// groupText is what the sessions of a group use together.
+func groupText(all []*running.Session) string {
+	var memory int64
+	cpu, known := 0.0, false
+	for _, s := range all {
+		memory += s.Memory
+		if s.CPU >= 0 {
+			cpu, known = cpu+s.CPU, true
+		}
+	}
+	text := bytesText(memory)
+	if known {
+		text += fmt.Sprintf(" · %.0f%% CPU", cpu)
+	}
+	return text
+}
+
+func (v *runningView) newRow() *runningRow {
+	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("", "caption", "running-aws"), uses: label("", "dim-label", "caption")}
+	line := hbox(10)
+	r.icon.SetSizeRequest(16, 16)
+	r.icon.SetVAlign(gtk.AlignStart)
+	r.spinner.SetSizeRequest(16, 16)
+	r.spinner.SetVAlign(gtk.AlignStart)
+	line.Append(r.icon)
+	line.Append(r.spinner)
+	texts := vbox(2)
+	texts.SetHExpand(true)
+	name := hbox(6)
+	name.Append(r.title)
+	name.Append(r.aws)
+	texts.Append(name)
+	texts.Append(r.uses)
+	for _, l := range []*gtk.Label{r.title, r.uses, r.aws} {
+		l.SetEllipsize(pango.EllipsizeEnd)
+	}
+	line.Append(texts)
+	r.stop = iconButton("media-playback-stop-symbolic", "Stop this session", func() { v.stop(r, false) })
+	line.Append(r.stop)
+	r.ListBoxRow = row(line, "running-row")
+	return r
+}
+
+// show puts in a row how its session is now.
+func (v *runningView) show(r *runningRow) {
+	s := r.s
+	r.conv = nil
+	for c := range v.w.app.conversations() {
+		if c.S.ID == s.ID && s.Ours() {
+			r.conv = c
+		}
+	}
+	state, text := runningState(s.Status), ""
+	title := cmp.Or(s.Name, claude.Base(s.Cwd))
+	if c := r.conv; c != nil {
+		title = c.Label()
+		var i int
+		if i, text = c.tabState(); tabStates[i].name != "" {
+			state = tabStates[i].name
+		}
+	} else if st := v.serverState(s); st != nil {
+		title, state = cmp.Or(st.Title, title), cmp.Or(st.State, state)
+	}
+	st := tabStates[max(slices.IndexFunc(tabStates, func(t struct{ name, icon, css, text, count string }) bool { return t.name == state }), 0)]
+	r.spinner.SetVisible(st.name == "working")
+	r.icon.SetVisible(st.name != "working")
+	if st.icon != "" {
+		r.icon.SetFromIconName(st.icon)
+	} else {
+		r.icon.Clear()
+	}
+	for _, t := range tabStates {
+		if t.css != "" {
+			setClass(r.icon, t.css, t.css == st.css)
+		}
+	}
+	setText(r.title, title)
+	aws := ""
+	if s.AWS {
+		aws = strings.TrimSpace("AWS " + s.Profile)
+	}
+	setText(r.aws, aws)
+	r.aws.SetVisible(aws != "")
+	setText(r.uses, usesText(s))
+	if r.stopping {
+		setText(r.uses, "Stopping…")
+	}
+	r.stop.SetSensitive(!r.stopping)
+	r.SetActivatable(r.conv != nil && r.conv.pane != nil || r.conv == nil && v.serverState(s) != nil)
+	setTip(r.ListBoxRow, runningTip(s, cmp.Or(text, st.text, st.count), r.Activatable()))
+}
+
+func setText(l *gtk.Label, text string) {
+	if l.Text() != text {
+		l.SetText(text)
+	}
+}
+
+func setTip(r *gtk.ListBoxRow, text string) {
+	if r.TooltipText() != text {
+		r.SetTooltipText(text)
+	}
+}
+
+// runningState is the state (of tabStates) for what Claude Code says of a session.
+func runningState(status string) string {
+	switch status {
+	case "busy":
+		return "working"
+	case "waiting":
+		return "waiting"
+	}
+	return "idle"
+}
+
+// appText is the app a session runs in, with the terminal's name.
+func appText(s *running.Session) string {
+	if s.In != "" && s.App == running.Terminal && s.In != running.Terminal {
+		return "Terminal (" + s.In + ")"
+	}
+	return s.App
+}
+
+func usesText(s *running.Session) string {
+	text := bytesText(s.Memory)
+	if s.CPU >= 0 {
+		text += fmt.Sprintf(" · %.0f%% CPU", s.CPU)
+	}
+	if s.Others > 0 {
+		text += " · " + plural(s.Others, "process")
+	}
+	return text
+}
+
+func runningTip(s *running.Session, state string, opens bool) string {
+	lines := []string{state, "In " + claude.ShortPath(s.Cwd), "Started " + claude.Ago(s.Since) + ", process " + fmt.Sprint(s.Pid)}
+	if s.App == running.Nested && s.In != "" {
+		lines = append(lines, "Started by the session “"+s.In+"”")
+	}
+	if s.Account != "" {
+		lines = append(lines, "Account: "+s.Account)
+	}
+	switch {
+	case s.Profile != "":
+		lines = append(lines, "Has the AWS credentials of "+s.Profile)
+	case s.AWS:
+		lines = append(lines, "Has AWS credentials from a vault")
+	}
+	if s.Others > 0 {
+		lines = append(lines, "Memory and CPU are with the "+plural(s.Others, "process")+" it started")
+	}
+	if opens {
+		lines = append(lines, "Click to go to it")
+	}
+	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")
+}
+
+func bytesText(n int64) string {
+	if mb := float64(n) / (1 << 20); mb < 1000 {
+		return fmt.Sprintf("%.0f MB", mb)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+}
+
+// serverState is what the app's server says of a session of its own; nil: it is not one.
+func (v *runningView) serverState(s *running.Session) *server.State {
+	if v.over == nil || s.App != running.Server {
+		return nil
+	}
+	for _, st := range v.over.Sessions {
+		if st.ID == s.ID {
+			return st
+		}
+	}
+	return nil
+}
+
+// open goes to the session's tab, or opens one for a session that runs in the server without.
+func (v *runningView) open(r *runningRow) {
+	if r.conv != nil {
+		v.w.app.focus(r.conv)
+	} else if st := v.serverState(r.s); st != nil {
+		v.w.OpenSession(&claude.SessionInfo{ID: st.ID, Cwd: st.Cwd, Title: st.Title}, st.Account, "")
+	}
+}
+
+// stop ends a session; asked first if it works, or is another app's.
+func (v *runningView) stop(r *runningRow, force bool) {
+	name, busy := r.title.Text(), r.spinner.Visible() || runningState(r.s.Status) == "waiting"
+	switch {
+	case force:
+	case busy:
+		v.w.ask("Stop “"+name+"”?", "It is working. What it does now is cut short. The conversation is kept, and you can go on with it later.", "Stop",
+			func(yes bool) { v.stopIf(yes, r, false) })
+		return
+	case !r.s.Ours():
+		v.w.ask("Stop “"+name+"”?", "It runs in another app ("+appText(r.s)+"). The conversation is kept, but not what is typed there and not sent.", "Stop",
+			func(yes bool) { v.stopIf(yes, r, false) })
+		return
+	}
+	v.stopIf(true, r, force)
+}
+
+func (v *runningView) stopIf(yes bool, r *runningRow, force bool) {
+	if !yes || r.stopping {
+		return
+	}
+	s, name := r.s, r.title.Text()
+	slog.Info("stopping a session", "session", s.ID, "pid", s.Pid, "app", s.App, "force", force)
+	r.stopping = true
+	v.show(r)
+	key := ""
+	if st := v.serverState(s); st != nil {
+		key = st.Key
+	}
+	if c := r.conv; c != nil && c.proc != nil && !force { // its tab stays, and says so
+		c.proc.Stop()
+		key = ""
+	}
+	asked := key != "" || r.conv != nil && !force
+	go func() {
+		if key != "" && !force {
+			v.w.app.link.closeSession(key)
+		}
+		var err error
+		if !asked || !s.Ends() {
+			err = s.Stop(force)
+		}
+		idle(func() {
+			r.stopping = false
+			switch {
+			case errors.Is(err, running.ErrStays) && !force:
+				v.w.ask("“"+name+"” Didn't Stop", "Stop it by force? It gets no time to finish what it writes.", "Force Stop",
+					func(yes bool) { v.stopIf(yes, r, true) })
+			case err != nil:
+				v.w.say("“"+name+"” Wasn't Stopped", err.Error())
+			}
+			v.read()
+		})
+	}()
+}

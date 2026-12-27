@@ -12,8 +12,8 @@ import (
 	"claude-terminus/internal/shell"
 )
 
-// running is a ! command that runs: a shell.Command, or one in the server.
-type running interface {
+// shellCmd is a ! command that runs: a shell.Command, or one in the server.
+type shellCmd interface {
 	Text(last int) string
 	Hidden() bool
 	Type(text string)
@@ -28,7 +28,7 @@ type shellRow struct {
 	*gtk.ListBoxRow
 	box     *gtk.Box
 	command string
-	cmd     running // nil once it has ended
+	cmd     shellCmd // nil once it has ended
 	out     *gtk.Label
 	input   *gtk.Entry
 }
