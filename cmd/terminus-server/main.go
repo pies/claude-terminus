@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -26,6 +27,9 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server pair         a link to pair another device with
   terminus-server devices      the paired devices
   terminus-server remove NAME  a device can't connect any more
+  terminus-server add LINK     use the sessions of another computer through this one
+  terminus-server computers    those computers
+  terminus-server forget NAME  not that one any more
   terminus-server status       whether it runs, and on what port
   terminus-server uninstall    stop it, and don't start it any more
   terminus-server serve        run it here, until Ctrl+C
@@ -52,7 +56,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && words[0] != "remove" {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -66,6 +70,12 @@ func run(words []string, out io.Writer) error {
 		return devices(out)
 	case "remove":
 		return remove(out, name)
+	case "add":
+		return add(out, name)
+	case "computers":
+		return computers(out)
+	case "forget":
+		return forget(out, name)
 	case "status":
 		return status(out)
 	case "version", "--version":
@@ -145,6 +155,7 @@ func pair(out io.Writer) error {
 		fmt.Fprintln(out, code.ToSmallString(false))
 	}
 	fmt.Fprintf(out, "On the other computer: Claude Terminus > Preferences > Add a Computer…, and paste this link.\n"+
+		"If that one has only the server: terminus-server add 'the link'\n"+
 		"It works once, for 10 minutes. Who has it can use this computer: don't share it.\n\n%s\n\n", r.Link)
 	fmt.Fprintf(out, "Waiting for the device (Ctrl+C stops waiting; the link stays good)…\n")
 	for end := time.Now().Add(10 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
@@ -227,6 +238,80 @@ func named(all []server.Device, name string) (found server.Device, err error) {
 		return found, nil
 	}
 	return found, fmt.Errorf("%d devices are called %q: use the ID that terminus-server devices shows", count, name)
+}
+
+// add pairs this server with another one: who is paired with this one can then use both.
+func add(out io.Writer, link string) error {
+	if link == "" {
+		return errors.New("which link? On the other computer: terminus-server pair. Put it in quotes here")
+	}
+	l, err := server.ParseLink(link)
+	if err != nil {
+		return fmt.Errorf("%w. Put it in quotes: a shell stops at the & in it", err)
+	}
+	r, err := ask(server.Call{Do: "add-computer", Text: link})
+	if err != nil {
+		return err
+	}
+	for _, c := range r.Computers {
+		if c.ID == l.Fingerprint {
+			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n", c.Name)
+		}
+	}
+	return nil
+}
+
+func computers(out io.Writer) error {
+	r, err := ask(server.Call{Do: "computers"})
+	if err != nil {
+		return err
+	}
+	if len(r.Computers) == 0 {
+		fmt.Fprintln(out, "No other computer. Add one with: terminus-server add LINK")
+	}
+	states := make([]string, len(r.Computers))
+	var all sync.WaitGroup
+	for i, c := range r.Computers {
+		all.Go(func() {
+			states[i] = "connected"
+			k, err := server.Through(c.Way, func(*server.Update, *server.Overview) {}, func() {})
+			if err != nil {
+				states[i] = err.Error()
+				return
+			}
+			k.Close()
+		})
+	}
+	all.Wait()
+	for i, c := range r.Computers {
+		via := ""
+		if c.Via != "" {
+			via = ", through " + c.Via
+		}
+		fmt.Fprintf(out, "%s  (%s%s)\n", c.Name, states[i], via)
+	}
+	return nil
+}
+
+func forget(out io.Writer, name string) error {
+	r, err := ask(server.Call{Do: "computers"})
+	if err != nil {
+		return err
+	}
+	for _, c := range r.Computers {
+		if !strings.EqualFold(c.Name, name) {
+			continue
+		}
+		if c.Via != "" {
+			return fmt.Errorf("%s comes with %s: forget it there", c.Name, c.Via)
+		}
+		if _, err := ask(server.Call{Do: "forget-computer", Text: c.ID}); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Forgot %s.\n", c.Name)
+		return nil
+	}
+	return fmt.Errorf("no computer is called %q. See terminus-server computers", name)
 }
 
 func status(out io.Writer) error {

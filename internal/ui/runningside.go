@@ -179,6 +179,7 @@ func (v *runningView) read() {
 			}
 		})
 	}()
+	v.w.app.readComputers(false, nil)
 	for _, c := range v.w.app.computers {
 		c.ask(func() {
 			if v.shown {

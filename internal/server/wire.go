@@ -135,6 +135,7 @@ type Call struct {
 	Do       string            `json:"do"`
 	Protocol int               `json:"protocol,omitempty"` // hello
 	Auth     *Auth             `json:"auth,omitempty"`     // hello, from another device
+	To       []string          `json:"to,omitempty"`       // hello: the computer to be connected to, by the way there (computers.go)
 	Key      string            `json:"key,omitempty"`      // the session
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
@@ -196,6 +197,14 @@ type Computer struct {
 	Accounts []string `json:"accounts,omitempty"` // besides the main one, which is ""
 }
 
+// Known is another computer whose sessions can be used through this server.
+type Known struct {
+	ID   string   `json:"id"` // its certificate's fingerprint
+	Name string   `json:"name"`
+	Way  []string `json:"way"`           // Call.To for it: its own ID last
+	Via  string   `json:"via,omitempty"` // the name of the computer it is behind
+}
+
 // Point is a prompt to go back to: a new session with Fork and At does.
 type Point struct {
 	ID     string    `json:"id"`
@@ -207,20 +216,22 @@ type Point struct {
 // Reply is a line from the server: the answer to a call, or news without an ID: an update of a
 // watched session, or all the open sessions, after "follow".
 type Reply struct {
-	ID       int64              `json:"id,omitempty"`
-	Error    string             `json:"error,omitempty"`
-	Protocol int                `json:"protocol,omitempty"`
-	Build    string             `json:"build,omitempty"`  // hello: the server's program
-	Paired   *Paired            `json:"paired,omitempty"` // hello: with a pairing code
-	Network  *Network           `json:"network,omitempty"`
-	Link     string             `json:"link,omitempty"` // to pair with
-	Key      string             `json:"key,omitempty"`  // open: names the session from now on
-	Overview *Overview          `json:"overview,omitempty"`
-	Earlier  []Earlier          `json:"earlier,omitempty"`
-	Points   []Point            `json:"points,omitempty"`
-	Computer *Computer          `json:"computer,omitempty"`
-	Running  []*running.Session `json:"running,omitempty"` // every session on the computer, of any app
-	Stays    bool               `json:"stays,omitempty"`   // end: it was told to, and runs on
-	Result   json.RawMessage    `json:"result,omitempty"`  // of a query
-	Update   json.RawMessage    `json:"update,omitempty"`
+	ID        int64              `json:"id,omitempty"`
+	Error     string             `json:"error,omitempty"`
+	Protocol  int                `json:"protocol,omitempty"`
+	Build     string             `json:"build,omitempty"`  // hello: the server's program
+	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
+	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
+	Network   *Network           `json:"network,omitempty"`
+	Link      string             `json:"link,omitempty"` // to pair with
+	Key       string             `json:"key,omitempty"`  // open: names the session from now on
+	Overview  *Overview          `json:"overview,omitempty"`
+	Earlier   []Earlier          `json:"earlier,omitempty"`
+	Points    []Point            `json:"points,omitempty"`
+	Computer  *Computer          `json:"computer,omitempty"`
+	Computers []Known            `json:"computers,omitempty"`
+	Running   []*running.Session `json:"running,omitempty"` // every session on the computer, of any app
+	Stays     bool               `json:"stays,omitempty"`   // end: it was told to, and runs on
+	Result    json.RawMessage    `json:"result,omitempty"`  // of a query
+	Update    json.RawMessage    `json:"update,omitempty"`
 }

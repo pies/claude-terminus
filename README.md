@@ -136,6 +136,8 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
 
 This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
 
+**One main server**: make one computer the main one, best one that is always on, and add the others to it only: with **Add a Computer…** there, or `terminus-server add 'LINK'` with the link that `terminus-server pair` shows on each. Then pair every device with the main one: it reaches all the computers through it. The main server passes the connection on, and removing a device from it cuts the device off from all of them. While the main server is off, the sessions on the others go on, but can't be reached through it. `terminus-server computers` lists them, and `forget NAME` removes one.
+
 - Closing such a tab leaves the session as it is; **✕** in Running closes it. If the connection is lost, the session goes on there, and the tab catches up later.
 - The files stay there: names of files are no links here, and `/memory`, `/login` and what opens a terminal work only on the computer itself. A session you start from here has no AWS vault and no Terminus MCP.
 - A paired device can do what you can do there, commands too. The connection is encrypted (TLS), and each side knows the other by what they exchanged when they were paired. Only addresses of local networks and VPNs get an answer.

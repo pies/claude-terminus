@@ -29,7 +29,7 @@ func TestServiceText(t *testing.T) {
 func TestCommands(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no server there
 	var out bytes.Buffer
-	for _, words := range []string{"nonsense", "pair now", "remove", "remove phone", "pair", "status"} {
+	for _, words := range []string{"nonsense", "pair now", "remove", "remove phone", "pair", "status", "add", "add x", "computers", "forget x"} {
 		if err := run(strings.Fields(words), &out); err == nil {
 			t.Errorf("%s: no error", words)
 		}

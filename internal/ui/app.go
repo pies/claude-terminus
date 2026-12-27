@@ -23,6 +23,7 @@ import (
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/project"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
@@ -165,7 +166,7 @@ func (a *App) Show() *Window {
 			newMode = st.Mode
 		}
 		setKeepRunning(st.Keep)
-		a.loadComputers()
+		a.takeComputers(server.SavedComputers())
 		autoTabIcons = st.AutoIcons
 		after(2000, func() bool { a.checkIcons(); return true })
 		a.setUpVaults(st.Vault)

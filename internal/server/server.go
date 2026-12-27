@@ -32,6 +32,7 @@ type Server struct {
 
 	newsMu sync.Mutex
 	runs   runs
+	others *computers
 	limits map[string][]claude.Limit // by account
 	news   map[chan struct{}]bool    // those who follow the overview
 }
@@ -39,6 +40,7 @@ type Server struct {
 func New() *Server {
 	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
 	s.net = newNetwork(s, networkDir())
+	s.others = newComputers()
 	return s
 }
 
@@ -358,6 +360,10 @@ func (k *conn) serve(greeted func()) {
 			}
 			known, most = true, maxCall
 			greeted()
+			if len(call.To) > 0 {
+				k.passOn(&call, in)
+				return
+			}
 			if k.send(hello) != nil {
 				return
 			}
@@ -391,7 +397,7 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair":
+	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -423,6 +429,18 @@ func (k *conn) slow(c *Call) bool {
 				r.Earlier = append(r.Earlier, Earlier{i.ID, i.Cwd, i.DisplayTitle(), i.Color, i.Time})
 			}
 			k.answer(c, r, nil)
+		}()
+	case "computers":
+		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
+	case "add-computer":
+		go func() {
+			err := k.s.others.add(c.Text)
+			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
+		}()
+	case "forget-computer":
+		go func() {
+			err := k.s.others.forget(c.Text)
+			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
 		}()
 	case "running":
 		go func() { k.answer(c, Reply{Running: k.s.runs.read()}, nil) }()

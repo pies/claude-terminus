@@ -51,6 +51,7 @@ type Remote struct {
 	Addrs       []string `json:"addrs"`
 	Fingerprint string   `json:"fingerprint"`
 	Paired
+	Behind []Known `json:"behind,omitempty"` // the computers it was last known to lead to
 }
 
 // Pair pairs this device, called name, with the server of a link.
@@ -60,7 +61,7 @@ func Pair(l Link, name string) (*Remote, error) {
 	if err != nil {
 		return nil, err
 	}
-	k, hello, err := connect(c, &Auth{Code: l.Code, Name: name}, func(*Update, *Overview) {}, func() {})
+	k, hello, err := connect(c, Call{Auth: &Auth{Code: l.Code, Name: name}}, func(*Update, *Overview) {}, func() {})
 	if err != nil {
 		return nil, err
 	}
@@ -78,21 +79,10 @@ func (r *Remote) Connect(onNews func(*Update, *Overview), onLost func()) (*Clien
 	if err != nil {
 		return nil, err
 	}
-	kept := make(chan bool, 1)
-	late := time.AfterFunc(answerTime, func() { c.Close() })
-	k, _, err := connect(c, &Auth{Device: r.Device, Token: r.Token}, onNews, func() {
-		if <-kept {
-			onLost()
-		}
-	})
-	late.Stop()
-	kept <- err == nil
-	if err != nil {
-		return nil, err
-	}
-	go k.check(checkEvery, answerTime)
-	return k, nil
+	return kept(c, Call{Auth: r.auth()}, answerTime, onNews, onLost)
 }
+
+func (r *Remote) auth() *Auth { return &Auth{Device: r.Device, Token: r.Token} }
 
 const (
 	checkEvery = 15 * time.Second

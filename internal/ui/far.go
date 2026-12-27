@@ -39,11 +39,12 @@ type link struct {
 	over    atomic.Pointer[server.Overview]
 
 	// Of another computer's server (computers.go):
-	remote *server.Remote // nil: this computer's
-	tabs   sync.Map       // *far -> true: those that wait for the connection too
-	trying bool           // to connect again
-	now    chan struct{}  // at once, please
-	err    error          // why it failed
+	way    []string // to it, by this computer's server; nil: that one itself
+	name   string
+	tabs   sync.Map      // *far -> true: those that wait for the connection too
+	trying bool          // to connect again
+	now    chan struct{} // at once, please
+	err    error         // why it failed
 	failed time.Time
 	gone   bool   // removed
 	made   func() // called for each new connection
@@ -79,7 +80,7 @@ func (l *link) to() (*server.Client, error) {
 	if l.client != nil {
 		return l.client, nil
 	}
-	if l.remote != nil {
+	if l.way != nil {
 		return l.toRemote()
 	}
 	exe, err := os.Executable()
@@ -141,7 +142,7 @@ func (l *link) lost() {
 	l.client = nil
 	l.over.Store(nil)
 	l.mu.Unlock()
-	if l.remote != nil { // its sessions go on, and what shows stays until then
+	if l.way != nil { // its sessions go on, and what shows stays until then
 		l.again()
 		return
 	}
@@ -345,7 +346,7 @@ func (f *far) end(leave bool) (wait func()) {
 		if f.key == "" {
 			return
 		}
-		if f.link.remote != nil {
+		if f.link.way != nil {
 			f.link.tell(server.Call{Do: do, Key: f.key}) // only if it is connected
 		} else if k, err := f.link.to(); err == nil {
 			k.Call(server.Call{Do: do, Key: f.key})
@@ -542,8 +543,8 @@ func (l *link) tell(call server.Call) error {
 	k := l.client
 	l.mu.Unlock()
 	if k == nil {
-		if l.remote != nil {
-			return errors.New("There is no connection to " + l.remote.Name)
+		if l.way != nil {
+			return errors.New("There is no connection to " + l.name)
 		}
 		return errors.New("The app is not connected to its server")
 	}

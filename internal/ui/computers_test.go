@@ -10,7 +10,7 @@ import (
 )
 
 func TestPathsThere(t *testing.T) {
-	c := newComputer(&server.Remote{Name: "attic"})
+	c := newComputer(server.Known{Name: "attic"})
 	if got := c.fullPath("~/shop"); got != "~/shop" {
 		t.Errorf("without its home: %s", got)
 	}

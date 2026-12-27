@@ -1,12 +1,9 @@
 package ui
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -20,21 +17,22 @@ import (
 	"claude-terminus/internal/server"
 )
 
-// Other computers, whose server this app was paired with (devices.go there made the link): their
-// sessions are in Running and in Open a Session, and can have tabs here. Such a tab knows nothing of
-// that computer's files, and closing it leaves the session as it is.
+// Other computers: those that this computer's server is paired with, or that are behind one of them
+// (internal/server/computers.go). Their sessions are in Running and in Open a Session, and can have
+// tabs here. The app talks to them through its own server. Such a tab knows nothing of that
+// computer's files, and closing it leaves the session as it is.
 
 type computer struct {
-	*server.Remote
+	server.Known
 	link    link
 	about   atomic.Pointer[server.Computer]
 	running atomic.Pointer[[]*running.Session] // nil: not known
 	asking  atomic.Bool
 }
 
-func newComputer(r *server.Remote) *computer {
-	c := &computer{Remote: r}
-	c.link.remote, c.link.now = r, make(chan struct{}, 1)
+func newComputer(k server.Known) *computer {
+	c := &computer{Known: k}
+	c.link.way, c.link.name, c.link.now = k.Way, k.Name, make(chan struct{}, 1)
 	c.link.made = func() { // what is there shows with its home folder
 		if _, err := c.itself(); err == nil {
 			c.link.eachTab(func(f *far) { f.c.OnChange() })
@@ -44,37 +42,7 @@ func newComputer(r *server.Remote) *computer {
 }
 
 // id names it in what is saved: it stays when it is paired again.
-func (c *computer) id() string { return c.Fingerprint }
-
-func computersFile() string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "computers.json")
-}
-
-func (a *App) loadComputers() {
-	var all []*server.Remote
-	if data, err := os.ReadFile(computersFile()); err == nil {
-		if err := json.Unmarshal(data, &all); err != nil {
-			slog.Error("cannot read the other computers", "error", err)
-		}
-	}
-	for _, r := range all {
-		if r != nil {
-			a.computers = append(a.computers, newComputer(r))
-		}
-	}
-}
-
-func (a *App) saveComputers() error {
-	all := []*server.Remote{}
-	for _, c := range a.computers {
-		all = append(all, c.Remote)
-	}
-	data, err := json.MarshalIndent(all, "", " ")
-	if err != nil {
-		return err
-	}
-	return claude.WriteFile(computersFile(), data, 0o600) // it has what lets us in
-}
+func (c *computer) id() string { return c.ID }
 
 func (a *App) computer(id string) *computer {
 	for _, c := range a.computers {
@@ -85,53 +53,65 @@ func (a *App) computer(id string) *computer {
 	return nil
 }
 
-// addComputer takes a computer in that was just paired, in the place of an earlier pairing.
-func (a *App) addComputer(r *server.Remote) error {
-	if r.Name == "" {
-		r.Name = "Computer"
-	}
-	name := r.Name
-	for n := 2; r.Name == hostName() || slices.ContainsFunc(a.computers, func(c *computer) bool { return c.Name == r.Name && c.id() != r.Fingerprint }); n++ {
-		r.Name = fmt.Sprintf("%s %d", name, n)
-	}
-	if old := a.computer(r.Fingerprint); old != nil {
-		old.link.mu.Lock()
-		*old.Remote = *r
-		old.link.err = nil
-		k := old.link.client
-		old.link.mu.Unlock()
-		if k != nil {
-			k.Close() // and connects again
+// takeComputers takes the list in that the server gave.
+func (a *App) takeComputers(all []server.Known) {
+	var now []*computer
+	for _, k := range all {
+		c := a.computer(k.ID)
+		if c == nil {
+			c = newComputer(k)
+		} else if c.Name != k.Name || !slices.Equal(c.Way, k.Way) {
+			c.Known = k
+			c.link.mu.Lock()
+			c.link.way, c.link.name, c.link.err = k.Way, k.Name, nil
+			c.link.mu.Unlock()
 		}
-		old.link.retry()
-		return a.saveComputers()
+		now = append(now, c)
 	}
-	a.computers = append(a.computers, newComputer(r))
-	return a.saveComputers()
+	for _, c := range a.computers {
+		if !slices.Contains(now, c) {
+			l := &c.link
+			go func() {
+				l.mu.Lock()
+				k := l.client
+				l.gone = true
+				l.mu.Unlock()
+				if k != nil {
+					k.Close()
+				}
+				l.retry() // its tabs say that it is gone
+			}()
+		}
+	}
+	a.computers = now
 }
 
-// removeComputer forgets it, and has it forget us if it can be told.
-func (a *App) removeComputer(c *computer) error {
-	a.computers = slices.DeleteFunc(a.computers, func(o *computer) bool { return o == c })
-	l := &c.link
+// readComputers asks the server for its list; done, if any, comes after that. Unless start, only a
+// server that the app is connected to is asked.
+func (a *App) readComputers(start bool, done func(error)) {
+	a.askComputers(server.Call{Do: "computers"}, start, done)
+}
+
+func (a *App) askComputers(call server.Call, start bool, done func(error)) {
 	go func() {
-		l.mu.Lock()
-		k := l.client
-		l.gone = true
-		l.mu.Unlock()
-		if k != nil {
-			k.Call(server.Call{Do: "leave"})
-			k.Close()
+		if !start {
+			a.link.mu.Lock()
+			connected := a.link.client != nil
+			a.link.mu.Unlock()
+			if !connected {
+				return
+			}
 		}
-		l.retry() // its tabs say that it is gone
+		r, err := a.link.ask(call)
+		idle(func() {
+			if err == nil {
+				a.takeComputers(r.Computers)
+			}
+			if done != nil {
+				done(err)
+			}
+		})
 	}()
-	return a.saveComputers()
-}
-
-func hostName() string {
-	name, _ := os.Hostname()
-	name, _, _ = strings.Cut(name, ".")
-	return name
 }
 
 // ask reads what the computer has to say of itself and of what runs there, and then calls done in
@@ -220,15 +200,28 @@ func (l *link) toRemote() (*server.Client, error) {
 	case l.err != nil && time.Since(l.failed) < restAfter:
 		return nil, l.err
 	}
-	k, err := l.remote.Connect(l.news, l.lost)
+	k, err := l.through()
 	if err != nil {
 		l.err, l.failed = err, time.Now()
 		return nil, err
 	}
-	slog.Info("connected to another computer", "name", l.remote.Name)
+	slog.Info("connected to another computer", "name", l.name)
 	l.client, l.err = k, nil
 	go l.made()
 	return k, nil
+}
+
+// through connects by way of this computer's server, which is started if it has to be.
+func (l *link) through() (*server.Client, error) {
+	own, err := theApp.link.to()
+	if err != nil {
+		return nil, err
+	}
+	k, err := server.Through(l.way, l.news, l.lost)
+	if errors.Is(err, server.ErrOldHub) && server.Older(own.Build, appBuild) {
+		err = errOldServer
+	}
+	return k, err
 }
 
 // again connects again, for as long as it takes and there are tabs, which then go on.
@@ -320,7 +313,7 @@ func (f *far) offline(err error) {
 
 // --- in the Preferences -------------------------------------------------------------------
 
-const computersText = "Their Claude sessions are in Running and in Open a Session, and open in tabs here."
+const computersText = "Their Claude sessions are in Running and in Open a Session, and open in tabs here. The computers one of them is paired with come with it."
 
 type computersGroup struct {
 	*adw.PreferencesGroup
@@ -362,11 +355,17 @@ func (g *computersGroup) fill() {
 		if r == nil {
 			r = adw.NewActionRow()
 			r.SetTitle(escape(c.Name))
-			r.AddSuffix(iconButton("user-trash-symbolic", "Remove this computer", func() { g.remove(c) }))
+			if c.Via == "" {
+				r.AddSuffix(iconButton("user-trash-symbolic", "Remove this computer", func() { g.remove(c) }))
+			}
 			g.rows[c] = r
 			g.PreferencesGroup.Add(r)
 		}
-		if text := escape(c.link.state()); r.Subtitle() != text {
+		text := escape(c.link.state())
+		if c.Via != "" {
+			text += ". Through " + escape(c.Via)
+		}
+		if r.Subtitle() != text {
 			r.SetSubtitle(text)
 		}
 	}
@@ -404,10 +403,14 @@ func (g *computersGroup) remove(c *computer) {
 		if r != "remove" {
 			return
 		}
-		if err := g.a.removeComputer(c); err != nil {
-			warn("cannot save the other computers", err)
-		}
-		g.fill()
+		g.a.askComputers(server.Call{Do: "forget-computer", Text: c.id()}, true, func(err error) {
+			switch {
+			case err != nil:
+				g.a.active().say("“"+c.Name+"” Wasn't Removed", err.Error())
+			case !g.gone:
+				g.fill()
+			}
+		})
 	})
 	a.Present(g.over)
 }
@@ -432,30 +435,25 @@ func (g *computersGroup) add(problem string) {
 		if r != "add" || g.gone {
 			return
 		}
-		l, err := server.ParseLink(strings.TrimSpace(entry.Text()))
+		link := strings.TrimSpace(entry.Text())
+		l, err := server.ParseLink(link)
 		if err != nil {
 			idle(func() { g.add(err.Error()) })
 			return
 		}
 		g.SetDescription("Connecting to " + escape(l.Name) + "…")
-		go func() {
-			remote, err := server.Pair(l, hostName())
-			idle(func() {
-				if err == nil { // also when the Preferences were closed meanwhile
-					err = g.a.addComputer(remote)
-				}
-				if g.gone {
-					return
-				}
-				g.SetDescription(computersText)
-				if err != nil {
-					g.add(err.Error())
-					return
-				}
-				g.fill()
-				g.ask()
-			})
-		}()
+		g.a.askComputers(server.Call{Do: "add-computer", Text: link}, true, func(err error) {
+			if g.gone {
+				return
+			}
+			g.SetDescription(computersText)
+			if err != nil {
+				g.add(err.Error())
+				return
+			}
+			g.fill()
+			g.ask()
+		})
 	})
 	d.Present(g.over)
 	entry.GrabFocus()
@@ -463,6 +461,11 @@ func (g *computersGroup) add(problem string) {
 
 // ask asks them all, and shows what comes of it.
 func (g *computersGroup) ask() {
+	g.a.readComputers(len(g.a.computers) > 0, func(error) {
+		if !g.gone {
+			g.fill()
+		}
+	})
 	for _, c := range g.a.computers {
 		c.ask(func() {
 			if !g.gone {
@@ -481,7 +484,7 @@ func (l *link) endThere(s *running.Session, force, closed bool) error {
 	k := l.client
 	l.mu.Unlock()
 	if k == nil {
-		return fmt.Errorf("There is no connection to %s", l.remote.Name)
+		return fmt.Errorf("There is no connection to %s", l.name)
 	}
 	if closed && !force {
 		time.Sleep(3 * time.Second)

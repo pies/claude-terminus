@@ -25,12 +25,12 @@ var ErrLost = errors.New("The connection to the server was lost")
 // Connect greets the server. onNews gets the updates of the watched sessions, and the overview if
 // it follows that, in order, from a goroutine; onLost is called once, when the connection is gone.
 func Connect(c net.Conn, onNews func(*Update, *Overview), onLost func()) (*Client, error) {
-	k, _, err := connect(c, nil, onNews, onLost)
+	k, _, err := connect(c, Call{}, onNews, onLost)
 	return k, err
 }
 
-// connect also says who this device is, to a server on another computer.
-func connect(c net.Conn, auth *Auth, onNews func(*Update, *Overview), onLost func()) (*Client, *Reply, error) {
+// connect also says who this device is, to a server on another computer, or where to be passed on to.
+func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost func()) (*Client, *Reply, error) {
 	k := &Client{c: c, waiting: map[int64]chan *Reply{}}
 	go func() {
 		in := bufio.NewReaderSize(c, 64<<10)
@@ -73,7 +73,11 @@ func connect(c net.Conn, auth *Auth, onNews func(*Update, *Overview), onLost fun
 		k.mu.Unlock()
 		onLost()
 	}()
-	r, err := k.Call(Call{Do: "hello", Protocol: Protocol, Auth: auth})
+	hello.Do, hello.Protocol = "hello", Protocol
+	r, err := k.Call(hello)
+	if err == nil && r.Hops != len(hello.To) {
+		err = ErrOldHub
+	}
 	if err != nil {
 		c.Close()
 		return nil, nil, err
