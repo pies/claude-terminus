@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- Going to a tab with a long conversation is fast again: with 1,700 messages it took half a second to a second, now about 50 ms. A tab shows the latest 150 to 200 messages; "Show earlier messages" at the top brings back more, and Ctrl+F searches all of them.
 - Tool windows: the places to move one to have clearer names ("Right Sidebar, Lower" and "Bottom Panel, Right" were "Right Bottom" and "Bottom Right"), and a small picture of each.
 - New is for catching up now, not a list of events. What is about the same thing is one card, whatever it came through: a short description of where it stands, who it is from, and how many are new. Open a card to see the things themselves; several messages from one person, or similar Jira events, are one line there (×3), which opens too. Cards are under Just in, Needs you and Good to know. ☆, ＋ and Archive work on a whole card, on a line, or on one thing. Claude (Haiku) sorts them after each look that finds something.
 - To Do: less room between the themes, so more fits.

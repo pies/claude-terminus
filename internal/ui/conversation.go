@@ -97,8 +97,14 @@ type Conversation struct {
 	attach       *gtk.Box
 	images       []claude.Image
 
-	history  []string // this session's earlier prompts, newest first
-	histI    int      // -1: the draft being typed
+	history []string // this session's earlier prompts, newest first
+
+	from       int             // the first row that shows; those before it are hidden (convearlier.go)
+	earlier    *gtk.ListBoxRow // the row at the top with the button that shows them; nil until some are
+	earlierBtn *gtk.Button
+	fromEnd    float64 // when earlier rows came in above: how far from the end the view was; else 0
+
+	histI    int // -1: the draft being typed
 	draft    string
 	stash    string
 	offered  string // the last ! command a link put into the prompt
@@ -149,6 +155,11 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	adj.ConnectValueChanged(c.showPinned)
 	for _, change := range []string{"upper", "page-size"} {
 		adj.NotifyProperty(change, func() {
+			if d := c.fromEnd; d > 0 && change == "upper" {
+				c.fromEnd = 0
+				adj.SetValue(adj.Upper() - d) // at once: in an idle call, the view would jump and come back
+				idle(c.stickAtEnd)
+			}
 			if c.stick {
 				idle(c.toBottom)
 			}
@@ -182,6 +193,11 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.task = newTaskBar(c)
 	c.Append(c.task)
 	c.ConnectMap(func() { idle(c.task.update) })
+	c.ConnectUnmap(func() { // what was shown again of the older rows would slow the way back
+		if !c.closed {
+			c.hideEarlier()
+		}
+	})
 	c.Append(c.find)
 	over := gtk.NewOverlay()
 	over.SetChild(c.scroll)
@@ -641,6 +657,7 @@ func (c *Conversation) exited(code int, stderr string) {
 
 func (c *Conversation) add(w gtk.Widgetter) {
 	c.list.Append(w)
+	c.hideEarlier()
 	c.cameBelow()
 }
 
@@ -767,7 +784,7 @@ func (c *Conversation) ToolCall(a *claude.Activity) {
 func (c *Conversation) onlyMessages(on bool) {
 	c.messagesOnly = on
 	for _, r := range c.tools {
-		r.SetVisible(!on)
+		r.SetVisible(!on && !c.isEarlier(r.ListBoxRow))
 	}
 }
 
@@ -833,6 +850,7 @@ func (c *Conversation) Note(text string, isError bool) { c.add(noteRow(text, isE
 
 func (c *Conversation) Reset() {
 	c.list.RemoveAll()
+	c.from, c.earlier, c.earlierBtn, c.fromEnd = 0, nil, nil, 0
 	c.forget()
 	c.login = nil
 }

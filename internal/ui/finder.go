@@ -90,6 +90,12 @@ func (f *finder) find() {
 		f.status.SetText("")
 		return
 	}
+	if f.c.from > 1 { // it looks in the hidden rows too, once they have their place
+		f.c.showEarlier(1)
+		f.c.fromEnd = 0 // it goes to what it finds
+		after(150, func() bool { f.find(); return false })
+		return
+	}
 	for _, l := range labelsIn(f.c.list, nil) {
 		if !l.Selectable() || !l.Mapped() { // of a folded row
 			continue

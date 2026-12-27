@@ -36,11 +36,19 @@ func (c *Conversation) newPinned() *gtk.Button {
 	b.SetVisible(false)
 	b.ConnectClicked(func() {
 		if r := c.pinnedRow; r != nil {
-			if top, _, ok := c.rowSpan(r); ok {
-				c.stick = false
-				// At the very top: nothing above it shows, so the bar goes.
-				c.scroll.VAdjustment().SetValue(top)
-				c.showDown()
+			to := func() {
+				if top, _, ok := c.rowSpan(r); ok {
+					c.stick = false
+					// At the very top: nothing above it shows, so the bar goes.
+					c.scroll.VAdjustment().SetValue(top)
+					c.showDown()
+				}
+			}
+			if c.isEarlier(r) {
+				c.showEarlier(r.Index())
+				after(150, func() bool { to(); return false }) // once it has its place
+			} else {
+				to()
 			}
 		}
 		c.Focus()
@@ -77,6 +85,10 @@ func (c *Conversation) showPinned() {
 	at := c.scroll.VAdjustment().Value()
 	spans := make([]promptSpan, len(c.prompts))
 	for i, p := range c.prompts {
+		if c.isEarlier(p.row) {
+			spans[i] = promptSpan{} // hidden, above all that shows
+			continue
+		}
 		spans[i] = promptSpan{-1, -1, 0} // gone: never above
 		if t, b, ok := c.rowSpan(p.row); ok {
 			spans[i] = promptSpan{t, b, c.rowAbove(p.row)}
