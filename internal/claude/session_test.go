@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -212,6 +213,18 @@ func TestHistoryAndChanges(t *testing.T) {
 	}
 	if h.Title != "Greeting" || h.Used != 9 || h.Tokens != 17 {
 		t.Errorf("%+v", h)
+	}
+	if h.Interrupted {
+		t.Error("interrupted")
+	}
+	stopped := `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
+	os.WriteFile(filepath.Join(ProjectsDir, "-w", "stopped.jsonl"), []byte(strings.Join(append(slices.Clone(rows), stopped), "\n")+"\n"), 0o600)
+	os.WriteFile(filepath.Join(ProjectsDir, "-w", "went-on.jsonl"), []byte(strings.Join(append(slices.Clone(rows), stopped, rows[0]), "\n")+"\n"), 0o600)
+	if h := ReadHistory("stopped", ""); !h.Interrupted || len(h.Items) != 5 {
+		t.Errorf("stopped: %+v", h)
+	}
+	if ReadHistory("went-on", "").Interrupted {
+		t.Error("it went on")
 	}
 	c := NewChanges(path)
 	if !c.Read() || c.Read() {

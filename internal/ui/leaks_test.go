@@ -141,7 +141,16 @@ func TestLeaks(t *testing.T) {
 				}
 				all = append(all, s)
 			}
+			for _, s := range all {
+				for p := range 1 + n%5 {
+					s.Processes = append(s.Processes, running.Process{Pid: p, Depth: p, Command: fmt.Sprint("command ", n)})
+				}
+			}
 			runs.fill(all)
+			for _, r := range runs.rows {
+				r.open = true
+				r.showProcesses()
+			}
 			spin(10 * time.Millisecond)
 		}},
 		{"todo", func() {

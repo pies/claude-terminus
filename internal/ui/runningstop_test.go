@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,10 @@ import (
 
 // TestRunningStop shows a session of its own in Running, folds the tree, and stops the session.
 // Its reader sees a folder of the test only. It opens a window, so it runs only when asked for.
+type sink func(m any)
+
+func (f sink) Send(m any) { f(m) }
+
 func TestRunningStop(t *testing.T) {
 	if os.Getenv("TERMINUS_LEAKS") == "" {
 		t.Skip("set TERMINUS_LEAKS=1 to run it; it needs a display")
@@ -75,6 +80,8 @@ func TestRunningStop(t *testing.T) {
 	if r.s.Pid != pid || r.title.Text() != "Mine" || len(v.groups) != 2 {
 		t.Fatalf("%+v, %d groups", r.s, len(v.groups))
 	}
+	r.arrow.Activate()
+	until("its process shows", func() bool { return r.under.Visible() && len(r.lines) == 1 && r.lines[0].command.Text() == "sleep 60" })
 	v.folded[r.s.Host] = true
 	v.fold()
 	if r.Visible() {
@@ -85,6 +92,28 @@ func TestRunningStop(t *testing.T) {
 	if !r.Visible() {
 		t.Error("it doesn't show again")
 	}
+	// With a tab, it can be paused while Claude works, and go on after that.
+	c := NewConversation("x", home, "", "", false)
+	var sent []string
+	c.S.Out = sink(func(m any) { data, _ := json.Marshal(m); sent = append(sent, string(data)) })
+	r.conv, c.S.Busy = c, true
+	if busy, paused := v.turn(r); !busy || paused {
+		t.Error("it works")
+	}
+	v.pause(r)
+	if len(sent) != 1 || !strings.Contains(sent[0], "interrupt") {
+		t.Errorf("pause: %q", sent)
+	}
+	c.S.Busy, c.S.Interrupted, c.pane = false, true, w.firstPane()
+	if busy, paused := v.turn(r); busy || !paused {
+		t.Error("it is paused")
+	}
+	v.goOn(r)
+	if len(sent) < 2 || !strings.Contains(sent[1], `"continue"`) || !c.S.Busy {
+		t.Errorf("go on: %q", sent)
+	}
+	r.conv, c.pane = nil, nil
+
 	r.stop.Activate()
 	until("it ended", func() bool {
 		select {

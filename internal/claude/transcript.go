@@ -36,13 +36,14 @@ type ShellItem struct{ Command, Out, Err string }
 
 // History is the end of a conversation, from its transcript.
 type History struct {
-	Items  []Item
-	Cut    bool // there is more before it
-	Title  string
-	Color  string
-	Model  string
-	Used   int // context in use
-	Tokens int // used by the model calls read
+	Items       []Item
+	Cut         bool // there is more before it
+	Title       string
+	Color       string
+	Model       string
+	Used        int  // context in use
+	Tokens      int  // used by the model calls read
+	Interrupted bool // the user stopped the last turn
 }
 
 // Point is a prompt to go back to. Before is the message of Claude's that came before it.
@@ -185,6 +186,7 @@ func readHistory(path, at string, sidechain bool) *History {
 	text := "" // of the message being read: a transcript has a line for each of its blocks
 	for _, r := range rows {
 		c := r.Message.Content
+		h.Interrupted = r.Type == "user" && strings.HasPrefix(c.Text("\n"), interrupted)
 		if r.Type == "assistant" {
 			for _, b := range c.Blocks {
 				switch b.Type {
@@ -249,6 +251,7 @@ func (s *Session) Resume(h *History) {
 		s.Color = cmp.Or(h.Color, s.Color)
 	}
 	s.Model, s.ContextUsed, s.oldTokens = h.Model, h.Used, h.Tokens
+	s.Interrupted = h.Interrupted
 }
 
 var (
@@ -275,6 +278,8 @@ func parseShell(text string) (ShellItem, bool) {
 }
 
 // promptText is a prompt as typed: without command wrappers and the system's notes.
+const interrupted = "[Request interrupted" // what Claude Code writes when the user stops a turn
+
 func promptText(text string) string {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "<command-") {
@@ -282,7 +287,7 @@ func promptText(text string) string {
 			return strings.TrimSpace(name + " " + strings.TrimSpace(group(commandArgs, text)))
 		}
 	}
-	if strings.HasPrefix(text, "<") || strings.HasPrefix(text, "[Request interrupted") {
+	if strings.HasPrefix(text, "<") || strings.HasPrefix(text, interrupted) {
 		return ""
 	}
 	return text

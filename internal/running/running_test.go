@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,10 @@ func TestReadAndStop(t *testing.T) {
 	}
 	if !s.AWS || s.Profile != "some-profile" {
 		t.Errorf("AWS: %v %q", s.AWS, s.Profile)
+	}
+	if len(s.Processes) != 2 || !strings.HasPrefix(s.Processes[0].Command, "sh -c") || s.Processes[1].Command != "sleep 60" ||
+		s.Processes[1].Depth != 1 || s.Processes[0].Memory+s.Processes[1].Memory != s.Memory {
+		t.Errorf("%+v", s.Processes)
 	}
 	if s.App != Desktop { // this test's own process started it
 		t.Errorf("app: %s", s.App)
@@ -109,8 +114,23 @@ func TestAppOf(t *testing.T) {
 func TestFamily(t *testing.T) {
 	p := func(pid int) *process { return &process{pid: pid} }
 	children := map[int][]*process{1: {p(2), p(3)}, 2: {p(4)}, 3: {p(5)}}
-	if got := family(p(1), children, map[int]*Session{1: {}, 3: {}}); len(got) != 3 {
+	if got := family(p(1), children, map[int]*Session{1: {}, 3: {}}); len(got) != 3 || got[1].pid != 2 || got[2].pid != 4 || got[2].depth != 2 {
 		t.Errorf("%d processes, want 1, 2 and 4", len(got))
+	}
+}
+
+func TestCommandText(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"/usr/bin/node", "/x/server.js", "a\n  b"}, "node /x/server.js a b"},
+		{[]string{"/opt/tool --all of it"}, "tool --all of it"},
+		{nil, "name"},
+	} {
+		if got := commandText(c.args, "name"); got != c.want {
+			t.Errorf("%q", got)
+		}
 	}
 }
 

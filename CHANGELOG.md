@@ -3,7 +3,7 @@
 ## 2.0.0
 
 - **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences.
-- **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU and AWS vault. Stop one there, or click it to go to its tab.
+- **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Pause, continue or close one there.
 
 ## 1.3.0
 

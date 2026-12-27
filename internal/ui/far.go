@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -464,15 +465,14 @@ func (s *farShell) Type(text string) { s.f.Do("type", text) }
 func (s *farShell) Interrupt()       { s.f.Do("stop-shell", "") }
 func (s *farShell) Hangup()          {}
 
-// closeSession ends a session in the server that has no tab here.
-func (l *link) closeSession(key string) {
+// tell has the server do something with a session that has no tab here.
+func (l *link) tell(call server.Call) error {
 	l.mu.Lock()
 	k := l.client
 	l.mu.Unlock()
 	if k == nil {
-		return
+		return errors.New("The app is not connected to its server")
 	}
-	if _, err := k.Call(server.Call{Do: "close", Key: key}); err != nil {
-		slog.Warn("a session was not closed", "error", err)
-	}
+	_, err := k.Call(call)
+	return err
 }

@@ -45,11 +45,22 @@ type Session struct {
 	CPU     float64 // percent of one core, with what it started; below 0: not known yet
 	Others  int     // processes that it started
 
+	Processes []Process // itself, and those: each before the ones it started
+
 	start string // of the process, to know it from a later one with its number
+}
+
+// Process is one of a session's.
+type Process struct {
+	Pid, Depth int    // Depth: 0 is claude itself
+	Command    string // with its arguments
+	Memory     int64
+	CPU        float64 // as Session.CPU
 }
 
 // process is one of the system's.
 type process struct {
+	depth       int // below the session's
 	pid, parent int
 	name        string // of its program, without the folder
 	start       string
@@ -76,10 +87,11 @@ type file struct {
 
 // Reader reads what runs, again and again: the CPU used is that since the time before.
 type Reader struct {
-	at  time.Time
-	cpu map[string]time.Duration // by process
-	not map[string]bool          // processes that are no sessions, not looked at again
-	Dir string                   // for the tests: where the sessions' files are, instead of the accounts' folders
+	at       time.Time
+	cpu      map[string]time.Duration // by process
+	not      map[string]bool          // processes that are no sessions, not looked at again
+	commands map[string]string        // by process and name: another program can take a process over
+	Dir      string                   // for the tests: where the sessions' files are, instead of the accounts' folders
 }
 
 // settles: a process this old that has no session's file won't write one.
@@ -131,7 +143,8 @@ func (r *Reader) Read() []*Session {
 		}
 	}
 	r.not = not
-	cpu := map[string]time.Duration{}
+	cpu, commands := map[string]time.Duration{}, map[string]string{}
+	passed := now.Sub(r.at)
 	var out []*Session
 	for pid, s := range found {
 		s.App, s.In = appOf(files[pid], byPid, found)
@@ -141,21 +154,31 @@ func (r *Reader) Read() []*Session {
 			key := p.key()
 			cpu[key] = p.cpu
 			before, ok := r.cpu[key]
-			if ok || r.cpu != nil && p.pid != pid { // a new child: all it used is since then
-				used += max(p.cpu-before, 0)
-			}
 			known = known || ok
-			s.Memory += memory(p)
-			s.Others++
+			one := Process{Pid: p.pid, Depth: p.depth, Memory: memory(p), CPU: -1}
+			if ok || r.cpu != nil && p.pid != pid { // a new child: all it used is since then
+				d := max(p.cpu-before, 0)
+				used += d
+				if passed > 0 {
+					one.CPU = 100 * float64(d) / float64(passed)
+				}
+			}
+			named := key + " " + p.name
+			if one.Command, ok = r.commands[named]; !ok {
+				one.Command = commandText(arguments(p.pid), p.name)
+			}
+			commands[named] = one.Command
+			s.Memory += one.Memory
+			s.Processes = append(s.Processes, one)
 		}
-		s.Others-- // itself
+		s.Others = len(s.Processes) - 1
 		s.CPU = -1
-		if passed := now.Sub(r.at); known && passed > 0 {
+		if known && passed > 0 {
 			s.CPU = 100 * float64(used) / float64(passed)
 		}
 		out = append(out, s)
 	}
-	r.at, r.cpu = now, cpu
+	r.at, r.cpu, r.commands = now, cpu, commands
 	slices.SortFunc(out, func(a, b *Session) int { return cmp.Or(a.Since.Compare(b.Since), a.Pid-b.Pid) })
 	return out
 }
@@ -180,17 +203,39 @@ func inVault(env map[string]string) (yes bool, profile string) {
 	return profile != "" || env["AWS_CONTAINER_CREDENTIALS_FULL_URI"] != "", profile
 }
 
-// family is a session's process and all that it started, but not another session with its own.
-func family(p *process, children map[int][]*process, sessions map[int]*Session) []*process {
-	out := []*process{p}
-	for i := 0; i < len(out) && len(out) < 1000; i++ {
-		for _, c := range children[out[i].pid] {
-			if sessions[c.pid] == nil {
-				out = append(out, c)
+// family is a session's process and all that it started, each before its own, but not another
+// session with what that started.
+func family(p *process, children map[int][]*process, sessions map[int]*Session) (out []*process) {
+	var add func(p *process, depth int)
+	add = func(p *process, depth int) {
+		p.depth = depth
+		out = append(out, p)
+		for _, c := range children[p.pid] {
+			if sessions[c.pid] == nil && len(out) < 1000 && depth < 100 {
+				add(c, depth+1)
 			}
 		}
 	}
+	add(p, 0)
 	return out
+}
+
+// commandText is a command as it is shown: the program without its folder, then its arguments, on
+// one line.
+func commandText(args []string, name string) string {
+	if len(args) == 0 || args[0] == "" {
+		return name
+	}
+	args = slices.Clone(args)
+	if program, rest, ok := strings.Cut(args[0], " "); ok { // some write all of it there
+		args = append([]string{program, rest}, args[1:]...)
+	}
+	args[0] = filepath.Base(args[0])
+	text := strings.Join(strings.Fields(strings.Join(args, " ")), " ")
+	if r := []rune(text); len(r) > 500 {
+		text = string(r[:500]) + "…"
+	}
+	return text
 }
 
 // hosts are the programs a session can run in, by the start of their process's name (Linux cuts it

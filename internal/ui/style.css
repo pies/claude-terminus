@@ -258,7 +258,9 @@ button.conv-pinned:hover { background-color: mix(@window_bg_color, @window_fg_co
 
 /* The Running tool window: the sessions that run on this computer */
 .running-list { background: none; }
-.running-list > row.running-row { padding: 5px 8px 5px 48px; }
+.running-list > row.running-row { padding: 5px 8px 5px 24px; }
+.running-row button { min-width: 20px; min-height: 20px; padding: 0; }
+.running-processes { padding-top: 3px; }
 .running-list > row.running-group { padding: 6px 14px 6px 10px; }
 .running-list > row.running-depth1 { padding-left: 28px; }
 .running-aws { padding: 0 6px; border-radius: 5px; background-color: alpha(@warning_color, 0.18); color: @warning_color; }

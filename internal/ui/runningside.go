@@ -47,7 +47,17 @@ type runningRow struct {
 	spinner          *adw.Spinner
 	title, aws, uses *gtk.Label
 	stop             *gtk.Button
+	pause, play      *gtk.Button // or neither
+	arrow            *gtk.Button // shows its processes
+	open             bool
+	under            *gtk.Box // the processes: lines are used again, and hidden when there are fewer
+	lines            []*processLine
 	stopping         bool
+}
+
+type processLine struct {
+	box           *gtk.Box
+	command, uses *gtk.Label
 }
 
 // groupRow is the row of a computer or of an app. A click folds it.
@@ -279,7 +289,13 @@ func groupText(all []*running.Session) string {
 
 func (v *runningView) newRow() *runningRow {
 	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("", "caption", "running-aws"), uses: label("", "dim-label", "caption")}
-	line := hbox(10)
+	line := hbox(8)
+	r.arrow = iconButton("pan-end-symbolic", "Show its processes", func() {
+		r.open = !r.open
+		r.showProcesses()
+	})
+	r.arrow.SetVAlign(gtk.AlignStart)
+	line.Append(r.arrow)
 	r.icon.SetSizeRequest(16, 16)
 	r.icon.SetVAlign(gtk.AlignStart)
 	r.spinner.SetSizeRequest(16, 16)
@@ -293,14 +309,70 @@ func (v *runningView) newRow() *runningRow {
 	name.Append(r.aws)
 	texts.Append(name)
 	texts.Append(r.uses)
+	r.under = vbox(1, "running-processes")
+	r.under.SetVisible(false)
+	texts.Append(r.under)
 	for _, l := range []*gtk.Label{r.title, r.uses, r.aws} {
 		l.SetEllipsize(pango.EllipsizeEnd)
 	}
 	line.Append(texts)
-	r.stop = iconButton("media-playback-stop-symbolic", "Stop this session", func() { v.stop(r, false) })
-	line.Append(r.stop)
+	r.pause = iconButton("media-playback-pause-symbolic", "Pause: stop what Claude does now, like Esc", func() { v.pause(r) })
+	r.play = iconButton("media-playback-start-symbolic", "Go on: send “continue”", func() { v.goOn(r) })
+	r.stop = iconButton("window-close-symbolic", "Close: stop this session. Its conversation is kept", func() { v.stop(r, false) })
+	buttons := hbox(2)
+	for _, b := range []*gtk.Button{r.pause, r.play, r.stop} {
+		b.SetVAlign(gtk.AlignStart)
+		buttons.Append(b)
+	}
+	line.Append(buttons)
 	r.ListBoxRow = row(line, "running-row")
 	return r
+}
+
+// showProcesses lists the session's processes in its row, if it is unfolded.
+func (r *runningRow) showProcesses() {
+	icon, tip := "pan-end-symbolic", "Show its processes"
+	if r.open {
+		icon, tip = "pan-down-symbolic", "Hide its processes"
+	}
+	if r.arrow.IconName() != icon {
+		r.arrow.SetIconName(icon)
+		r.arrow.SetTooltipText(tip)
+	}
+	r.under.SetVisible(r.open)
+	if !r.open {
+		return
+	}
+	for i, p := range r.s.Processes {
+		if i == len(r.lines) {
+			l := &processLine{box: hbox(8), command: label("", "caption"), uses: label("", "dim-label", "caption")}
+			l.command.SetEllipsize(pango.EllipsizeEnd)
+			l.command.SetHExpand(true)
+			l.box.Append(l.command)
+			l.box.Append(l.uses)
+			r.under.Append(l.box)
+			r.lines = append(r.lines, l)
+		}
+		l := r.lines[i]
+		l.box.SetVisible(true)
+		l.command.SetMarginStart(10 * min(p.Depth, 6))
+		setText(l.command, p.Command)
+		setText(l.uses, processUses(p))
+		if tip := fmt.Sprintf("%s\nProcess %d", p.Command, p.Pid); l.box.TooltipText() != tip {
+			l.box.SetTooltipText(tip)
+		}
+	}
+	for i := len(r.s.Processes); i < len(r.lines); i++ {
+		r.lines[i].box.SetVisible(false)
+	}
+}
+
+func processUses(p running.Process) string {
+	text := bytesText(p.Memory)
+	if p.CPU >= 0 {
+		text += fmt.Sprintf(" · %.0f%%", p.CPU)
+	}
+	return text
 }
 
 // show puts in a row how its session is now.
@@ -344,10 +416,19 @@ func (v *runningView) show(r *runningRow) {
 	setText(r.aws, aws)
 	r.aws.SetVisible(aws != "")
 	setText(r.uses, usesText(s))
+	if _, paused := v.turn(r); paused {
+		setText(r.uses, "Paused · "+usesText(s))
+	}
 	if r.stopping {
 		setText(r.uses, "Stopping…")
 	}
-	r.stop.SetSensitive(!r.stopping)
+	busy, paused := v.turn(r)
+	r.pause.SetVisible(busy)
+	r.play.SetVisible(paused)
+	for _, b := range []*gtk.Button{r.pause, r.play, r.stop} {
+		b.SetSensitive(!r.stopping)
+	}
+	r.showProcesses()
 	r.SetActivatable(r.conv != nil && r.conv.pane != nil || r.conv == nil && v.serverState(s) != nil)
 	setTip(r.ListBoxRow, runningTip(s, cmp.Or(text, st.text, st.count), r.Activatable()))
 }
@@ -446,11 +527,73 @@ func (v *runningView) open(r *runningRow) {
 	}
 }
 
+// turn is whether Claude works in the session, or was stopped by the user and can go on. Both are
+// false for a session of another app, which can't be told.
+func (v *runningView) turn(r *runningRow) (busy, paused bool) {
+	if c := r.conv; c != nil {
+		return c.S.Busy, !c.S.Busy && c.S.Interrupted && c.pane != nil && (c.far != nil || c.S.Out != nil)
+	}
+	if st := v.serverState(r.s); st != nil {
+		return st.Busy, !st.Busy && st.Interrupted
+	}
+	return false, false
+}
+
+func (v *runningView) pause(r *runningRow) {
+	if r.conv != nil {
+		r.conv.S.Interrupt()
+	} else if st := v.serverState(r.s); st != nil {
+		v.tell(server.Call{Do: "interrupt", Key: st.Key})
+	}
+	v.soon()
+}
+
+func (v *runningView) goOn(r *runningRow) {
+	if _, paused := v.turn(r); !paused {
+		return
+	}
+	const text = "continue"
+	if c := r.conv; c != nil {
+		images := c.images // of a prompt being written: not for this one
+		c.images = nil
+		c.send(text)
+		c.images = images
+		c.showImages()
+	} else if st := v.serverState(r.s); st != nil {
+		v.tell(server.Call{Do: "prompt", Key: st.Key, Prompt: &server.Prompt{Key: newID(), Text: text}})
+	}
+	v.soon()
+}
+
+// tell has the server do something with a session that has no tab here.
+func (v *runningView) tell(call server.Call) {
+	go func() {
+		if err := v.w.app.link.tell(call); err != nil {
+			idle(func() { v.w.say("That Didn't Work", err.Error()) })
+		}
+	}()
+}
+
+// soon reads again once what was asked for is likely done.
+func (v *runningView) soon() {
+	after(400, func() bool {
+		if v.shown {
+			v.read()
+		}
+		return false
+	})
+}
+
 // stop ends a session; asked first if it works, or is another app's.
 func (v *runningView) stop(r *runningRow, force bool) {
 	name, busy := r.title.Text(), r.spinner.Visible() || runningState(r.s.Status) == "waiting"
-	switch {
+	switch c := r.conv; {
 	case force:
+	case c != nil && c.pane != nil: // as the tab's own cross does, which asks too
+		view := c.pane.view
+		view.ClosePage(view.Page(c))
+		v.soon()
+		return
 	case busy:
 		v.w.ask("Stop “"+name+"”?", "It is working. What it does now is cut short. The conversation is kept, and you can go on with it later.", "Stop",
 			func(yes bool) { v.stopIf(yes, r, false) })
@@ -475,14 +618,14 @@ func (v *runningView) stopIf(yes bool, r *runningRow, force bool) {
 	if st := v.serverState(s); st != nil {
 		key = st.Key
 	}
-	if c := r.conv; c != nil && c.proc != nil && !force { // its tab stays, and says so
+	if c := r.conv; c != nil && c.proc != nil && !force { // one without a tab
 		c.proc.Stop()
 		key = ""
 	}
 	asked := key != "" || r.conv != nil && !force
 	go func() {
 		if key != "" && !force {
-			v.w.app.link.closeSession(key)
+			v.w.app.link.tell(server.Call{Do: "close", Key: key})
 		}
 		var err error
 		if !asked || !s.Ends() {
