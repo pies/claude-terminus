@@ -30,7 +30,8 @@ type card struct {
 	options []func()
 }
 
-func newCard(s *claude.Session, p *claude.Permission, cwd string) *card {
+// newCard: files are looked for from the folder filesFrom ("": not at all).
+func newCard(s *claude.Session, p *claude.Permission, cwd, filesFrom string) *card {
 	c := &card{s: s, p: p}
 	box := vbox(8, "card", "conv-card")
 	c.ListBoxRow = row(box, "conv-request")
@@ -56,7 +57,7 @@ func newCard(s *claude.Session, p *claude.Permission, cwd string) *card {
 	hunks := claude.ProposedHunks(p.Req.ToolName, p.Req.Input)
 	switch {
 	case plan && args.Str("plan") != "":
-		box.Append(markdownBox(args.Str("plan"), cwd))
+		box.Append(markdownBox(args.Str("plan"), filesFrom))
 	case p.Req.ToolName == "Bash":
 		box.Append(textView("$ "+args.Str("command"), "side-mono"))
 	case len(hunks) > 0:

@@ -336,6 +336,15 @@ func (n *network) remove(id string) error {
 	return n.save()
 }
 
+// leave forgets the device of a connection, which asked for it.
+func (n *network) leave(k *conn) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	id := n.conns[k]
+	n.set.Devices = slices.DeleteFunc(n.set.Devices, func(d Device) bool { return d.ID == id })
+	return n.save()
+}
+
 // --- small things -------------------------------------------------------------------
 
 func orElse(s, other string) string {

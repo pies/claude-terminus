@@ -37,6 +37,16 @@ type link struct {
 
 	follows *server.Client // the one that tells us of all its sessions
 	over    atomic.Pointer[server.Overview]
+
+	// Of another computer's server (computers.go):
+	remote *server.Remote // nil: this computer's
+	tabs   sync.Map       // *far -> true: those that wait for the connection too
+	trying bool           // to connect again
+	now    chan struct{}  // at once, please
+	err    error          // why it failed
+	failed time.Time
+	gone   bool   // removed
+	made   func() // called for each new connection
 }
 
 // overview is what the server last said of all its sessions; nil: nothing yet, or the app has no
@@ -68,6 +78,9 @@ func (l *link) to() (*server.Client, error) {
 	defer l.mu.Unlock()
 	if l.client != nil {
 		return l.client, nil
+	}
+	if l.remote != nil {
+		return l.toRemote()
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -128,6 +141,10 @@ func (l *link) lost() {
 	l.client = nil
 	l.over.Store(nil)
 	l.mu.Unlock()
+	if l.remote != nil { // its sessions go on, and what shows stays until then
+		l.again()
+		return
+	}
 	l.far.Range(func(_, v any) bool {
 		f := v.(*far)
 		f.c.later(func() {
@@ -155,9 +172,14 @@ type far struct {
 
 // toServer has the server open the session, which may run there already.
 func (c *Conversation) toServer() {
-	f := &far{c: c, link: &theApp.link, cwd: c.S.Cwd, shells: map[int]*shellRow{}, order: make(chan func(), 64)}
+	l := &theApp.link
+	if c.computer != nil {
+		l = &c.computer.link
+	}
+	f := &far{c: c, link: l, cwd: c.filesFrom(), shells: map[int]*shellRow{}, order: make(chan func(), 64)}
 	f.mirror = server.Mirror{S: c.S, Screen: f}
 	c.far, c.S.Far = f, f
+	l.tabs.Store(f, true)
 	go func() {
 		for do := range f.order {
 			do()
@@ -168,14 +190,19 @@ func (c *Conversation) toServer() {
 
 func (f *far) open() {
 	c := f.c
-	o := &server.Open{ID: c.S.ID, Resume: c.resume || c.Resumable(), Title: c.S.Title, Color: c.S.Color, Mode: c.S.Mode,
+	o := &server.Open{ID: c.S.ID, Resume: c.computer == nil && (c.resume || c.Resumable()), Title: c.S.Title, Color: c.S.Color, Mode: c.S.Mode,
 		NoThinking: c.S.NoThinking, Setup: f.setup()}
-	if !o.Resume {
+	if !o.Resume { // (another computer's server looks itself)
 		o.Fork, o.At = c.fork, c.at
 	}
 	epoch, seq := f.mirror.Has()
 	f.order <- func() {
 		k, err := f.link.to()
+		if err != nil && c.computer != nil {
+			c.later(func() { f.offline(err) })
+			f.link.again()
+			return
+		}
 		var r *server.Reply
 		if err == nil {
 			r, err = k.Call(server.Call{Do: "open", Open: o})
@@ -185,7 +212,7 @@ func (f *far) open() {
 			f.link.far.Store(f.key, f)
 			_, err = k.Call(server.Call{Do: "watch", Key: f.key, Epoch: epoch, Seq: seq})
 		}
-		if err != nil {
+		if err != nil && !(c.computer != nil && errors.Is(err, server.ErrLost)) { // (then it is opened again)
 			c.later(func() { f.failed("The session could not be opened.", err) })
 		}
 	}
@@ -193,6 +220,9 @@ func (f *far) open() {
 
 func (f *far) setup() server.Setup {
 	c := f.c
+	if c.computer != nil {
+		return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs}
+	}
 	var env []string
 	if c.vault != nil {
 		env = theApp.vaults.Env(c.vault)
@@ -310,10 +340,13 @@ func (f *far) end(leave bool) (wait func()) {
 	f.order <- func() {
 		defer close(over)
 		f.link.far.Delete(f.key)
+		f.link.tabs.Delete(f)
 		if f.key == "" {
 			return
 		}
-		if k, err := f.link.to(); err == nil {
+		if f.link.remote != nil {
+			f.link.tell(server.Call{Do: do, Key: f.key}) // only if it is connected
+		} else if k, err := f.link.to(); err == nil {
 			k.Call(server.Call{Do: do, Key: f.key})
 		}
 	}
@@ -332,9 +365,12 @@ func (f *far) apply(u *server.Update) {
 	if c.closed {
 		return
 	}
-	f.cwd = c.S.Cwd
 	color := c.S.Color
+	if epoch, _ := f.mirror.Has(); c.computer != nil && epoch != u.Epoch {
+		f.first = false // its server may have been started again
+	}
 	f.mirror.Apply(u)
+	f.cwd = c.filesFrom()
 	st := &f.mirror.State
 	if c.S.Color != color || !f.first {
 		c.showColor()
@@ -342,7 +378,10 @@ func (f *far) apply(u *server.Update) {
 	if !f.first {
 		f.first = true
 		c.loading = false
-		if st.State != "" { // it ran before we came
+		if st.State != "" && c.computer != nil {
+			c.proc = f
+			f.unstop()
+		} else if st.State != "" { // it ran before we came
 			c.vaultNow()
 			f.start() // with our AWS credentials: those of the app before are gone
 		} else if !st.Starting {
@@ -398,7 +437,13 @@ func (f *far) Query(subtype string, fields map[string]any, done func(json.RawMes
 }
 
 func (f *far) Prompt(text string, images []claude.Image) {
-	p := &server.Prompt{Key: newID(), Text: text}
+	f.prompt(&server.Prompt{Key: newID(), Text: text}, images, f.c.computer != nil)
+}
+
+// prompt sends a prompt; with again, once more if the connection was lost: by its key, the server
+// knows whether it came already.
+func (f *far) prompt(p *server.Prompt, images []claude.Image, again bool) {
+	p.Images = nil
 	var media []string
 	for _, i := range images {
 		p.Images, media = append(p.Images, i.Data), append(media, i.MediaType)
@@ -407,7 +452,11 @@ func (f *far) Prompt(text string, images []claude.Image) {
 		if err == nil {
 			return
 		}
-		c := f.c
+		if again && errors.Is(err, server.ErrLost) {
+			f.prompt(p, images, false)
+			return
+		}
+		c, text := f.c, p.Text
 		c.Note("The message was not sent: "+err.Error(), true)
 		if c.entry.empty() && len(c.images) == 0 { // so that it can be sent again
 			c.setPrompt(text, true)
@@ -492,6 +541,9 @@ func (l *link) tell(call server.Call) error {
 	k := l.client
 	l.mu.Unlock()
 	if k == nil {
+		if l.remote != nil {
+			return errors.New("There is no connection to " + l.remote.Name)
+		}
 		return errors.New("The app is not connected to its server")
 	}
 	_, err := k.Call(call)

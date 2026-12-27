@@ -18,6 +18,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/server"
 )
 
 // command is a / command that the app runs: Claude Code has it only in its terminal view, or
@@ -162,7 +163,7 @@ func (c *Conversation) ownCommand(text string) bool {
 	}
 	for _, k := range commands {
 		if k.Name == name || strings.Contains(k.aliases, " "+name+" ") {
-			claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, text)
+			c.remember(text)
 			c.setPrompt("", true)
 			c.histI = -1
 			c.showPosition()
@@ -197,7 +198,7 @@ func (c *Conversation) allCommands() []claude.Command {
 func (c *Conversation) reply(command, text string) *textRow {
 	c.stick = true
 	c.addPrompt(command, nil)
-	r := newTextRow(text, c.S.Cwd, "")
+	r := newTextRow(text, c.filesFrom(), "")
 	c.add(r)
 	return r
 }
@@ -232,7 +233,11 @@ func (c *Conversation) showStatus(string) {
 		}
 		json.Unmarshal(data, &st)
 		var b strings.Builder
-		fmt.Fprintf(&b, "**Account:** %s  \n", claude.AccountLabel(c.Account))
+		if c.computer != nil {
+			fmt.Fprintf(&b, "**Computer:** %s  \n", c.computer.Name)
+		} else {
+			fmt.Fprintf(&b, "**Account:** %s  \n", claude.AccountLabel(c.Account))
+		}
 		for _, s := range st.Sections {
 			for _, r := range s.Rows {
 				if v := strings.TrimSpace(fmt.Sprint(r.Value)); r.Value != nil && v != "" {
@@ -343,12 +348,19 @@ func (c *Conversation) chooseModel(arg string) {
 
 // path is a folder as typed: "~/x", "../x" or with quotes.
 func (c *Conversation) path(arg string) string {
+	if c.computer != nil {
+		arg = c.computer.fullPath(strings.Trim(arg, `"'`))
+	}
+	return pathFrom(c.S.Cwd, arg)
+}
+
+func pathFrom(folder, arg string) string {
 	arg = strings.Trim(arg, `"'`)
 	if arg == "~" || strings.HasPrefix(arg, "~/") {
 		arg = claude.Home + arg[1:]
 	}
 	if !filepath.IsAbs(arg) {
-		arg = filepath.Join(c.S.Cwd, arg)
+		arg = filepath.Join(folder, arg)
 	}
 	return filepath.Clean(arg)
 }
@@ -359,7 +371,7 @@ func (c *Conversation) changeDir(arg string) {
 		return
 	}
 	switch dir := c.path(arg); {
-	case !claude.IsDir(dir):
+	case c.computer == nil && !claude.IsDir(dir):
 		c.hint("There is no folder "+claude.ShortPath(dir), 3000)
 	case c.Working():
 		c.hint("Claude is still working", 2000)
@@ -369,12 +381,16 @@ func (c *Conversation) changeDir(arg string) {
 }
 
 func (c *Conversation) addDir(arg string) {
+	if arg == "" && c.computer != nil {
+		c.hint("Which one? /add-dir <path>", 3000)
+		return
+	}
 	if arg == "" {
 		c.pane.win.pickFolder("A Folder for Claude to Use", c.S.Cwd, c.addDir)
 		return
 	}
 	dir := c.path(arg)
-	if !claude.IsDir(dir) {
+	if c.computer == nil && !claude.IsDir(dir) {
 		c.hint("There is no folder "+claude.ShortPath(dir), 3000)
 		return
 	}
@@ -406,6 +422,9 @@ func firstWords(text string) string {
 // goOn opens a copy of the conversation in a tab: all of it, or until the message at.
 func (c *Conversation) goOn(at, title string) *Conversation {
 	n := NewConversation(newID(), c.S.Cwd, c.Account, c.model, false)
+	if c.computer != nil {
+		n.elsewhere(c.computer)
+	}
 	n.fork, n.at = c.S.ID, at
 	n.S.Title, n.S.Mode, n.S.Color, n.icon = title, c.S.Mode, c.S.Color, c.icon
 	n.autoIcon, n.noIcon = c.autoIcon, c.noIcon // an automatic one is chosen anew for the copy
@@ -416,7 +435,7 @@ func (c *Conversation) goOn(at, title string) *Conversation {
 }
 
 func (c *Conversation) branch(title, prompt string) {
-	if !c.Resumable() {
+	if len(c.prompts) == 0 && !c.Resumable() {
 		c.hint("There is no conversation yet", 2000)
 		return
 	}
@@ -433,7 +452,22 @@ func (c *Conversation) rewind() {
 		c.hint("Claude is still working", 2000)
 		return
 	}
-	points := claude.Points(c.S.ID)
+	if c.computer == nil {
+		c.rewindAmong(claude.Points(c.S.ID))
+		return
+	}
+	c.far.call(server.Call{Do: "points"}, func(r *server.Reply) {
+		var points []claude.Point
+		for _, p := range r.Points {
+			points = append(points, claude.Point{ID: p.ID, Before: p.Before, Text: p.Text, Time: p.Time})
+		}
+		if c.pane != nil {
+			c.rewindAmong(points)
+		}
+	})
+}
+
+func (c *Conversation) rewindAmong(points []claude.Point) {
 	if len(points) == 0 {
 		c.hint("There is nothing to go back to", 2000)
 		return
@@ -583,8 +617,12 @@ func (c *Conversation) export(arg string) {
 			}
 			c.reply(strings.TrimSpace("/export "+arg), "Saved as "+path)
 		}
+		folder := c.S.Cwd
+		if c.computer != nil { // it is saved here
+			folder = claude.Home
+		}
 		if arg != "" {
-			path := c.path(arg)
+			path := pathFrom(folder, arg)
 			if filepath.Ext(path) == "" {
 				path += ".txt"
 			}
@@ -593,7 +631,7 @@ func (c *Conversation) export(arg string) {
 		}
 		d := gtk.NewFileDialog()
 		d.SetTitle("Save the Conversation")
-		d.SetInitialFolder(gio.NewFileForPath(c.S.Cwd))
+		d.SetInitialFolder(gio.NewFileForPath(folder))
 		d.SetInitialName(cmp.Or(e.Name, "conversation.txt"))
 		d.Save(context.Background(), &c.pane.win.ApplicationWindow.Window, func(res gio.AsyncResulter) {
 			if f, err := d.SaveFinish(res); err == nil && f != nil && f.Path() != "" && !c.closed {
@@ -604,6 +642,9 @@ func (c *Conversation) export(arg string) {
 }
 
 func (c *Conversation) memory(string) {
+	if c.notThere() {
+		return
+	}
 	c.query("get_memory_dialog", nil, func(data json.RawMessage) {
 		type entry struct {
 			Path, Label, Description string
@@ -770,6 +811,9 @@ func (c *Conversation) tasks(string) {
 
 // inTerminal opens Claude Code's own view with a command: of a new session, or of this one.
 func (c *Conversation) inTerminal(command, session string) bool {
+	if c.notThere() {
+		return false
+	}
 	words := []string{"exec", "env"}
 	for _, e := range claude.AccountEnv(c.Account) { // (a terminal may not pass ours on)
 		words = append(words, claude.ShellQuote(e))
@@ -790,6 +834,9 @@ func (c *Conversation) inTerminal(command, session string) bool {
 }
 
 func (c *Conversation) moveToTerminal(command string) {
+	if c.notThere() {
+		return
+	}
 	if !c.Resumable() {
 		c.hint("There is no conversation yet", 2000)
 		return
@@ -826,7 +873,7 @@ func (c *Conversation) moveToTerminal(command string) {
 // offerTerminal is for commands that the app doesn't know and Claude Code has only there.
 func (c *Conversation) offerTerminal(text string) {
 	name, rest, _ := strings.Cut(strings.TrimSpace(text), " ")
-	if !strings.HasPrefix(name, "/") || !strings.Contains(rest, "isn't available in this environment") {
+	if c.computer != nil || !strings.HasPrefix(name, "/") || !strings.Contains(rest, "isn't available in this environment") {
 		return
 	}
 	var r *gtk.ListBoxRow

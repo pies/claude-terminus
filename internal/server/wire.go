@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/running"
 )
 
 // Protocol is the version of what is sent. A client and a server of different ones don't talk.
@@ -146,7 +147,8 @@ type Call struct {
 	Text     string            `json:"text,omitempty"` // a reason, title, mode, model, task, command…
 	Answers  map[string]string `json:"answers,omitempty"`
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
-	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions
+	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -174,6 +176,8 @@ type Setup struct {
 	Env     []string `json:"env,omitempty"`     // e.g. where to get AWS credentials
 	MCP     string   `json:"mcp,omitempty"`     // an --mcp-config
 	Program string   `json:"program,omitempty"` // which Claude Code it is, for the client to compare
+
+	part bool // from another device: Allow, Env, MCP and Program stay as they are
 }
 
 // Earlier is a session of this computer, open or not.
@@ -183,6 +187,13 @@ type Earlier struct {
 	Title string    `json:"title"`
 	Color string    `json:"color,omitempty"`
 	Time  time.Time `json:"time"`
+}
+
+// Computer is the one the server runs on: what a client elsewhere needs to start a session there.
+type Computer struct {
+	Name     string   `json:"name"`
+	Home     string   `json:"home"`
+	Accounts []string `json:"accounts,omitempty"` // besides the main one, which is ""
 }
 
 // Point is a prompt to go back to: a new session with Fork and At does.
@@ -196,17 +207,20 @@ type Point struct {
 // Reply is a line from the server: the answer to a call, or news without an ID: an update of a
 // watched session, or all the open sessions, after "follow".
 type Reply struct {
-	ID       int64           `json:"id,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	Protocol int             `json:"protocol,omitempty"`
-	Build    string          `json:"build,omitempty"`  // hello: the server's program
-	Paired   *Paired         `json:"paired,omitempty"` // hello: with a pairing code
-	Network  *Network        `json:"network,omitempty"`
-	Link     string          `json:"link,omitempty"` // to pair with
-	Key      string          `json:"key,omitempty"`  // open: names the session from now on
-	Overview *Overview       `json:"overview,omitempty"`
-	Earlier  []Earlier       `json:"earlier,omitempty"`
-	Points   []Point         `json:"points,omitempty"`
-	Result   json.RawMessage `json:"result,omitempty"` // of a query
-	Update   json.RawMessage `json:"update,omitempty"`
+	ID       int64              `json:"id,omitempty"`
+	Error    string             `json:"error,omitempty"`
+	Protocol int                `json:"protocol,omitempty"`
+	Build    string             `json:"build,omitempty"`  // hello: the server's program
+	Paired   *Paired            `json:"paired,omitempty"` // hello: with a pairing code
+	Network  *Network           `json:"network,omitempty"`
+	Link     string             `json:"link,omitempty"` // to pair with
+	Key      string             `json:"key,omitempty"`  // open: names the session from now on
+	Overview *Overview          `json:"overview,omitempty"`
+	Earlier  []Earlier          `json:"earlier,omitempty"`
+	Points   []Point            `json:"points,omitempty"`
+	Computer *Computer          `json:"computer,omitempty"`
+	Running  []*running.Session `json:"running,omitempty"` // every session on the computer, of any app
+	Stays    bool               `json:"stays,omitempty"`   // end: it was told to, and runs on
+	Result   json.RawMessage    `json:"result,omitempty"`  // of a query
+	Update   json.RawMessage    `json:"update,omitempty"`
 }

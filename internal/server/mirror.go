@@ -30,9 +30,9 @@ type Mirror struct {
 // Has is what to say to the server when watching: it sends the rest.
 func (m *Mirror) Has() (epoch, seq int64) { return m.epoch, m.seq }
 
-type running struct{}
+type elsewhere struct{}
 
-func (running) Send(any) {} // claude gets its messages from the server
+func (elsewhere) Send(any) {} // claude gets its messages from the server
 
 // Apply takes an update in.
 func (m *Mirror) Apply(u *Update) {
@@ -78,7 +78,7 @@ func (m *Mirror) take(t *State) {
 	s := m.S
 	s.Out = nil
 	if t.State != "" {
-		s.Out = running{}
+		s.Out = elsewhere{}
 	}
 	s.ID, s.Cwd, s.Title, s.Color, s.Busy, s.Interrupted = t.ID, t.Cwd, t.Title, t.Color, t.Busy, t.Interrupted
 	s.Compacting, s.Retry, s.Error, s.Mode, s.Model = t.Compacting, t.Retry, t.Error, t.Mode, t.Model

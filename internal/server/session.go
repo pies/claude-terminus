@@ -332,6 +332,9 @@ func (h *Session) reload(setup *Setup, now bool) error {
 		if err := setup.check(); err != nil {
 			return err
 		}
+		if old := h.setup; setup.part {
+			setup.Allow, setup.Env, setup.MCP, setup.Program, setup.part = old.Allow, old.Env, old.MCP, old.Program, false
+		}
 		h.setup = *setup
 		h.s.Cwd = setup.Cwd
 	}
@@ -359,7 +362,7 @@ func (h *Session) begin(setup *Setup) error {
 	if h.run == nil {
 		return h.reload(setup, true)
 	}
-	if setup == nil || setup.Cwd == h.setup.Cwd && setup.Account == h.setup.Account && slices.Equal(setup.Env, h.setup.Env) {
+	if setup == nil || setup.part || setup.Cwd == h.setup.Cwd && setup.Account == h.setup.Account && slices.Equal(setup.Env, h.setup.Env) {
 		return nil
 	}
 	return h.reload(setup, false)

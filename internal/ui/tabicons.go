@@ -48,7 +48,7 @@ func (a *App) checkIcons() {
 	var want []*Conversation
 	var taken []string // also a tab's own, so that asking again gives another
 	for c := range a.conversations() {
-		if wantsIcon(c) && (len(want) == 0 || c.Account == want[0].Account) && len(want) < iconsAtOnce {
+		if wantsIcon(c) && (c.computer == nil || c.Account == "") && (len(want) == 0 || c.Account == want[0].Account) && len(want) < iconsAtOnce {
 			want = append(want, c)
 		}
 		if c.icon != "" && c.icon != project.Mascot && !slices.Contains(taken, c.icon) {

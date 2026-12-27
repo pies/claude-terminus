@@ -8,8 +8,6 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
-
-	"claude-terminus/internal/claude"
 )
 
 // The states of a tab, those that need the user first.
@@ -115,7 +113,7 @@ func (w *Window) overview() {
 			for _, c := range o.conversations() {
 				state, text := c.tabState()
 				counts[state]++
-				it := item{c, state, c.Label(), text + " · " + claude.ShortPath(c.S.Cwd), name}
+				it := item{c, state, c.Label(), text + " · " + c.place(), name}
 				found := strings.ToLower(it.title + " " + it.text + " " + name)
 				if !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(found, word) }) {
 					here = append(here, it)

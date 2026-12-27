@@ -92,6 +92,12 @@ type launcher struct {
 	sessions []*claude.SessionInfo // the earlier ones, without those in tabs
 	inTabs   int                   // how many were left out
 	loading  bool
+
+	on       *computer // whose sessions these are; nil: this one's
+	home     string    // the home folder there
+	problem  string    // why they are not known
+	accounts *gtk.DropDown
+	theirs   *gtk.DropDown // the accounts of on, if it has more than one
 }
 
 // launch asks for a new session's folder or an earlier session, and opens it in its place.
@@ -106,20 +112,27 @@ func (w *Window) launch(title string, place placer, withTabs bool) {
 	if c := w.current(); c != nil && w.project == nil {
 		l.account = c.Account
 	}
-	l.bar.Append(w.app.accountDropDown(l.account, func(name string) {
+	l.chooseComputer()
+	l.accounts = w.app.accountDropDown(l.account, func(name string) {
 		l.account = name
 		if w.project == nil {
 			w.app.account = name
 			w.app.Save()
 		}
-	}))
+	})
+	l.bar.Append(l.accounts)
 	if withTabs {
 		l.tabs = w.openTabs()
 	}
 	l.onSearch(l.fill)
 	l.Present(w)
 
-	open := w.app.openIDs()
+	l.loadHere()
+}
+
+// loadHere reads this computer's sessions.
+func (l *launcher) loadHere() {
+	open := l.w.app.openIDs()
 	for _, t := range l.tabs {
 		open = append(open, t.info.ID)
 	}
@@ -128,6 +141,9 @@ func (w *Window) launch(title string, place placer, withTabs bool) {
 		earlier := slices.DeleteFunc(slices.Clone(all), func(i *claude.SessionInfo) bool { return slices.Contains(open, i.ID) })
 		idle(func() {
 			withSessions(l.tabs, all)
+			if l.on != nil {
+				return
+			}
 			l.sessions, l.inTabs, l.loading = earlier, len(all)-len(earlier), false
 			l.fill()
 		})
@@ -137,6 +153,10 @@ func (w *Window) launch(title string, place placer, withTabs bool) {
 func (l *launcher) fill() {
 	l.clear()
 	query := strings.TrimSpace(l.search.Text())
+	if l.on != nil {
+		l.fillThere(query)
+		return
+	}
 	if query == "" {
 		l.addNew()
 		l.addTabs(l.tabs[:min(listedTabs, len(l.tabs))], len(l.tabs))

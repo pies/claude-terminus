@@ -29,33 +29,37 @@ const (
 
 // Session is a claude that runs.
 type Session struct {
-	Pid     int
-	ID, Cwd string
-	Name    string // as Claude Code calls it; may be empty
-	Account string
-	Host    string // the computer
-	App     string // one of the above
-	In      string // more of it: the terminal's or the editor's name
-	Status  string // busy, idle, waiting…, as Claude Code says; may be empty
-	Job     string // of a background job
-	Since   time.Time
-	AWS     bool    // it has the credentials of an AWS vault
-	Profile string  // which, if known
-	Memory  int64   // bytes, with what it started
-	CPU     float64 // percent of one core, with what it started; below 0: not known yet
-	Others  int     // processes that it started
+	Pid     int       `json:"pid"`
+	ID      string    `json:"id"`
+	Cwd     string    `json:"cwd"`
+	Name    string    `json:"name,omitempty"` // as Claude Code calls it; may be empty
+	Account string    `json:"account,omitempty"`
+	Host    string    `json:"host"`             // the computer
+	App     string    `json:"app"`              // one of the above
+	In      string    `json:"in,omitempty"`     // more of it: the terminal's or the editor's name
+	Status  string    `json:"status,omitempty"` // busy, idle, waiting…, as Claude Code says; may be empty
+	Job     string    `json:"job,omitempty"`    // of a background job
+	Since   time.Time `json:"since"`
+	AWS     bool      `json:"aws,omitempty"`     // it has the credentials of an AWS vault
+	Profile string    `json:"profile,omitempty"` // which, if known
+	Memory  int64     `json:"memory"`            // bytes, with what it started
+	CPU     float64   `json:"cpu"`               // percent of one core, with what it started; below 0: not known yet
+	Others  int       `json:"others,omitempty"`  // processes that it started
 
-	Processes []Process // itself, and those: each before the ones it started
+	Processes []Process `json:"processes,omitempty"` // itself, and those: each before the ones it started
+
+	Far string `json:"-"` // for the app: the other computer it runs on
 
 	start string // of the process, to know it from a later one with its number
 }
 
 // Process is one of a session's.
 type Process struct {
-	Pid, Depth int    // Depth: 0 is claude itself
-	Command    string // with its arguments
-	Memory     int64
-	CPU        float64 // as Session.CPU
+	Pid     int     `json:"pid"`
+	Depth   int     `json:"depth,omitempty"` // 0 is claude itself
+	Command string  `json:"command"`         // with its arguments
+	Memory  int64   `json:"memory"`
+	CPU     float64 `json:"cpu"` // as Session.CPU
 }
 
 // process is one of the system's.

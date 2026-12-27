@@ -114,6 +114,10 @@ func (v *agentView) read() {
 	if v.running() {
 		state = kind + " · working…"
 	}
+	if on := v.c.computer; on != nil {
+		v.status.SetText(state + " · what it does shows only on " + on.Name)
+		return
+	}
 	if v.path == "" {
 		v.path = claude.AgentTranscript(v.c.S.ID, v.a.ID, v.a.ToolUseID)
 	}

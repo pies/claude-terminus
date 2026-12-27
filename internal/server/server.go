@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/running"
 )
 
 // Server has the open sessions of this computer.
@@ -29,6 +31,7 @@ type Server struct {
 	net      *network
 
 	newsMu sync.Mutex
+	runs   runs
 	limits map[string][]claude.Limit // by account
 	news   map[chan struct{}]bool    // those who follow the overview
 }
@@ -134,6 +137,9 @@ func (s *Server) open(o *Open) (key string, err error) {
 			s.mu.Unlock()
 			return h.key, nil
 		}
+	}
+	if !o.Resume && claude.FindTranscript(o.ID) != "" { // a client elsewhere can't know
+		o.Resume = true
 	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.mu.Lock() // a prompt waits until what came earlier is there
@@ -381,13 +387,16 @@ func (k *conn) serve(greeted func()) {
 }
 
 // fromDevice keeps another device to what is its business: how claude is started is for the apps on
-// this computer to say (its environment, programs it runs), and so is who can connect.
+// this computer to say (its environment, programs it runs), and so is who can connect. These stay as
+// they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
 	case "retire", "network", "pair", "unpair":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
-		c.Setup = nil // as it is
+		if c.Setup != nil {
+			c.Setup.part = true
+		}
 	case "open":
 		if o := c.Open; o != nil {
 			o.Allow, o.Env, o.MCP, o.Program = nil, nil, "", ""
@@ -414,6 +423,13 @@ func (k *conn) slow(c *Call) bool {
 				r.Earlier = append(r.Earlier, Earlier{i.ID, i.Cwd, i.DisplayTitle(), i.Color, i.Time})
 			}
 			k.answer(c, r, nil)
+		}()
+	case "running":
+		go func() { k.answer(c, Reply{Running: k.s.runs.read()}, nil) }()
+	case "end":
+		go func() {
+			err := k.s.runs.end(c.Pid, c.Text, c.Now)
+			k.answer(c, Reply{Stays: errors.Is(err, running.ErrStays)}, notStays(err))
 		}()
 	case "points", "query", "stop":
 		h := k.s.find(c.Key)
@@ -475,6 +491,18 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		return err
 	case "unwatch":
 		k.unwatch(c.Key)
+		return nil
+	case "ping": // is the connection still there?
+		return nil
+	case "leave": // a device forgets this computer
+		if k.device {
+			return k.s.net.leave(k)
+		}
+		return nil
+	case "computer":
+		name, _ := os.Hostname()
+		name, _, _ = strings.Cut(name, ".")
+		r.Computer = &Computer{Name: name, Home: claude.Home, Accounts: claude.Accounts()}
 		return nil
 	}
 	h := k.s.find(c.Key)

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bufio"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -143,12 +145,12 @@ func TestDeviceMayNot(t *testing.T) {
 			t.Errorf("%s: %v", do, err)
 		}
 	}
-	// How claude is started stays as the app said; of a new session, a device says only what is harmless.
+	// Of how claude is started, a device says only what is harmless; the rest stays as the app said.
 	ask(t, app, Call{Do: "start", Key: id, Setup: &Setup{Cwd: t.TempDir(), Env: []string{"FROM=app"}}})
 	eventually(t, "claude runs", func() bool { return len(f.starts()) == 1 })
 	ask(t, k, Call{Do: "reload", Key: id, Now: true, Setup: &Setup{Cwd: "/", Env: []string{"FROM=phone"}}})
 	eventually(t, "claude runs again", func() bool { return len(f.starts()) == 2 })
-	if o := f.starts()[1]; !slices.Contains(o.Env, "FROM=app") || slices.Contains(o.Env, "FROM=phone") || o.Cwd == "/" {
+	if o := f.starts()[1]; !slices.Contains(o.Env, "FROM=app") || slices.Contains(o.Env, "FROM=phone") || o.Cwd != "/" {
 		t.Errorf("%+v", o)
 	}
 	const other = "11111111-2222-3333-4444-666666666666"
@@ -312,5 +314,72 @@ func TestRetireWatched(t *testing.T) {
 	}
 	if _, err := d.Call(Call{Do: "retire", Now: true}); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestAnotherComputer(t *testing.T) {
+	_, path, s := onNetwork(t)
+	app := local(t, path)
+	ask(t, app, Call{Do: "network", Text: "on"})
+	r, err := Pair(newLink(t, app), "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := make(chan struct{}, 1)
+	k, err := r.Connect(func(*Update, *Overview) {}, func() { lost <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(t, k, Call{Do: "ping"})
+	if c := ask(t, k, Call{Do: "computer"}).Computer; c == nil || c.Name == "" || c.Home == "" {
+		t.Errorf("%+v", c)
+	}
+	ask(t, k, Call{Do: "running"})
+	if r := ask(t, k, Call{Do: "end", Pid: os.Getpid(), Text: id}); r.Stays { // not a session: nothing happens
+		t.Error("it stays")
+	}
+	go k.check(time.Millisecond, time.Second)
+	time.Sleep(20 * time.Millisecond)
+	ask(t, k, Call{Do: "ping"})
+
+	// Once it leaves, it is not known any more: that is no lost connection.
+	ask(t, k, Call{Do: "leave"})
+	k.Close()
+	<-lost
+	if n := ask(t, app, Call{Do: "network"}).Network; len(n.Devices) != 0 {
+		t.Errorf("%+v", n.Devices)
+	}
+	if _, err := r.Connect(func(*Update, *Overview) {}, func() { lost <- struct{}{} }); err == nil {
+		t.Error("it still connects")
+	}
+	select {
+	case <-lost:
+		t.Error("lost before it was made")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if s.find(id) == nil {
+		t.Error("its session went")
+	}
+}
+
+// TestSilence: a server that says nothing any more is given up.
+func TestSilence(t *testing.T) {
+	near, far := net.Pipe()
+	go func() { // it greets, and falls silent
+		in := bufio.NewReader(far)
+		in.ReadBytes('\n')
+		far.Write([]byte("{\"id\":1,\"protocol\":1}\n"))
+		io.Copy(io.Discard, in)
+	}()
+	lost := make(chan struct{})
+	k, err := Connect(near, func(*Update, *Overview) {}, func() { close(lost) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	go k.check(time.Millisecond, 20*time.Millisecond)
+	select {
+	case <-lost:
+	case <-time.After(3 * time.Second):
+		t.Error("it still waits")
 	}
 }

@@ -19,7 +19,7 @@ func TestRunningTexts(t *testing.T) {
 	if got := usesText(s); got != "300 MB · 12% CPU · 2 processes" {
 		t.Error(got)
 	}
-	if tip := runningTip(s, "Idle", false); !strings.Contains(tip, "/x/shop") || !strings.Contains(tip, "shop-prod") || strings.Contains(tip, "Click") {
+	if tip := runningTip(s, "/x/shop", "Idle", false); !strings.Contains(tip, "/x/shop") || !strings.Contains(tip, "shop-prod") || strings.Contains(tip, "Click") {
 		t.Error(tip)
 	}
 	s = &running.Session{Host: "desk", App: running.Server, Memory: 3 << 30, CPU: -1, Others: 1}

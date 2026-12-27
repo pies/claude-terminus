@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"time"
 )
 
 // Client is an app's connection to a server.
@@ -18,7 +19,8 @@ type Client struct {
 	Build   string // the server's program
 }
 
-var errLost = errors.New("The connection to the server was lost")
+// ErrLost: what was asked for may have been done or not.
+var ErrLost = errors.New("The connection to the server was lost")
 
 // Connect greets the server. onNews gets the updates of the watched sessions, and the overview if
 // it follows that, in order, from a goroutine; onLost is called once, when the connection is gone.
@@ -63,7 +65,7 @@ func connect(c net.Conn, auth *Auth, onNews func(*Update, *Overview), onLost fun
 		}
 		c.Close()
 		k.mu.Lock()
-		k.err = errLost
+		k.err = ErrLost
 		for id, w := range k.waiting {
 			delete(k.waiting, id)
 			close(w)
@@ -103,12 +105,29 @@ func (k *Client) Call(c Call) (*Reply, error) {
 	k.mu.Unlock()
 	r, ok := <-w
 	if !ok {
-		return nil, errLost
+		return nil, ErrLost
 	}
 	if r.Error != "" {
 		return nil, errors.New(r.Error)
 	}
 	return r, nil
+}
+
+// check closes the connection once the server gives no answer: a computer that sleeps, or left the
+// network, says nothing of it.
+func (k *Client) check(every, most time.Duration) {
+	for {
+		time.Sleep(every)
+		late := time.AfterFunc(most, k.Close)
+		k.Call(Call{Do: "ping"})
+		late.Stop()
+		k.mu.Lock()
+		over := k.err != nil
+		k.mu.Unlock()
+		if over {
+			return
+		}
+	}
 }
 
 func (k *Client) Close() { k.c.Close() }

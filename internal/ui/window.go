@@ -246,6 +246,9 @@ func (w *Window) showTitle() {
 	title, folder := "Claude Terminus", ""
 	if t := w.tab(); t != nil {
 		title, folder = t.Label(), claude.ShortPath(t.folder())
+		if c, ok := t.(*Conversation); ok {
+			folder = c.place()
+		}
 	}
 	w.title.SetTitle(title)
 	w.title.SetSubtitle(folder)
@@ -359,6 +362,9 @@ func (w *Window) actions() {
 	w.onlyAction = only
 	withTab("copy-id", func(c *Conversation) { copyText(w, c.S.ID) })
 	add("open-folder", func() {
+		if c := w.current(); c != nil && c.notThere() {
+			return
+		}
 		if t := w.tab(); t != nil {
 			gtk.NewFileLauncher(gio.NewFileForPath(t.folder())).Launch(context.Background(), &w.ApplicationWindow.Window, nil)
 		}
@@ -378,7 +384,7 @@ func (w *Window) showMessagesOnly() {
 // nothing in it is not kept.
 func (a *App) closedTab(t tab, at int) {
 	s := t.state()
-	if c, ok := t.(*Conversation); ok && claude.FindTranscript(c.S.ID) == "" && strings.TrimSpace(s.Draft) == "" {
+	if c, ok := t.(*Conversation); ok && c.computer == nil && claude.FindTranscript(c.S.ID) == "" && strings.TrimSpace(s.Draft) == "" {
 		return
 	}
 	a.closedTabs = append(a.closedTabs, closedTab{s, at})
@@ -504,6 +510,20 @@ func (w *Window) openSession(i *claude.SessionInfo, account, model string, place
 	place(c)
 }
 
+// openThere opens a session of another computer, or goes to its tab. With an empty id it is a new one.
+func (w *Window) openThere(on *computer, id, cwd, title, account string, place placer) {
+	if id == "" {
+		id = newID()
+	} else if c := w.app.session(id); c != nil && c.pane != nil {
+		w.app.focus(c)
+		return
+	}
+	c := NewConversation(id, cwd, account, "", false)
+	c.elsewhere(on)
+	c.S.Title = title
+	place(c)
+}
+
 // newHere starts a session at once, in the project's folder (without a project, the current
 // tab's), with the project's account or else the tab's.
 func (w *Window) newHere() {
@@ -539,7 +559,7 @@ func (p *pane) update(c *Conversation) {
 		title = c.icon + " " + title
 	}
 	page.SetTitle(title)
-	page.SetTooltip(claude.ShortPath(s.Cwd))
+	page.SetTooltip(c.place())
 	icon := ""
 	switch {
 	case s.State() == "waiting":
@@ -625,6 +645,10 @@ func (w *Window) tabIcon(c *Conversation) {
 
 // moveSession goes on with a conversation in another folder.
 func (w *Window) moveSession(c *Conversation) {
+	if c.computer != nil {
+		c.hint("Where to? /cd <path>", 3000)
+		return
+	}
 	w.pickFolder("Move This Session to…", c.S.Cwd, func(path string) {
 		switch {
 		case path == c.S.Cwd || c.closed:
@@ -806,7 +830,9 @@ func (w *Window) end() {
 func (w *Window) state() windowState {
 	if w.project != nil {
 		for _, c := range w.conversations() {
-			w.project.Remember(c.S.ID)
+			if c.computer == nil {
+				w.project.Remember(c.S.ID)
+			}
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),

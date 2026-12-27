@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"time"
 
 	"claude-terminus/internal/claude"
@@ -71,15 +72,32 @@ func Pair(l Link, name string) (*Remote, error) {
 	return r, nil
 }
 
-// Connect connects to the server.
+// Connect connects to the server. onLost is called only for a connection that was made.
 func (r *Remote) Connect(onNews func(*Update, *Overview), onLost func()) (*Client, error) {
 	c, err := r.dial()
 	if err != nil {
 		return nil, err
 	}
-	k, _, err := connect(c, &Auth{Device: r.Device, Token: r.Token}, onNews, onLost)
-	return k, err
+	kept := make(chan bool, 1)
+	late := time.AfterFunc(answerTime, func() { c.Close() })
+	k, _, err := connect(c, &Auth{Device: r.Device, Token: r.Token}, onNews, func() {
+		if <-kept {
+			onLost()
+		}
+	})
+	late.Stop()
+	kept <- err == nil
+	if err != nil {
+		return nil, err
+	}
+	go k.check(checkEvery, answerTime)
+	return k, nil
 }
+
+const (
+	checkEvery = 15 * time.Second
+	answerTime = 10 * time.Second
+)
 
 var errOther = errors.New("Another server answers there: its certificate is not the one this device was paired with")
 
@@ -127,6 +145,15 @@ func (r *Remote) dial() (net.Conn, error) {
 	}
 	if last == nil {
 		last = errors.New("it has no address")
+	}
+	if op := (*net.OpError)(nil); errors.As(last, &op) { // without the addresses, which say little
+		last = op.Err
+	}
+	if sys := (*os.SyscallError)(nil); errors.As(last, &sys) {
+		last = sys.Err
+	}
+	if errors.Is(last, context.DeadlineExceeded) || errors.Is(last, os.ErrDeadlineExceeded) {
+		last = errors.New("no answer")
 	}
 	return nil, fmt.Errorf("%s can't be reached: %w", orElse(r.Name, "The other computer"), last)
 }

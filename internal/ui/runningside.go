@@ -18,7 +18,9 @@ import (
 )
 
 // The Running tool window (tools.go), at the right's lower half unless moved: every Claude session
-// that runs on this computer, in this app or another, as a tree: the computer, the app, the session. Read again every three seconds while it shows.
+// that runs on this computer, in this app or another, and on the computers it is paired with
+// (computers.go), as a tree: the computer, the app, the session. Read again every three seconds
+// while it shows.
 
 const runningEvery = 3000 // ms
 
@@ -36,6 +38,7 @@ type runningView struct {
 	round  int // of showing it: the timer of an earlier one ends
 	busy   bool
 	over   *server.Overview
+	here   []*running.Session // on this computer, as last read
 }
 
 // runningRow is a session's row. It stays, and its texts change.
@@ -74,28 +77,29 @@ type runningLine struct {
 	depth     int
 	key, text string // of a computer or an app
 	sessions  []*running.Session
+	note      string // instead of what they use
 }
 
-// runningTree sorts the sessions by computer and app; those of an app stay in their order.
+// runningTree sorts the sessions by computer, this one first, and app; those of an app stay in their order.
 func runningTree(all []*running.Session) (out []runningLine) {
 	all = slices.Clone(all)
 	slices.SortStableFunc(all, func(a, b *running.Session) int {
-		return cmp.Or(cmp.Compare(a.Host, b.Host), cmp.Compare(appText(a), appText(b)))
+		return cmp.Or(boolInt(a.Far != "")-boolInt(b.Far != ""), cmp.Compare(a.Host, b.Host), cmp.Compare(appText(a), appText(b)))
 	})
 	host, app := -1, -1 // the lines of the last ones
 	for i, s := range all {
 		newHost := i == 0 || all[i-1].Host != s.Host
 		if newHost {
 			host = len(out)
-			out = append(out, runningLine{0, s.Host, s.Host, nil})
+			out = append(out, runningLine{0, s.Host, s.Host, nil, ""})
 		}
 		if newHost || appText(all[i-1]) != appText(s) {
 			app = len(out)
-			out = append(out, runningLine{1, s.Host + "\n" + appText(s), appText(s), nil})
+			out = append(out, runningLine{1, s.Host + "\n" + appText(s), appText(s), nil, ""})
 		}
 		out[host].sessions = append(out[host].sessions, s)
 		out[app].sessions = append(out[app].sessions, s)
-		out = append(out, runningLine{2, "", "", []*running.Session{s}})
+		out = append(out, runningLine{2, "", "", []*running.Session{s}, ""})
 	}
 	return out
 }
@@ -103,7 +107,7 @@ func runningTree(all []*running.Session) (out []runningLine) {
 func newRunningView(w *Window, tw *toolWindow) *runningView {
 	v := &runningView{w: w, total: label("", "todo-quiet"), list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
 		groups: map[string]*groupRow{}, folded: map[string]bool{},
-		empty: wrapped("No Claude session runs on this computer.", "dim-label", "running-empty")}
+		empty: wrapped("No Claude session runs.", "dim-label", "running-empty")}
 	tw.head.Append(label("Running", "heading", "tool-title"))
 	v.total.SetEllipsize(pango.EllipsizeEnd)
 	tw.head.Append(v.total)
@@ -170,22 +174,60 @@ func (v *runningView) read() {
 		idle(func() {
 			v.busy = false
 			if v.shown {
-				v.over = over
-				v.fill(all)
+				v.over, v.here = over, all
+				v.refill()
 			}
 		})
 	}()
+	for _, c := range v.w.app.computers {
+		c.ask(func() {
+			if v.shown {
+				v.refill()
+			}
+		})
+	}
+}
+
+// refill shows what is known of this computer and of the others.
+func (v *runningView) refill() {
+	all := slices.Clone(v.here)
+	for _, c := range v.w.app.computers {
+		if there := c.running.Load(); there != nil {
+			all = append(all, *there...)
+		}
+	}
+	v.fill(all)
+}
+
+// lines are the tree with the computers that have no session to show.
+func (v *runningView) lines(all []*running.Session) []runningLine {
+	out := runningTree(all)
+	for _, c := range v.w.app.computers {
+		if slices.ContainsFunc(all, func(s *running.Session) bool { return s.Far == c.id() }) {
+			continue
+		}
+		note := "No sessions"
+		if c.running.Load() == nil {
+			note = "Not connected"
+		}
+		out = append(out, runningLine{0, c.Name, c.Name, nil, note})
+	}
+	return out
 }
 
 // fill shows the sessions. The rows of those that still run stay.
 func (v *runningView) fill(all []*running.Session) {
-	old, oldGroups := map[int]*runningRow{}, v.groups
+	type process struct {
+		computer string
+		pid      int
+	}
+	old, oldGroups := map[process]*runningRow{}, v.groups
 	for _, r := range v.rows {
-		old[r.s.Pid] = r
+		old[process{r.s.Far, r.s.Pid}] = r
 	}
 	v.rows, v.groups = nil, map[string]*groupRow{}
 	var rows []*gtk.ListBoxRow
-	for _, line := range runningTree(all) {
+	for _, line := range v.lines(all) {
 		if line.depth < 2 {
 			g := oldGroups[line.key]
 			if g == nil {
@@ -194,17 +236,18 @@ func (v *runningView) fill(all []*running.Session) {
 			}
 			delete(oldGroups, line.key)
 			v.groups[line.key] = g
-			setText(g.uses, groupText(line.sessions))
+			setText(g.uses, cmp.Or(line.note, groupText(line.sessions)))
 			rows = append(rows, g.ListBoxRow)
 			continue
 		}
 		s := line.sessions[0]
-		r := old[s.Pid]
+		at := process{s.Far, s.Pid}
+		r := old[at]
 		if r == nil || !r.s.Same(s) {
 			r = v.newRow()
 			v.list.Append(r)
 		} else {
-			delete(old, s.Pid)
+			delete(old, at)
 		}
 		r.s = s
 		v.rows = append(v.rows, r)
@@ -231,8 +274,8 @@ func (v *runningView) fill(all []*running.Session) {
 		total = plural(len(all), "session")
 	}
 	setText(v.total, total)
-	v.empty.SetVisible(len(all) == 0)
-	v.scroll.SetVisible(len(all) > 0)
+	v.empty.SetVisible(len(rows) == 0)
+	v.scroll.SetVisible(len(rows) > 0)
 }
 
 // fold hides what is in the folded groups.
@@ -380,7 +423,7 @@ func (v *runningView) show(r *runningRow) {
 	s := r.s
 	r.conv = nil
 	for c := range v.w.app.conversations() {
-		if c.S.ID == s.ID && s.Ours() {
+		if c.S.ID == s.ID && s.Ours() && (c.computer == nil && s.Far == "" || c.computer != nil && c.computer.id() == s.Far) {
 			r.conv = c
 		}
 	}
@@ -430,7 +473,7 @@ func (v *runningView) show(r *runningRow) {
 	}
 	r.showProcesses()
 	r.SetActivatable(r.conv != nil && r.conv.pane != nil || r.conv == nil && v.serverState(s) != nil)
-	setTip(r.ListBoxRow, runningTip(s, cmp.Or(text, st.text, st.count), r.Activatable()))
+	setTip(r.ListBoxRow, runningTip(s, v.pathOf(s), cmp.Or(text, st.text, st.count), r.Activatable()))
 }
 
 func setText(l *gtk.Label, text string) {
@@ -475,8 +518,8 @@ func usesText(s *running.Session) string {
 	return text
 }
 
-func runningTip(s *running.Session, state string, opens bool) string {
-	lines := []string{state, "In " + claude.ShortPath(s.Cwd), "Started " + claude.Ago(s.Since) + ", process " + fmt.Sprint(s.Pid)}
+func runningTip(s *running.Session, path, state string, opens bool) string {
+	lines := []string{state, "In " + path, "Started " + claude.Ago(s.Since) + ", process " + fmt.Sprint(s.Pid)}
 	if s.App == running.Nested && s.In != "" {
 		lines = append(lines, "Started by the session “"+s.In+"”")
 	}
@@ -498,6 +541,13 @@ func runningTip(s *running.Session, state string, opens bool) string {
 	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return l == "" }), "\n")
 }
 
+func (v *runningView) pathOf(s *running.Session) string {
+	if c := v.w.app.computer(s.Far); c != nil {
+		return c.shortPath(s.Cwd)
+	}
+	return claude.ShortPath(s.Cwd)
+}
+
 func bytesText(n int64) string {
 	if mb := float64(n) / (1 << 20); mb < 1000 {
 		return fmt.Sprintf("%.0f MB", mb)
@@ -505,12 +555,24 @@ func bytesText(n int64) string {
 	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 }
 
+// linkOf is the connection to the server of the session's computer.
+func (v *runningView) linkOf(s *running.Session) *link {
+	if c := v.w.app.computer(s.Far); c != nil {
+		return &c.link
+	}
+	return &v.w.app.link
+}
+
 // serverState is what the app's server says of a session of its own; nil: it is not one.
 func (v *runningView) serverState(s *running.Session) *server.State {
-	if v.over == nil || s.App != running.Server {
+	over := v.over
+	if c := v.w.app.computer(s.Far); c != nil {
+		over = c.link.over.Load()
+	}
+	if over == nil || s.App != running.Server {
 		return nil
 	}
-	for _, st := range v.over.Sessions {
+	for _, st := range over.Sessions {
 		if st.ID == s.ID {
 			return st
 		}
@@ -522,7 +584,11 @@ func (v *runningView) serverState(s *running.Session) *server.State {
 func (v *runningView) open(r *runningRow) {
 	if r.conv != nil {
 		v.w.app.focus(r.conv)
-	} else if st := v.serverState(r.s); st != nil {
+	} else if st := v.serverState(r.s); st == nil {
+		return
+	} else if c := v.w.app.computer(r.s.Far); c != nil {
+		v.w.openThere(c, st.ID, st.Cwd, st.Title, st.Account, v.w.inTab)
+	} else {
 		v.w.OpenSession(&claude.SessionInfo{ID: st.ID, Cwd: st.Cwd, Title: st.Title}, st.Account, "")
 	}
 }
@@ -543,7 +609,7 @@ func (v *runningView) pause(r *runningRow) {
 	if r.conv != nil {
 		r.conv.S.Interrupt()
 	} else if st := v.serverState(r.s); st != nil {
-		v.tell(server.Call{Do: "interrupt", Key: st.Key})
+		v.tell(r.s, server.Call{Do: "interrupt", Key: st.Key})
 	}
 	v.soon()
 }
@@ -560,15 +626,16 @@ func (v *runningView) goOn(r *runningRow) {
 		c.images = images
 		c.showImages()
 	} else if st := v.serverState(r.s); st != nil {
-		v.tell(server.Call{Do: "prompt", Key: st.Key, Prompt: &server.Prompt{Key: newID(), Text: text}})
+		v.tell(r.s, server.Call{Do: "prompt", Key: st.Key, Prompt: &server.Prompt{Key: newID(), Text: text}})
 	}
 	v.soon()
 }
 
 // tell has the server do something with a session that has no tab here.
-func (v *runningView) tell(call server.Call) {
+func (v *runningView) tell(s *running.Session, call server.Call) {
+	l := v.linkOf(s)
 	go func() {
-		if err := v.w.app.link.tell(call); err != nil {
+		if err := l.tell(call); err != nil {
 			idle(func() { v.w.say("That Didn't Work", err.Error()) })
 		}
 	}()
@@ -589,7 +656,7 @@ func (v *runningView) stop(r *runningRow, force bool) {
 	name, busy := r.title.Text(), r.spinner.Visible() || runningState(r.s.Status) == "waiting"
 	switch c := r.conv; {
 	case force:
-	case c != nil && c.pane != nil: // as the tab's own cross does, which asks too
+	case c != nil && c.pane != nil && c.computer == nil: // as the tab's own cross does, which asks too
 		view := c.pane.view
 		view.ClosePage(view.Page(c))
 		v.soon()
@@ -618,17 +685,20 @@ func (v *runningView) stopIf(yes bool, r *runningRow, force bool) {
 	if st := v.serverState(s); st != nil {
 		key = st.Key
 	}
-	if c := r.conv; c != nil && c.proc != nil && !force { // one without a tab
+	if c := r.conv; c != nil && c.proc != nil && c.computer == nil && !force { // one without a tab
 		c.proc.Stop()
 		key = ""
 	}
 	asked := key != "" || r.conv != nil && !force
+	l := v.linkOf(s)
 	go func() {
 		if key != "" && !force {
-			v.w.app.link.tell(server.Call{Do: "close", Key: key})
+			l.tell(server.Call{Do: "close", Key: key})
 		}
 		var err error
-		if !asked || !s.Ends() {
+		if s.Far != "" { // its computer looks whether the process is gone
+			err = l.endThere(s, force, key != "")
+		} else if !asked || !s.Ends() {
 			err = s.Stop(force)
 		}
 		idle(func() {

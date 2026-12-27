@@ -22,6 +22,7 @@ type sessionBar struct {
 	closed                                                      func() // a menu has closed
 	chosen                                                      func(model string)
 	choice                                                      func() string // the model's name in the list
+	computer                                                    string        // the other one it runs on, or ""
 	showTasks                                                   func()        // what runs in the background
 	mode                                                        *gtk.Button
 	modelBtn                                                    *gtk.MenuButton
@@ -140,8 +141,12 @@ func (b *sessionBar) update() {
 	b.context.SetTooltipText(fmt.Sprintf("Context: %s of %s tokens\nDouble-click to compact", kilo(used), kilo(size)))
 
 	b.turns.SetText(fmt.Sprintf("↻ %d", s.Turns))
-	b.folder.SetText("▸ " + claude.Base(s.Cwd))
-	b.folder.SetTooltipText(s.Cwd)
+	folder, tip := "▸ "+claude.Base(s.Cwd), s.Cwd
+	if b.computer != "" {
+		folder, tip = b.computer+" "+folder, "On "+b.computer+", in "+s.Cwd
+	}
+	b.folder.SetText(folder)
+	b.folder.SetTooltipText(tip)
 	switch {
 	case s.State() == "error":
 		b.activity.SetCSSClasses([]string{"error"})

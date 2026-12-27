@@ -24,6 +24,7 @@ import (
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/paths"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
@@ -70,17 +71,18 @@ type Conversation struct {
 	messagesOnly bool            // the tool calls are hidden
 	list         *gtk.ListBox
 	scroll       *gtk.ScrolledWindow
-	allow        []string // tools it may use without asking (a check's)
-	first        string   // sent once claude has started (until then it is in the prompt)
-	todoList     string   // the To Do list (its Target) of the task it was started for, if any
-	task         *taskBar // at the top: the To Do task it works on
-	loading      bool     // its history is being read
-	taskShown    string   // its taskState as the To Do lists last heard it
-	stick        bool     // stay at the bottom as messages come
-	far          *far     // its session runs in the server; nil: here
-	goesOn       bool     // its session goes on in the server when this closes
-	placeAgain   bool     // the view moved while its rows were placed
-	unseen       bool     // something came below what is in view
+	allow        []string  // tools it may use without asking (a check's)
+	first        string    // sent once claude has started (until then it is in the prompt)
+	todoList     string    // the To Do list (its Target) of the task it was started for, if any
+	task         *taskBar  // at the top: the To Do task it works on
+	loading      bool      // its history is being read
+	taskShown    string    // its taskState as the To Do lists last heard it
+	stick        bool      // stay at the bottom as messages come
+	far          *far      // its session runs in the server; nil: here
+	computer     *computer // it runs on this other one (computers.go); nil: here
+	goesOn       bool      // its session goes on in the server when this closes
+	placeAgain   bool      // the view moved while its rows were placed
+	unseen       bool      // something came below what is in view
 	down         *gtk.Button
 	texts        map[string]*textRow
 	tools        map[string]*toolRow
@@ -344,7 +346,7 @@ func (c *Conversation) Open() {
 	if !c.resume {
 		id, at = c.fork, c.at
 	}
-	if keepRunning && c.pane != nil {
+	if c.computer != nil || keepRunning && c.pane != nil {
 		c.loading = true
 		c.showColor()
 		c.toServer()
@@ -385,6 +387,60 @@ func (c *Conversation) Open() {
 			}
 		})
 	}()
+}
+
+// elsewhere puts a new conversation on another computer, for what NewConversation read here.
+func (c *Conversation) elsewhere(on *computer) {
+	c.computer = on
+	c.S.Mode = newMode // "": the default there
+	c.bar.computer = on.Name
+	c.bar.update()
+}
+
+// filesFrom is the folder that files in its texts are looked for from, to link them; "": they are
+// on another computer.
+func (c *Conversation) filesFrom() string {
+	if c.computer != nil {
+		return ""
+	}
+	return c.S.Cwd
+}
+
+// place is its folder, for the user, and the computer if it is another one.
+func (c *Conversation) place() string {
+	if c.computer != nil {
+		return c.computer.Name + ": " + c.computer.shortPath(c.S.Cwd)
+	}
+	return claude.ShortPath(c.S.Cwd)
+}
+
+// notThere says that something can't be done with a session of another computer.
+func (c *Conversation) notThere() bool {
+	if c.computer == nil {
+		return false
+	}
+	c.hint("Only on "+c.computer.Name+" itself", 3000)
+	return true
+}
+
+// remember keeps a prompt in Claude Code's history; that of another computer is there.
+func (c *Conversation) remember(text string) {
+	if c.computer == nil {
+		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, text)
+	}
+}
+
+// earlierPrompts are the session's, the newest first.
+func (c *Conversation) earlierPrompts() (out []string) {
+	if c.computer == nil {
+		return claude.SessionPrompts(c.Account, c.S.ID)
+	}
+	for _, p := range slices.Backward(c.prompts) {
+		if p.text != "" && (len(out) == 0 || out[len(out)-1] != p.text) {
+			out = append(out, p.text)
+		}
+	}
+	return out
 }
 
 // Resumable is whether there is a conversation to go on with.
@@ -468,11 +524,19 @@ func (c *Conversation) askLogin() {
 	if name == "" {
 		name = "main"
 	}
+	if c.computer != nil {
+		c.login = c.card("Not logged in to Claude on "+c.computer.Name, wrapped("Log in there, then start it again.", "dim-label"), "Start Again", nil)
+		c.watched()
+		return
+	}
 	c.login = c.card("Not logged in to Claude.", wrapped("The “"+name+"” account needs a login.", "dim-label"), "Log In…", c.logIn)
 	c.watched()
 }
 
 func (c *Conversation) logIn() {
+	if c.notThere() {
+		return
+	}
 	if c.pane != nil {
 		c.pane.win.app.login(c.Account, c, func(bool) { c.Focus() })
 	}
@@ -507,6 +571,10 @@ type process interface {
 }
 
 func (c *Conversation) start() {
+	if c.computer != nil { // its server looks whether it can be
+		c.far.start()
+		return
+	}
 	var h *claude.Holder
 	if c.resume {
 		h = claude.HeldBy(c.S.ID, c.Account)
@@ -631,7 +699,7 @@ func (c *Conversation) Close() (wait func()) {
 	})
 	if c.far != nil {
 		c.proc = nil
-		return c.far.end(c.goesOn)
+		return c.far.end(c.goesOn || c.computer != nil)
 	}
 	if c.running != nil {
 		c.running.cmd.Hangup()
@@ -681,6 +749,12 @@ func (c *Conversation) askReload() {
 
 // moveTo goes on in another folder.
 func (c *Conversation) moveTo(dir string) {
+	if c.computer != nil { // it says so once it is there
+		setup := c.far.setup()
+		setup.Cwd = dir
+		c.far.call(server.Call{Do: "reload", Setup: &setup, Now: true}, nil)
+		return
+	}
 	c.S.Cwd = dir
 	if c.proc != nil {
 		c.restart()
@@ -827,7 +901,7 @@ func (c *Conversation) load(h *claude.History) {
 			r.finish(it.Shell.Out, it.Shell.Err)
 			c.add(r)
 		default:
-			r := newTextRow(it.Text, c.S.Cwd, it.Time)
+			r := newTextRow(it.Text, c.filesFrom(), it.Time)
 			c.answers = append(c.answers, r)
 			c.add(r)
 		}
@@ -859,7 +933,7 @@ func (c *Conversation) said(id, text, at string, whole bool) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	r := newTextRow(text, c.S.Cwd, at)
+	r := newTextRow(text, c.filesFrom(), at)
 	c.texts[id] = r
 	c.answers = append(c.answers, r)
 	c.add(r)
@@ -938,7 +1012,7 @@ func (c *Conversation) ToolDone(a *claude.Activity) {
 }
 
 func (c *Conversation) Ask(p *claude.Permission) {
-	r := newCard(c.S, p, c.S.Cwd)
+	r := newCard(c.S, p, c.S.Cwd, c.filesFrom())
 	c.cards = append(c.cards, r)
 	c.stick = true
 	c.add(r)
@@ -1309,7 +1383,7 @@ func (c *Conversation) recall(step int) bool {
 		if step < 0 {
 			return false
 		}
-		c.history = claude.SessionPrompts(c.Account, c.S.ID)
+		c.history = c.earlierPrompts()
 		c.draft = c.prompt()
 	}
 	i := c.histI + step
@@ -1372,9 +1446,9 @@ func (c *Conversation) submit() {
 		return
 	}
 	if shell {
-		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, "! "+text)
+		c.remember("! " + text)
 	} else if text != "" {
-		claude.RememberPrompt(c.Account, c.S.Cwd, c.S.ID, text)
+		c.remember(text)
 	}
 	c.setPrompt("", true)
 	c.histI = -1
@@ -1423,6 +1497,9 @@ func (c *Conversation) dropped(files *gdk.FileList) {
 				c.addImage(mime, data)
 				continue
 			}
+		}
+		if c.notThere() { // the file is here
+			continue
 		}
 		c.entry.insert(claude.ShellQuote(path) + " ")
 	}

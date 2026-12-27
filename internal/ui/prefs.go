@@ -215,6 +215,8 @@ func (a *App) showPreferences() {
 	sessions.Add(keep)
 	page.Add(sessions)
 	page.Add(devices.PreferencesGroup)
+	computers := newComputersGroup(a)
+	page.Add(computers.PreferencesGroup)
 	page.Add(list)
 	links := adw.NewPreferencesGroup()
 	links.SetTitle("Links")
@@ -228,13 +230,14 @@ func (a *App) showPreferences() {
 	d.SetSearchEnabled(false)
 	d.SetContentHeight(840)
 	d.Add(page)
-	devices.over = d
+	devices.over, computers.over = d, d
 	d.ConnectClosed(func() {
-		devices.gone = true
+		devices.gone, computers.gone = true, true
 		w.refocus()
 	})
 	d.Present(w)
 	devices.follow()
+	computers.follow()
 }
 
 // newModes are the permission modes a new tab can start in.

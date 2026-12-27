@@ -59,6 +59,9 @@ func (w *Window) openTabs() []openTab {
 			switch t := t.(type) {
 			case *Conversation:
 				found.info.ID, found.icon = t.S.ID, t.icon
+				if t.computer != nil {
+					found.info.Cwd = t.place()
+				}
 			case *fileView:
 				found.file = t.path
 			}

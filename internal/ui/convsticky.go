@@ -17,7 +17,7 @@ type promptRef struct {
 
 // addPrompt shows a prompt of the user's, and keeps it for the top.
 func (c *Conversation) addPrompt(text string, images []string) {
-	r := userRow(text, images, c.S.Cwd)
+	r := userRow(text, images, c.filesFrom())
 	c.prompts = append(c.prompts, promptRef{r, text})
 	c.add(r)
 }

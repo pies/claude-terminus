@@ -22,11 +22,16 @@ type tab interface {
 	state() tabState
 }
 
-func (c *Conversation) folder() string { return c.S.Cwd }
+// folder is "" for a session of another computer: the folder is there.
+func (c *Conversation) folder() string { return c.filesFrom() }
 func (c *Conversation) in() *pane      { return c.pane }
 func (c *Conversation) leave()         { c.pane = nil }
 func (c *Conversation) state() tabState {
-	return tabState{ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
+	on := ""
+	if c.computer != nil {
+		on = c.computer.id()
+	}
+	return tabState{Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
 		Color: c.S.Color, Effort: c.effort, NoThink: c.S.NoThinking, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
@@ -362,7 +367,16 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 		}
 		return nil
 	}
-	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, claude.FindTranscript(t.ID) != "")
+	var on *computer
+	if t.Computer != "" {
+		if on = p.win.app.computer(t.Computer); on == nil { // removed
+			return nil
+		}
+	}
+	c := NewConversation(t.ID, t.Cwd, t.Account, t.Model, on == nil && claude.FindTranscript(t.ID) != "")
+	if on != nil {
+		c.elsewhere(on)
+	}
 	c.icon, c.autoIcon, c.noIcon, c.iconSession = t.Icon, t.AutoIcon, t.NoIcon, t.IconFor
 	c.onlyMessages(t.Messages)
 	c.S.Title, c.S.Color = t.Title, t.Color
@@ -459,7 +473,7 @@ func (p *pane) closePage(page *adw.TabPage) {
 		}
 		p.view.ClosePageFinish(page, yes)
 	}
-	if c != nil && c.Working() {
+	if c != nil && c.Working() && c.computer == nil {
 		p.win.confirm("Close this tab?", "Claude is still working here. You can open the session again later.", finish)
 		return
 	}

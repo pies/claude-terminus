@@ -91,7 +91,7 @@ func (w *Window) setAccount(name string) {
 	}
 	w.project.Account = name
 	for _, c := range w.conversations() {
-		if c.Account == old {
+		if c.Account == old && c.computer == nil {
 			c.SetAccount(name)
 		}
 	}

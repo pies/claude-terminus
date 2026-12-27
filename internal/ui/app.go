@@ -63,6 +63,7 @@ type App struct {
 	dragged        *taskDrag         // a task of a To Do list, dragged to a session
 	dropOn         func() *pane      // a tab was dropped on its conversation
 	link           link              // to the server
+	computers      []*computer       // others, whose sessions can be used here
 	icons          tabIcons          // Claude chooses tabs' icons
 }
 
@@ -77,6 +78,7 @@ type tabState struct {
 	Draft    string   `json:"draft,omitempty"`    // in the prompt
 	Pictures []string `json:"pictures,omitempty"` // of the prompt: files in drafts/
 	ID       string   `json:"id,omitempty"`
+	Computer string   `json:"computer,omitempty"` // another one that it runs on
 	File     string   `json:"file,omitempty"`
 	Cwd      string   `json:"cwd"`
 	Account  string   `json:"account,omitempty"`
@@ -163,6 +165,7 @@ func (a *App) Show() *Window {
 			newMode = st.Mode
 		}
 		setKeepRunning(st.Keep)
+		a.loadComputers()
 		autoTabIcons = st.AutoIcons
 		after(2000, func() bool { a.checkIcons(); return true })
 		a.setUpVaults(st.Vault)

@@ -127,6 +127,13 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
 
 **Running**: every Claude Code session that runs on this computer, as a tree: the computer, the app (Terminus Desktop or Server, Claude Desktop, a terminal or an editor, a background job), the session. It shows the memory and CPU each uses together with what it started, and whether it has the credentials of an AWS vault. The arrow before a session shows its processes. ⏸ stops what Claude does now, as Esc does, and ▶ then sends “continue”, also after a restart. The cross closes the session (and its tab), and asks first if it works or runs in another app; its conversation is kept. A session of another app has the cross only. A click goes to its tab. It is read every three seconds while it shows. (On a Mac, the AWS mark can be missing: macOS hides the environment of some programs.)
 
+**Other computers**: use the Claude sessions of another computer on your network. There, in the Preferences, turn on **Keep sessions running** and **Let other devices connect**, choose **Pair a Device…** and copy the link. Here, choose **Add a Computer…** in the Preferences and paste it. Its sessions are then in Running, and in Open a Session once you choose the computer next to the search. A tab of one says which computer it is on. What you do in it shows on both.
+
+- Closing such a tab leaves the session as it is; **✕** in Running closes it. If the connection is lost, the session goes on there, and the tab catches up later.
+- The files stay there: names of files are no links here, and `/memory`, `/login` and what opens a terminal work only on the computer itself. A session you start from here has no AWS vault and no Terminus MCP.
+- A paired device can do what you can do there, commands too. The connection is encrypted (TLS), and each side knows the other by what they exchanged when they were paired. Only addresses of local networks and VPNs get an answer.
+- A firewall has to let the port in: 47821, or the one the Preferences show. With `ufw`: `sudo ufw allow from 192.168.0.0/16 to any port 47821 proto tcp`.
+
 **The Terminus MCP**: each session the app starts gets the `terminus` MCP server (`terminus mcp`), with tools for the To Do list of its project. A session started for a task (from the list) knows that task: it keeps its details current and ticks it when the work is done.
 
 | Tool | |

@@ -120,7 +120,7 @@ func (a *App) login(account string, over gtk.Widgetter, then func(ok bool)) {
 // loggedIn starts the account's tabs again with the new login.
 func (a *App) loggedIn(account string) {
 	for c := range a.conversations() {
-		if c.Account == account {
+		if c.Account == account && c.computer == nil {
 			c.relogin()
 		}
 	}

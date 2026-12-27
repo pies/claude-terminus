@@ -121,7 +121,7 @@ func (s *suggestions) update() {
 
 // loadFiles reads the list of files anew for each @; until it is there, the last one serves.
 func (s *suggestions) loadFiles() {
-	if s.loading {
+	if s.loading || s.c.computer != nil { // the files are there
 		return
 	}
 	s.loading = true
