@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,10 +35,27 @@ func TestCapital(t *testing.T) {
 	}
 }
 
-func TestNoteParts(t *testing.T) {
-	notes := "- a\n- b\n  more of b\n- c\n- d\n\nThe end"
-	got := noteParts(notes, 2)
-	if len(got) != 2 || got[0] != "- a\n- b\n  more of b\n" || strings.Join(got, "") != notes {
+func TestNotesIn(t *testing.T) {
+	got := notesIn("First.\n\n### To Do\n\n- **Wait.** For `it`.\n- **Alone**\n")
+	want := []note{{text: "First."}, {heading: "To Do"}, {title: "Wait", text: "For `it`."}, {title: "Alone"}}
+	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+}
+
+// Each item of the changelog has a short title, and not much more.
+func TestChangelogIsShort(t *testing.T) {
+	data, err := os.ReadFile("../../CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		n := notesIn(line)[0]
+		if n.title == "" || len([]rune(n.title)) > 60 || len([]rune(n.text)) > 200 {
+			t.Errorf("wants a title of at most 60 characters and a text of at most 200: %s", line)
+		}
 	}
 }

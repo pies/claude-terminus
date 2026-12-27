@@ -84,19 +84,46 @@ func (a *App) offerWhatsNew(w *Window) {
 	w.toasts.AddToast(t)
 }
 
-// noteParts are a version's notes, so many at a time.
-func noteParts(notes string, most int) (out []string) {
-	n := 0
-	for _, line := range strings.SplitAfter(notes, "\n") {
-		if strings.HasPrefix(line, "- ") {
-			n++
+// note is one of a version's notes: a heading, an item with a title and more about it, or text.
+type note struct{ heading, title, text string }
+
+// notesIn reads "### Heading", "- **Title.** More about it." and plain lines.
+func notesIn(text string) (out []note) {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if h, ok := strings.CutPrefix(line, "### "); ok {
+			out = append(out, note{heading: h})
+		} else if item, ok := strings.CutPrefix(line, "- **"); ok {
+			title, more, _ := strings.Cut(item, "**")
+			out = append(out, note{title: strings.TrimSuffix(title, "."), text: strings.TrimSpace(more)})
+		} else if line != "" {
+			out = append(out, note{text: line})
 		}
-		if len(out) == 0 || n > most {
-			out, n = append(out, ""), min(n, 1)
-		}
-		out[len(out)-1] += line
 	}
 	return out
+}
+
+func (n note) widget() gtk.Widgetter {
+	if n.heading != "" {
+		h := label(n.heading, "heading", "accent")
+		h.SetXAlign(0)
+		h.SetMarginTop(14)
+		return h
+	}
+	box := vbox(1)
+	if n.title != "" {
+		t := wrapped(n.title, "heading")
+		t.SetXAlign(0)
+		box.Append(t)
+	}
+	if n.text != "" {
+		more := markdownBox(n.text, "")
+		if n.title != "" {
+			more.SetOpacity(0.8)
+		}
+		box.Append(more)
+	}
+	return box
 }
 
 // showWhatsNew shows the notes of the versions after since (all of them if since is "").
@@ -105,7 +132,7 @@ func (a *App) showWhatsNew(since string) {
 	if w == nil {
 		return
 	}
-	box := vbox(6)
+	box := vbox(8)
 	box.SetMarginTop(6)
 	box.SetMarginBottom(24)
 	box.SetMarginStart(24)
@@ -128,8 +155,8 @@ func (a *App) showWhatsNew(since string) {
 			}
 			return head
 		})
-		for _, notes := range noteParts(r.notes, 5) {
-			parts = append(parts, func() gtk.Widgetter { return markdownBox(notes, "") })
+		for _, n := range notesIn(r.notes) {
+			parts = append(parts, n.widget)
 		}
 	}
 	closed := false
@@ -139,10 +166,10 @@ func (a *App) showWhatsNew(since string) {
 		}
 		parts = parts[min(n, len(parts)):]
 	}
-	add(3)
+	add(14) // more than show
 	after(80, func() bool {
 		if !closed {
-			add(1)
+			add(8)
 		}
 		return !closed && len(parts) > 0
 	})
