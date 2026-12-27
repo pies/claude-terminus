@@ -13,9 +13,9 @@ import (
 
 // Limit is one of an account's usage limits.
 type Limit struct {
-	Key     string // e.g. "session", "weekly_all", "weekly_scoped:Opus" (for a model)
-	Percent float64
-	Resets  time.Time // zero: not known
+	Key     string    `json:"key"` // e.g. "session", "weekly_all", "weekly_scoped:Opus" (for a model)
+	Percent float64   `json:"percent"`
+	Resets  time.Time `json:"resets,omitzero"` // zero: not known
 }
 
 func (l Limit) session() bool {

@@ -19,9 +19,9 @@ type Client struct {
 
 var errLost = errors.New("The connection to the server was lost")
 
-// Connect greets the server. onUpdate gets the updates of the watched sessions, in order, from a
-// goroutine; onLost is called once, when the connection is gone.
-func Connect(c net.Conn, onUpdate func(*Update), onLost func()) (*Client, error) {
+// Connect greets the server. onNews gets the updates of the watched sessions, and the overview if
+// it follows that, in order, from a goroutine; onLost is called once, when the connection is gone.
+func Connect(c net.Conn, onNews func(*Update, *Overview), onLost func()) (*Client, error) {
 	k := &Client{c: c, waiting: map[int64]chan *Reply{}}
 	go func() {
 		in := bufio.NewReaderSize(c, 64<<10)
@@ -39,7 +39,11 @@ func Connect(c net.Conn, onUpdate func(*Update), onLost func()) (*Client, error)
 				if json.Unmarshal(r.Update, &u) != nil {
 					break
 				}
-				onUpdate(&u)
+				onNews(&u, nil)
+				continue
+			}
+			if r.Overview != nil {
+				onNews(nil, r.Overview)
 				continue
 			}
 			k.mu.Lock()

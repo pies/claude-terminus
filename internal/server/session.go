@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/shell"
 )
 
 // Runner is a running claude.
@@ -33,16 +34,23 @@ func startClaude(o claude.Options, onMessage func(*claude.Message), onExit func(
 // Session is a conversation and its claude. mu guards all of it, the claude.Session too, which
 // calls back (as its View) while it is held.
 type Session struct {
-	key     string
-	account string
-	start   Start
+	key      string
+	start    Start
+	onChange func() // its State changed; nothing is held back by it
+	onLimits func(account string, limits []claude.Limit)
 
 	mu       sync.Mutex
 	s        *claude.Session
 	run      Runner
 	resume   bool
-	model    string
+	fork, at string
+	setup    Setup
+	stale    bool // claude starts again once it is idle
 	closed   bool
+	shell    *shell.Command // the ! command that runs
+	shellRow *Row
+	starting bool    // the claude before is still ending
+	held     []*Call // prompts that came meanwhile
 	epoch    int64
 	seq      int64
 	rows     []*Row
@@ -57,11 +65,13 @@ type Session struct {
 	watchers map[chan struct{}]bool
 }
 
-func newSession(o Open, start Start) *Session {
-	h := &Session{key: o.ID, account: o.Account, start: start, resume: o.Resume, model: o.Model,
-		epoch: time.Now().UnixNano(), prompts: map[string]bool{}, watchers: map[chan struct{}]bool{}}
+func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
+	h := &Session{key: o.ID, start: start, onChange: onChange, onLimits: onLimits, resume: o.Resume, fork: o.Fork, at: o.At,
+		setup: o.Setup, epoch: time.Now().UnixNano(), prompts: map[string]bool{}, watchers: map[chan struct{}]bool{}}
 	h.s = claude.NewSession(o.ID, o.Cwd, view{h})
 	h.s.Mode = cmp.Or(o.Mode, claude.DefaultMode(o.Cwd))
+	h.s.Title, h.s.Color, h.s.NoThinking = o.Title, o.Color, o.NoThinking
+	h.s.OnLimits = func(l []claude.Limit) { h.onLimits(h.setup.Account, l) }
 	h.forget()
 	h.Changed()
 	return h
@@ -99,14 +109,18 @@ func (h *Session) Changed() {
 	if n := [2]int{len(h.s.Commands), len(h.s.Models)}; n != h.picks {
 		h.picks, h.pickSeq = n, h.seq
 	}
+	h.onChange()
+	if h.stale && h.run != nil && !h.inUse() {
+		go h.renew() // not now: the claude.Session is in the middle of something
+	}
 }
 
 func (h *Session) state() *State {
 	s := h.s
-	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.account, Title: s.Title, Color: s.Color,
+	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
 		State: s.State(), Waiting: s.WaitingText(), Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos[""], Ended: h.ended}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos[""], Shell: h.shell != nil, Stale: h.stale, Ended: h.ended}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if
@@ -231,7 +245,7 @@ func (h *Session) load(hist *claude.History) {
 		case it.Tool != nil:
 			h.tools[it.Tool.ID] = h.add(&Row{Tool: it.Tool})
 		case it.Shell != nil:
-			h.add(&Row{Shell: it.Shell})
+			h.add(&Row{Shell: &Shell{Command: it.Shell.Command, Out: it.Shell.Out, Err: it.Shell.Err}})
 		default:
 			h.add(&Row{Text: &Text{Text: it.Text, Time: it.Time, Whole: true}})
 		}
@@ -247,18 +261,22 @@ func (h *Session) launch() error {
 	if h.run != nil {
 		return nil
 	}
+	if h.starting {
+		return errors.New("Claude is starting again: try once more in a moment")
+	}
 	if h.resume {
-		if other := claude.HeldBy(h.s.ID, h.account); other != nil {
+		if other := claude.HeldBy(h.s.ID, h.setup.Account); other != nil {
 			return fmt.Errorf("Another Claude has this session open (process %d)", other.Pid)
 		}
 	}
-	if h.account != "" && !claude.LoggedIn(h.account) {
+	o := h.setup
+	if o.Account != "" && !claude.LoggedIn(o.Account) {
 		return errors.New("Not logged in to Claude")
 	}
-	claude.PrepareAccount(h.account)
+	claude.PrepareAccount(o.Account)
 	var run Runner
-	run, err := h.start(claude.Options{SessionID: h.s.ID, Resume: h.resume, Cwd: h.s.Cwd, Model: h.model, Mode: h.s.Mode,
-		Env: claude.AccountEnv(h.account)},
+	run, err := h.start(claude.Options{SessionID: h.s.ID, Resume: h.resume, Cwd: o.Cwd, Model: o.Model, Mode: h.s.Mode,
+		Env: append(claude.AccountEnv(o.Account), o.Env...), Effort: o.Effort, Dirs: o.Dirs, Fork: h.fork, At: h.at, MCP: o.MCP, Allow: o.Allow},
 		func(m *claude.Message) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -276,13 +294,79 @@ func (h *Session) launch() error {
 	if err != nil {
 		return err
 	}
-	h.run = run
+	h.run, h.stale = run, false
 	h.s.Started(run)
 	if h.s.NoThinking {
 		h.s.SetThinking(false)
 	}
+	if !h.resume && h.fork != "" && h.s.Title != "" {
+		h.s.Rename(h.s.Title) // else it has the other one's name
+	}
 	h.Changed()
 	return nil
+}
+
+// inUse is whether starting claude again would cut something off.
+func (h *Session) inUse() bool {
+	return h.s.Busy || h.shell != nil || len(h.s.Pending)+len(h.s.Background)+len(h.s.Agents) > 0
+}
+
+func (h *Session) renew() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stale && h.run != nil && !h.inUse() {
+		h.restart()
+	}
+}
+
+// reload has claude start again, with what changed in its setup: now, or once it is idle.
+func (h *Session) reload(setup *Setup, now bool) error {
+	if setup != nil {
+		if err := setup.check(); err != nil {
+			return err
+		}
+		h.setup = *setup
+		h.s.Cwd = setup.Cwd
+	}
+	switch {
+	case h.run == nil:
+		h.resume = claude.FindTranscript(h.s.ID) != ""
+		return h.launch()
+	case now || !h.inUse():
+		h.restart()
+	default:
+		h.stale = true
+		h.Changed()
+	}
+	return nil
+}
+
+func (h *Session) restart() {
+	run := h.run
+	h.run, h.stale, h.starting = nil, false, true
+	h.s.Stopped()
+	h.Changed()
+	run.Stop()
+	go func() {
+		run.Wait(6 * time.Second) // both would write the transcript
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.starting = false
+		if h.closed {
+			return
+		}
+		h.resume = claude.FindTranscript(h.s.ID) != ""
+		if err := h.launch(); err != nil {
+			view{h}.Note(err.Error(), true)
+		}
+		waiting := h.held
+		h.held = nil
+		for _, c := range waiting {
+			if err := h.prompt(c); err != nil {
+				view{h}.Note(err.Error(), true)
+			}
+		}
+	}()
 }
 
 func (h *Session) exited(code int, stderr string) {
@@ -300,11 +384,21 @@ func (h *Session) exited(code int, stderr string) {
 	h.end()
 }
 
+// query asks Claude Code for something. f is called without mu held.
+func (h *Session) query(c *Call, f func(json.RawMessage, error)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.s.Query(c.Text, c.Fields, func(data json.RawMessage, err error) { go f(data, err) })
+}
+
 // close stops claude. The returned function waits for its end.
 func (h *Session) close() (wait func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
+	if h.shell != nil {
+		h.shell.Hangup()
+	}
 	run := h.run
 	h.run = nil
 	if run == nil {
@@ -345,6 +439,24 @@ func (h *Session) do(c *Call) error {
 			return nil
 		}
 		return errAnswered // on another device, or Claude no longer needs it
+	case "shell":
+		return h.runShell(c.Text)
+	case "type", "stop-shell":
+		if h.shell == nil {
+			return errors.New("The command has ended")
+		}
+		if c.Do == "type" {
+			h.shell.Type(c.Text)
+		} else {
+			h.shell.Interrupt()
+		}
+		return nil
+	case "color":
+		h.s.Color = c.Text
+		h.Changed()
+		return nil
+	case "reload":
+		return h.reload(c.Setup, c.Now)
 	}
 	if h.run == nil {
 		return errors.New("Claude is not running")
@@ -358,12 +470,14 @@ func (h *Session) do(c *Call) error {
 		h.s.StopTask(c.Text)
 	case "mode":
 		h.s.SetMode(c.Text)
+	case "thinking":
+		h.s.SetThinking(c.Text != "off")
 	case "rename":
 		h.s.Rename(c.Text)
 	case "model":
 		for _, m := range h.s.Models {
 			if m.Value == c.Text {
-				h.model = m.Value
+				h.setup.Model = m.Value
 				h.s.SetModel(m)
 				return nil
 			}
@@ -386,6 +500,10 @@ func (h *Session) prompt(c *Call) error {
 	if p.Key != "" && h.prompts[p.Key] {
 		return nil // it came before the connection was lost
 	}
+	if h.starting {
+		h.held = append(h.held, c)
+		return nil
+	}
 	if err := h.launch(); err != nil {
 		return err
 	}
@@ -399,4 +517,69 @@ func (h *Session) prompt(c *Call) error {
 	h.add(&Row{Prompt: p})
 	h.s.Prompt(p.Text, images)
 	return nil
+}
+
+// --- ! commands ---------------------------------------------------------------------
+
+const shellLines = 20 // shown of a command that runs
+
+// runShell runs a ! command, and gives Claude what it showed.
+func (h *Session) runShell(command string) error {
+	switch {
+	case strings.TrimSpace(command) == "":
+		return errors.New("There is no command")
+	case h.shell != nil:
+		return errors.New("A command runs already")
+	case h.closed:
+		return errors.New("The session is closed")
+	}
+	if err := h.launch(); err != nil { // it gets the result
+		return err
+	}
+	r := &Row{Shell: &Shell{Command: command, Running: true}}
+	var cmd *shell.Command
+	cmd, err := shell.Start(claude.Shell(), command, h.setup.Cwd, append(claude.AccountEnv(h.setup.Account), h.setup.Env...),
+		func() { h.shellChanged(r) },
+		func(code int) { h.shellDone(r, code) })
+	if err != nil {
+		return err
+	}
+	h.shell, h.shellRow = cmd, h.add(r)
+	h.Changed()
+	return nil
+}
+
+func (h *Session) shellChanged(r *Row) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.shell == nil || h.shellRow != r {
+		return
+	}
+	out, hidden := h.shell.Text(shellLines), h.shell.Hidden()
+	if out != r.Shell.Out || hidden != r.Shell.Hidden {
+		r.Shell.Out, r.Shell.Hidden = out, hidden
+		r.Seq = h.touch()
+	}
+}
+
+func (h *Session) shellDone(r *Row, code int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.shell == nil || h.shellRow != r {
+		return
+	}
+	*r.Shell = Shell{Command: r.Shell.Command, Out: h.shell.Text(0)}
+	switch code {
+	case 0:
+	case -1, 130:
+		r.Shell.Err = "Stopped"
+	default:
+		r.Shell.Err = fmt.Sprintf("Exit code %d", code)
+	}
+	h.shell, h.shellRow = nil, nil
+	if !h.closed && r.N < len(h.rows) && h.rows[r.N] == r { // else /clear came between
+		r.Seq = h.touch()
+	}
+	h.s.ShellResult(r.Shell.Command, r.Shell.Out, r.Shell.Err, claude.RespondsToShell(h.setup.Account))
+	h.Changed()
 }

@@ -6,6 +6,7 @@ import (
 	"net"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ type fake struct {
 	sent []string
 	say  func(*claude.Message)
 	exit func(int, string)
+	runs []claude.Options // it was started with
 }
 
 func (f *fake) Send(v any) {
@@ -55,7 +57,16 @@ func (f *fake) says(t *testing.T, line string) {
 	if err := json.Unmarshal([]byte(line), &m); err != nil {
 		t.Fatal(err)
 	}
-	f.say(&m)
+	f.mu.Lock()
+	say := f.say
+	f.mu.Unlock()
+	say(&m)
+}
+
+func (f *fake) starts() []claude.Options {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.runs)
 }
 
 // device is a client that keeps its copy of the session, as an app does.
@@ -63,6 +74,7 @@ type device struct {
 	*Client
 	mu   sync.Mutex
 	copy Copy
+	over *Overview
 	lost chan struct{}
 }
 
@@ -74,10 +86,14 @@ func (d *device) connect(t *testing.T, path string) {
 	}
 	lost := make(chan struct{})
 	d.lost = lost
-	d.Client, err = Connect(c, func(u *Update) {
+	d.Client, err = Connect(c, func(u *Update, o *Overview) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		d.copy.Apply(u)
+		if o != nil {
+			d.over = o
+		} else {
+			d.copy.Apply(u)
+		}
 	}, func() { close(lost) })
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +130,8 @@ func (d *device) text() string {
 			out = append(out, fmt.Sprintf("%s %v %s", r.Tool.Name, r.Tool.Done, r.Tool.Text))
 		case r.Request != nil:
 			out = append(out, "? "+r.Request.Name+" "+r.Request.Verdict)
+		case r.Shell != nil:
+			out = append(out, fmt.Sprintf("! %s: %s%s", r.Shell.Command, r.Shell.Out, r.Shell.Err))
 		case r.Note != nil:
 			out = append(out, "- "+r.Note.Text)
 		}
@@ -154,7 +172,9 @@ func setUp(t *testing.T) (f *fake, path string) {
 	f = &fake{}
 	s := New()
 	s.start = func(o claude.Options, say func(*claude.Message), exit func(int, string)) (Runner, error) {
-		f.say, f.exit = say, exit
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.say, f.exit, f.runs = say, exit, append(f.runs, o)
 		return f, nil
 	}
 	path = filepath.Join(t.TempDir(), "s.sock")
@@ -164,7 +184,7 @@ func setUp(t *testing.T) (f *fake, path string) {
 	}
 	go s.Serve(l)
 	t.Cleanup(func() { l.Close(); s.Close() })
-	if err := s.open(&Open{ID: id, Cwd: t.TempDir()}); err != nil {
+	if err := s.open(&Open{ID: id, Setup: Setup{Cwd: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	return f, path
@@ -288,9 +308,134 @@ func TestRefused(t *testing.T) {
 		t.Error("a second server took the socket")
 	}
 	s := New()
-	for _, o := range []*Open{nil, {ID: "../../etc/passwd", Cwd: "/"}, {ID: id, Cwd: "relative"}, {ID: id, Cwd: "/no/such/folder"}, {ID: id, Cwd: "/", Account: "nobody-has-this"}} {
+	for _, o := range []*Open{nil, {ID: "../../etc/passwd", Setup: Setup{Cwd: "/"}}, {ID: id, Setup: Setup{Cwd: "relative"}},
+		{ID: id, Setup: Setup{Cwd: "/no/such/folder"}}, {ID: id, Setup: Setup{Cwd: "/", Account: "nobody-has-this"}}, {ID: id, Fork: "../x", Setup: Setup{Cwd: "/"}}} {
 		if s.open(o) == nil {
 			t.Errorf("opened %+v", o)
 		}
 	}
+}
+
+// A ! command shows on both devices while it runs, either can type to it, and Claude gets the end.
+func TestShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	f, path := setUp(t)
+	desk, phone := &device{}, &device{}
+	desk.connect(t, path)
+	phone.connect(t, path)
+	desk.must(t, Call{Do: "shell", Text: "echo Name?; read x; echo Hi $x; exit 3"})
+	shows(t, "! echo Name?; read x; echo Hi $x; exit 3: Name?", desk, phone)
+	if _, err := phone.Call(Call{Do: "shell", Key: id, Text: "ls"}); err == nil {
+		t.Error("two commands at once")
+	}
+	phone.must(t, Call{Do: "type", Text: "Ann\r"})
+	want := "! echo Name?; read x; echo Hi $x; exit 3: Name?\nAnn\nHi AnnExit code 3"
+	shows(t, want, desk, phone)
+	eventually(t, "claude gets it", func() bool { return f.got("bash-stdout", "Hi Ann", "Exit code 3") == 1 })
+	phone.must(t, Call{Do: "shell", Text: "sleep 60"})
+	desk.must(t, Call{Do: "stop-shell"})
+	shows(t, want+"\n! sleep 60: ^CStopped", desk, phone)
+}
+
+func TestQuery(t *testing.T) {
+	f, path := setUp(t)
+	d := &device{}
+	d.connect(t, path)
+	if _, err := d.Call(Call{Do: "query", Key: id, Text: "get_status"}); err == nil {
+		t.Error("an answer without claude")
+	}
+	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
+	got := make(chan string)
+	go func() {
+		r, err := d.Call(Call{Do: "query", Key: id, Text: "get_status", Fields: map[string]any{"all": true}})
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- string(r.Result)
+	}()
+	eventually(t, "claude is asked", func() bool { return f.got("get_status", `"all":true`) == 1 })
+	d.must(t, Call{Do: "mode", Text: "plan"}) // the others don't wait for it
+	var ask struct {
+		ID string `json:"request_id"`
+	}
+	for _, s := range f.sent {
+		if strings.Contains(s, "get_status") {
+			json.Unmarshal([]byte(s), &ask)
+		}
+	}
+	f.says(t, `{"type":"control_response","response":{"subtype":"success","request_id":"`+ask.ID+`","response":{"ok":1}}}`)
+	if s := <-got; s != `{"ok":1}` {
+		t.Errorf("got %s", s)
+	}
+}
+
+// Another setup waits for Claude to be done; a prompt sent while it starts again is not lost.
+func TestReload(t *testing.T) {
+	f, path := setUp(t)
+	d := &device{}
+	d.connect(t, path)
+	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
+	d.must(t, Call{Do: "reload", Setup: &Setup{Cwd: "/", Effort: "low", Env: []string{"A=1"}}})
+	eventually(t, "it waits", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.copy.State.Stale })
+	if n := len(f.starts()); n != 1 {
+		t.Fatalf("started %d times", n)
+	}
+	f.says(t, `{"type":"result","subtype":"success"}`)
+	eventually(t, "it starts again", func() bool { return len(f.starts()) == 2 })
+	if o := f.starts()[1]; o.Cwd != "/" || o.Effort != "low" || !slices.Contains(o.Env, "A=1") {
+		t.Errorf("started with %+v", o)
+	}
+	d.must(t, Call{Do: "reload", Now: true})
+	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Key: "b", Text: "More"}})
+	shows(t, "> Hi\n> More", d)
+	eventually(t, "claude gets it once", func() bool { return f.got(`"type":"user"`, "More") == 1 })
+	if n := len(f.starts()); n != 3 {
+		t.Errorf("started %d times", n)
+	}
+	if _, err := d.Call(Call{Do: "reload", Key: id, Setup: &Setup{Cwd: "/no/such/folder"}}); err == nil {
+		t.Error("moved to a folder that isn't there")
+	}
+}
+
+// Who follows the overview hears of sessions that open, work and close, and of the limits.
+func TestOverview(t *testing.T) {
+	f, path := setUp(t)
+	desk, phone := &device{}, &device{}
+	desk.connect(t, path)
+	phone.connect(t, path)
+	phone.must(t, Call{Do: "follow"})
+	is := func(what string, want ...string) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			phone.mu.Lock()
+			defer phone.mu.Unlock()
+			var got []string
+			if phone.over != nil {
+				for _, s := range phone.over.Sessions {
+					got = append(got, s.Key[:1]+s.State)
+				}
+			}
+			return slices.Equal(got, want)
+		})
+	}
+	is("one is open", "1")
+	const other = "22222222-2222-3333-4444-555555555555"
+	if _, err := desk.Call(Call{Do: "open", Open: &Open{ID: other, Setup: Setup{Cwd: "/"}}}); err != nil {
+		t.Fatal(err)
+	}
+	is("another opened", "1", "2")
+	desk.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
+	is("one works", "1working", "2")
+	f.says(t, `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5}}}}`)
+	eventually(t, "the limits come", func() bool {
+		phone.mu.Lock()
+		defer phone.mu.Unlock()
+		l := phone.over.Limits[""]
+		return len(l) == 1 && l[0].Key == "session" && l[0].Percent == 50
+	})
+	if _, err := desk.Call(Call{Do: "close", Key: other}); err != nil {
+		t.Fatal(err)
+	}
+	is("one closed", "1working")
 }

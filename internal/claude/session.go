@@ -65,17 +65,28 @@ func (p *Permission) Detail() string {
 }
 
 // Task is something that runs in the background.
-type Task struct{ ID, Kind, Text string }
+type Task struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}
 
 // Agent is a running subagent.
 type Agent struct {
-	ID, Kind, Text string
-	Background     bool
-	ToolUseID      string // of the Agent call that started it
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Text       string `json:"text"`
+	Background bool   `json:"background,omitempty"`
+	ToolUseID  string `json:"tool,omitempty"` // of the Agent call that started it
 }
 
 // Todo is an item of a to-do list.
-type Todo struct{ ID, Subject, Active, Status string }
+type Todo struct {
+	ID      string `json:"id"`
+	Subject string `json:"subject"`
+	Active  string `json:"active,omitempty"`
+	Status  string `json:"status"`
+}
 
 // Step is where a to-do list is.
 type Step struct {

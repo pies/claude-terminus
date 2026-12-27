@@ -11,21 +11,22 @@ const maxResult = 60_000 // characters of a tool result kept
 
 // Activity is a tool call with its result.
 type Activity struct {
-	ID, Name string
-	Input    Args
-	Time     string // 14:02
-	Done     bool
-	Error    bool
-	Text     string
-	Images   []string // base64
-	Changes  []Change // files it changed
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Input   Args     `json:"input,omitempty"`
+	Time    string   `json:"time,omitempty"` // 14:02
+	Done    bool     `json:"done,omitempty"`
+	Error   bool     `json:"error,omitempty"`
+	Text    string   `json:"text,omitempty"`
+	Images  []string `json:"images,omitempty"`  // base64
+	Changes []Change `json:"changes,omitempty"` // files it changed
 }
 
 // Change is what one tool call did to a file.
 type Change struct {
-	Path    string
-	Hunks   []Hunk
-	Created bool
+	Path    string `json:"path"`
+	Hunks   []Hunk `json:"hunks"`
+	Created bool   `json:"created,omitempty"`
 }
 
 type Hunk struct {

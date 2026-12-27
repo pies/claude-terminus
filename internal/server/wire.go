@@ -10,6 +10,7 @@ package server
 
 import (
 	"encoding/json"
+	"time"
 
 	"claude-terminus/internal/claude"
 )
@@ -19,14 +20,14 @@ const Protocol = 1
 
 // Row is one part of a conversation. One of its last fields is set.
 type Row struct {
-	N       int               `json:"n"`   // its place, from 0
-	Seq     int64             `json:"seq"` // its last change
-	Prompt  *Prompt           `json:"prompt,omitempty"`
-	Text    *Text             `json:"text,omitempty"`
-	Tool    *claude.Activity  `json:"tool,omitempty"`
-	Shell   *claude.ShellItem `json:"shell,omitempty"`
-	Request *Request          `json:"request,omitempty"`
-	Note    *Note             `json:"note,omitempty"`
+	N       int              `json:"n"`   // its place, from 0
+	Seq     int64            `json:"seq"` // its last change
+	Prompt  *Prompt          `json:"prompt,omitempty"`
+	Text    *Text            `json:"text,omitempty"`
+	Tool    *claude.Activity `json:"tool,omitempty"`
+	Shell   *Shell           `json:"shell,omitempty"`
+	Request *Request         `json:"request,omitempty"`
+	Note    *Note            `json:"note,omitempty"`
 }
 
 // Prompt is a message of the user's. Key is the client's own name for it: sent twice, as the
@@ -42,6 +43,16 @@ type Text struct {
 	Text  string `json:"text"`
 	Time  string `json:"time,omitempty"`
 	Whole bool   `json:"whole"`
+}
+
+// Shell is a ! command. While it runs, Out is the end of what it shows, and what a client types
+// goes to it; Hidden says that this is a password.
+type Shell struct {
+	Command string `json:"command"`
+	Out     string `json:"out,omitempty"`
+	Err     string `json:"err,omitempty"`
+	Running bool   `json:"running,omitempty"`
+	Hidden  bool   `json:"hidden,omitempty"`
 }
 
 // Request is a permission or an answer Claude waits for, while it is Open.
@@ -84,7 +95,9 @@ type State struct {
 	Background  []claude.Task  `json:"background,omitempty"`
 	Agents      []claude.Agent `json:"agents,omitempty"`
 	Todos       []claude.Todo  `json:"todos,omitempty"`
-	Ended       int            `json:"ended"` // turns that ended while the server ran: one more is news
+	Shell       bool           `json:"shell,omitempty"` // a ! command runs
+	Stale       bool           `json:"stale,omitempty"` // it starts again once it is idle
+	Ended       int            `json:"ended"`           // turns that ended while the server ran: one more is news
 }
 
 // Choices are what the user can pick from. They hardly change, and are long.
@@ -104,6 +117,12 @@ type Update struct {
 	Choices *Choices `json:"choices,omitempty"`
 }
 
+// Overview is the open sessions, and the accounts' usage limits as far as they are known.
+type Overview struct {
+	Sessions []*State                  `json:"sessions"`
+	Limits   map[string][]claude.Limit `json:"limits,omitempty"`
+}
+
 // Call is what a client asks for. The fields used depend on Do.
 type Call struct {
 	ID       int64             `json:"id"` // the answer has it
@@ -116,26 +135,66 @@ type Call struct {
 	Prompt   *Prompt           `json:"prompt,omitempty"`
 	Media    []string          `json:"media,omitempty"` // the types of the prompt's images
 	Request  string            `json:"request,omitempty"`
+	Setup    *Setup            `json:"setup,omitempty"` // reload: nil to keep it
 	Always   bool              `json:"always,omitempty"`
-	Text     string            `json:"text,omitempty"` // a reason, title, mode, model or task
+	Text     string            `json:"text,omitempty"` // a reason, title, mode, model, task, command…
 	Answers  map[string]string `json:"answers,omitempty"`
+	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
+	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something
 }
 
 // Open says which session to open: one there is, or a new one.
 type Open struct {
-	ID      string `json:"id"`
-	Cwd     string `json:"cwd"`
-	Account string `json:"account,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Mode    string `json:"mode,omitempty"`
-	Resume  bool   `json:"resume,omitempty"`
+	ID     string `json:"id"`
+	Resume bool   `json:"resume,omitempty"`
+	// A new session can go on from another one, after the message At or else its end.
+	Fork       string `json:"fork,omitempty"`
+	At         string `json:"at,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Color      string `json:"color,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	NoThinking bool   `json:"noThinking,omitempty"`
+	Setup
 }
 
-// Reply is a line from the server: the answer to a call, or an update of a watched session.
+// Setup is what claude is started with. A change (the call "reload") starts it again.
+type Setup struct {
+	Cwd     string   `json:"cwd"`
+	Account string   `json:"account,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Effort  string   `json:"effort,omitempty"`
+	Dirs    []string `json:"dirs,omitempty"`  // Claude can use these too
+	Allow   []string `json:"allow,omitempty"` // tools it may use without asking
+	Env     []string `json:"env,omitempty"`   // e.g. where to get AWS credentials
+	MCP     string   `json:"mcp,omitempty"`   // an --mcp-config
+}
+
+// Earlier is a session of this computer, open or not.
+type Earlier struct {
+	ID    string    `json:"id"`
+	Cwd   string    `json:"cwd"`
+	Title string    `json:"title"`
+	Color string    `json:"color,omitempty"`
+	Time  time.Time `json:"time"`
+}
+
+// Point is a prompt to go back to: a new session with Fork and At does.
+type Point struct {
+	ID     string    `json:"id"`
+	Before string    `json:"before"`
+	Text   string    `json:"text"`
+	Time   time.Time `json:"time"`
+}
+
+// Reply is a line from the server: the answer to a call, or news without an ID: an update of a
+// watched session, or all the open sessions, after "follow".
 type Reply struct {
 	ID       int64           `json:"id,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Protocol int             `json:"protocol,omitempty"`
-	Sessions []*State        `json:"sessions,omitempty"`
+	Overview *Overview       `json:"overview,omitempty"`
+	Earlier  []Earlier       `json:"earlier,omitempty"`
+	Points   []Point         `json:"points,omitempty"`
+	Result   json.RawMessage `json:"result,omitempty"` // of a query
 	Update   json.RawMessage `json:"update,omitempty"`
 }

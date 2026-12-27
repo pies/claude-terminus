@@ -2,9 +2,11 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,9 +24,15 @@ type Server struct {
 	mu       sync.Mutex
 	sessions []*Session
 	closed   bool
+
+	newsMu sync.Mutex
+	limits map[string][]claude.Limit // by account
+	news   map[chan struct{}]bool    // those who follow the overview
 }
 
-func New() *Server { return &Server{start: startClaude} }
+func New() *Server {
+	return &Server{start: startClaude, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
+}
 
 // Socket is where the apps on this computer find the server.
 func Socket() string { return filepath.Join(claude.StateHome(), "claude-terminus", "server.sock") }
@@ -92,16 +100,26 @@ func (s *Server) find(key string) *Session {
 
 var sessionID = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
-// open opens a session, or finds it open.
-func (s *Server) open(o *Open) error {
-	if o == nil || !sessionID.MatchString(o.ID) { // it becomes part of a path
-		return errors.New("Not a session's ID")
-	}
+func (o *Setup) check() error {
 	if !filepath.IsAbs(o.Cwd) || !claude.IsDir(o.Cwd) {
 		return fmt.Errorf("There is no folder %s", o.Cwd)
 	}
 	if o.Account != "" && !slices.Contains(claude.Accounts(), o.Account) {
 		return fmt.Errorf("There is no account %q", o.Account)
+	}
+	return nil
+}
+
+// open opens a session, or finds it open.
+func (s *Server) open(o *Open) error {
+	if o == nil || !sessionID.MatchString(o.ID) { // it becomes part of a path
+		return errors.New("Not a session's ID")
+	}
+	if o.Fork != "" && !sessionID.MatchString(o.Fork) {
+		return errors.New("Not a session's ID")
+	}
+	if err := o.check(); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	if s.closed {
@@ -114,13 +132,17 @@ func (s *Server) open(o *Open) error {
 			return nil
 		}
 	}
-	h := newSession(*o, s.start)
+	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.mu.Lock() // a prompt waits until what came earlier is there
 	s.sessions = append(s.sessions, h)
 	s.mu.Unlock()
+	defer s.changed()
 	defer h.mu.Unlock()
 	if o.Resume {
 		h.load(claude.ReadHistory(o.ID, ""))
+	} else if o.Fork != "" {
+		h.load(claude.ReadHistory(o.Fork, o.At))
+		h.s.Title, h.s.Color = cmp.Or(o.Title, h.s.Title), cmp.Or(o.Color, h.s.Color)
 	}
 	return nil
 }
@@ -130,10 +152,65 @@ func (s *Server) closeSession(h *Session) {
 	s.sessions = slices.DeleteFunc(s.sessions, func(o *Session) bool { return o == h })
 	s.mu.Unlock()
 	h.close()
+	s.changed()
 }
 
-// States are the open sessions.
-func (s *Server) States() []*State {
+// changed tells those who follow the overview. It is called with a session's mu held: a server's
+// is taken after it, never the other way round.
+func (s *Server) changed() {
+	s.newsMu.Lock()
+	defer s.newsMu.Unlock()
+	for w := range s.news {
+		select {
+		case w <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *Server) setLimits(account string, limits []claude.Limit) {
+	s.newsMu.Lock()
+	s.limits[account] = limits
+	s.newsMu.Unlock()
+	s.changed()
+}
+
+const overviewPause = 200 * time.Millisecond // between two overviews to a client
+
+// follow calls f with the overview, now and whenever it changes, until done is closed or f fails.
+func (s *Server) follow(done <-chan struct{}, f func(*Overview) error) {
+	news := make(chan struct{}, 1)
+	s.newsMu.Lock()
+	s.news[news] = true
+	s.newsMu.Unlock()
+	defer func() {
+		s.newsMu.Lock()
+		delete(s.news, news)
+		s.newsMu.Unlock()
+	}()
+	for f(s.Overview()) == nil {
+		select {
+		case <-news:
+		case <-done:
+			return
+		}
+		select {
+		case <-time.After(overviewPause): // while Claude works, a lot changes
+		case <-done:
+			return
+		}
+	}
+}
+
+// Overview is the open sessions and the limits.
+func (s *Server) Overview() *Overview {
+	s.newsMu.Lock()
+	limits := maps.Clone(s.limits)
+	s.newsMu.Unlock()
+	return &Overview{Sessions: s.states(), Limits: limits}
+}
+
+func (s *Server) states() []*State {
 	s.mu.Lock()
 	all := slices.Clone(s.sessions)
 	s.mu.Unlock()
@@ -149,8 +226,9 @@ func (s *Server) States() []*State {
 // --- one client ---------------------------------------------------------------------
 
 const (
-	maxCall   = 64 << 20         // a prompt with pictures
-	writeTime = 30 * time.Second // a client that takes nothing for so long is gone
+	maxCall    = 64 << 20         // a prompt with pictures
+	writeTime  = 30 * time.Second // a client that takes nothing for so long is gone
+	earlierMax = 1000             // sessions
 )
 
 type conn struct {
@@ -159,6 +237,7 @@ type conn struct {
 	mu sync.Mutex // one line at a time
 	// watched has, for each session the client watches, what ends that.
 	watched map[string]chan struct{}
+	follows chan struct{} // ends following the overview; nil if it doesn't
 }
 
 func (s *Server) serve(c net.Conn) {
@@ -166,6 +245,9 @@ func (s *Server) serve(c net.Conn) {
 	defer func() {
 		for _, stop := range k.watched {
 			close(stop)
+		}
+		if k.follows != nil {
+			close(k.follows)
 		}
 		c.Close()
 	}()
@@ -186,20 +268,66 @@ func (s *Server) serve(c net.Conn) {
 			k.send(Reply{ID: call.ID, Protocol: Protocol})
 			continue
 		}
-		reply := Reply{ID: call.ID}
-		if err := k.do(&call, &reply); err != nil {
-			reply.Error = err.Error()
+		if k.slow(&call) {
+			continue
 		}
-		if k.send(reply) != nil {
+		if k.answer(&call, Reply{}, k.do(&call)) != nil {
 			return
 		}
 	}
 }
 
-func (k *conn) do(c *Call, r *Reply) error {
+func (k *conn) answer(c *Call, r Reply, err error) error {
+	r.ID = c.ID
+	if err != nil {
+		r.Error = err.Error()
+	}
+	return k.send(r)
+}
+
+// slow does the calls that take a while: the others go on, and are answered before.
+func (k *conn) slow(c *Call) bool {
 	switch c.Do {
-	case "sessions":
-		r.Sessions = k.s.States()
+	case "earlier":
+		go func() {
+			var r Reply
+			for _, i := range claude.SessionIndex(earlierMax) {
+				r.Earlier = append(r.Earlier, Earlier{i.ID, i.Cwd, i.DisplayTitle(), i.Color, i.Time})
+			}
+			k.answer(c, r, nil)
+		}()
+	case "points", "query":
+		h := k.s.find(c.Key)
+		if h == nil {
+			return false // do says so
+		}
+		if c.Do == "query" {
+			h.query(c, func(data json.RawMessage, err error) { k.answer(c, Reply{Result: data}, err) })
+			return true
+		}
+		h.mu.Lock()
+		id := h.s.ID
+		h.mu.Unlock()
+		go func() {
+			var r Reply
+			for _, p := range claude.Points(id) {
+				r.Points = append(r.Points, Point{p.ID, p.Before, p.Text, p.Time})
+			}
+			k.answer(c, r, nil)
+		}()
+	default:
+		return false
+	}
+	return true
+}
+
+func (k *conn) do(c *Call) error {
+	switch c.Do {
+	case "follow":
+		if k.follows == nil {
+			k.follows = make(chan struct{})
+			go k.s.follow(k.follows, func(o *Overview) error { return k.send(Reply{Overview: o}) })
+		}
 		return nil
 	case "open":
 		return k.s.open(c.Open)
