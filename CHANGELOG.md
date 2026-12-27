@@ -1,6 +1,6 @@
 # What's New
 
-## 1.2.4
+## 1.3.0
 
 ### Highlights
 
