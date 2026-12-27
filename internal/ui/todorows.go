@@ -395,14 +395,14 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 	} else {
 		box.Append(row)
 	}
-	if it.ID != "" && (it.ID == v.current || it.ID == v.seek) {
+	if it.ID != "" {
 		mark := gtk.Widgetter(row)
 		if p := row.Parent(); p != nil && gtk.BaseWidget(p).HasCSSClass("todo-framed") {
 			mark = p
 		}
+		v.marks[it.ID] = mark
 		if it.ID == v.current {
 			gtk.BaseWidget(mark).AddCSSClass("todo-current")
-			v.currentRow = mark
 		}
 		if it.ID == v.seek {
 			v.seekRow = mark
@@ -681,12 +681,32 @@ func (v *todoView) sessionDot(it *todo.Item) *gtk.Button {
 	if c == nil {
 		return nil
 	}
-	st := c.taskState()
-	tip := map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}[st]
-	b := iconButton("media-record-symbolic", tip+"\nClick to go there", func() { v.app.focus(c) })
+	b := iconButton("media-record-symbolic", "", func() { v.app.focus(c) })
 	b.AddCSSClass("todo-session")
-	b.AddCSSClass("todo-session-" + st)
+	showDot(b, c.taskState())
+	v.dots[c.S.ID] = append(v.dots[c.S.ID], b)
 	return b
+}
+
+var dotTips = map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}
+
+func showDot(b *gtk.Button, state string) {
+	for st, tip := range dotTips {
+		if st == state {
+			b.AddCSSClass("todo-session-" + st)
+			b.SetTooltipText(tip + "\nClick to go there")
+		} else {
+			b.RemoveCSSClass("todo-session-" + st)
+		}
+	}
+}
+
+// showState shows on its task what a session does now. (Without drawing the list again: that
+// takes a good part of a second with many tasks, and this comes with each prompt.)
+func (v *todoView) showState(c *Conversation) {
+	for _, b := range v.dots[c.S.ID] {
+		showDot(b, c.taskState())
+	}
 }
 
 // eventLine says what a task waits for, or that it happened (with a button to say it was seen).

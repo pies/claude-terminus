@@ -35,9 +35,12 @@ func (c *Conversation) hideEarlier() {
 		return
 	}
 	from := hideFrom(last.Index()+1, max(c.from, 1))
-	if from <= max(c.from, 1) {
-		return
+	if from > max(c.from, 1) {
+		c.hideBefore(from)
 	}
+}
+
+func (c *Conversation) hideBefore(from int) {
 	if c.earlier == nil {
 		b := gtk.NewButton()
 		b.SetCSSClasses([]string{"pill", "conv-earlier"})
@@ -56,6 +59,43 @@ func (c *Conversation) hideEarlier() {
 	}
 	c.from = from
 	c.labelEarlier()
+}
+
+const (
+	rowsFirst = 30 // of a conversation that was just read: about a screen full
+	rowsBatch = 8
+)
+
+// ease shows the end of a conversation that was just read, then the rows above it, some at a
+// time: GTK takes about 3 ms to lay out a new row, half a second for all of them.
+func (c *Conversation) ease() {
+	last, ok := c.list.LastChild().(*gtk.ListBoxRow)
+	if !ok {
+		return
+	}
+	n, target := last.Index()+1, max(c.from, 1)
+	if n-target <= rowsFirst+rowsBatch {
+		return
+	}
+	had := c.earlier != nil
+	c.hideBefore(n - rowsFirst)
+	if !had {
+		c.earlier.SetVisible(false) // it would say something for a second only
+	}
+	after(40, func() bool {
+		if c.closed || c.earlier == nil || c.from <= target {
+			return false
+		}
+		stick := c.stick
+		c.showEarlier(max(c.from-rowsBatch, target))
+		if stick { // it stays at the end, also when it wasn't quite there yet
+			c.stick, c.fromEnd = true, c.scroll.VAdjustment().PageSize()
+		}
+		if target == 1 {
+			c.earlier.SetVisible(false)
+		}
+		return c.from > target
+	})
 }
 
 // showEarlier shows the rows from the given one on; what is in view stays there.

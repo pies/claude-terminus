@@ -23,6 +23,7 @@ import (
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/markdown"
+	"claude-terminus/internal/paths"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
@@ -73,6 +74,7 @@ type Conversation struct {
 	first        string   // sent once claude has started (until then it is in the prompt)
 	todoList     string   // the To Do list (its Target) of the task it was started for, if any
 	task         *taskBar // at the top: the To Do task it works on
+	loading      bool     // its history is being read
 	taskShown    string   // its taskState as the To Do lists last heard it
 	stick        bool     // stay at the bottom as messages come
 	unseen       bool     // something came below what is in view
@@ -330,15 +332,45 @@ func (c *Conversation) Open() {
 		return
 	}
 	c.opened = true
-	if c.resume {
-		c.load(c.S.ID, "")
-	} else if c.fork != "" {
-		title, color := c.S.Title, c.S.Color
-		c.load(c.fork, c.at)
-		c.S.Title, c.S.Color = cmp.Or(title, c.S.Title), cmp.Or(color, c.S.Color)
+	id, at := c.S.ID, ""
+	if !c.resume {
+		id, at = c.fork, c.at
 	}
-	c.showColor()
-	c.start()
+	if id == "" { // a new one
+		go paths.Warm(c.S.Cwd)
+		c.showColor()
+		c.start()
+		return
+	}
+	c.loading = true
+	cwd, account, resume := c.S.Cwd, c.Account, c.resume
+	go func() { // a long one takes a while to read, and the files it names to look up
+		h := claude.ReadHistory(id, at)
+		for _, it := range h.Items {
+			if it.Text != "" {
+				markdown.Render(it.Text, cwd) // for the files it finds, which are kept
+			}
+		}
+		var holder *claude.Holder
+		if resume {
+			holder = claude.HeldBy(id, account)
+		}
+		c.later(func() {
+			c.loading = false
+			if c.closed {
+				return
+			}
+			title, color := c.S.Title, c.S.Color
+			c.load(h)
+			if !c.resume {
+				c.S.Title, c.S.Color = cmp.Or(title, c.S.Title), cmp.Or(color, c.S.Color)
+			}
+			c.showColor()
+			if c.proc == nil {
+				c.startUnless(holder)
+			}
+		})
+	}()
 }
 
 // Resumable is whether there is a conversation to go on with.
@@ -455,11 +487,18 @@ func (c *Conversation) watched() {
 }
 
 func (c *Conversation) start() {
+	var h *claude.Holder
 	if c.resume {
-		if h := claude.HeldBy(c.S.ID, c.Account); h != nil {
-			c.held(h)
-			return
-		}
+		h = claude.HeldBy(c.S.ID, c.Account)
+	}
+	c.startUnless(h)
+}
+
+// startUnless starts claude, if no other one has the session.
+func (c *Conversation) startUnless(h *claude.Holder) {
+	if h != nil {
+		c.held(h)
+		return
 	}
 	if c.Account != "" && !claude.LoggedIn(c.Account) {
 		c.askLogin()
@@ -706,8 +745,7 @@ func (c *Conversation) forget() {
 	c.answers, c.prompts, c.pinnedRow = nil, nil, nil
 }
 
-func (c *Conversation) load(id, at string) {
-	h := claude.ReadHistory(id, at)
+func (c *Conversation) load(h *claude.History) {
 	c.S.Resume(h)
 	if h.Cut {
 		c.add(noteRow("Earlier messages are not shown", false))
@@ -728,6 +766,7 @@ func (c *Conversation) load(id, at string) {
 			c.add(r)
 		}
 	}
+	c.ease()
 	c.bar.update()
 }
 
@@ -913,6 +952,7 @@ func (c *Conversation) Changed() {
 		c.task.update()  // its own ID may be another one now (/clear)
 		seen := map[*todo.Compiler]bool{}
 		for _, v := range theApp.todoViews() {
+			v.showState(c)
 			v.redraw()
 			if was == "working" && st == "open" && !seen[v.list] { // a turn is over: its task may move on
 				seen[v.list] = true
@@ -1248,6 +1288,9 @@ func (c *Conversation) submit() {
 	}
 	switch {
 	case text == "" && (shell || len(c.images) == 0):
+		return
+	case c.S.Out == nil && c.loading && !shell:
+		c.first = c.entry.text() // it goes once Claude runs
 		return
 	case c.S.Out == nil:
 		c.hint("Claude is not running", 2000)

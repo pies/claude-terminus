@@ -146,6 +146,8 @@ type repo struct {
 	root  string
 	files map[string][]string // by name
 	at    time.Time
+
+	listing bool // again
 }
 
 // Find is the existing file or folder a path (without a line number) means, seen from cwd.
@@ -153,16 +155,19 @@ func Find(text, cwd string) string {
 	if text == "" || strings.Contains(text, "\x00") {
 		return ""
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	key := [2]string{text, cwd}
-	if a, ok := known[key]; ok && time.Since(a.at) < keep {
+	mu.Lock()
+	a, ok := known[key]
+	mu.Unlock()
+	if ok && time.Since(a.at) < keep {
 		return a.path
 	}
+	path := find(text, cwd) // not locked: another folder's files may take a second to list
+	mu.Lock()
+	defer mu.Unlock()
 	if len(known) > 4096 {
 		clear(known)
 	}
-	path := find(text, cwd)
 	known[key] = answer{path, time.Now()}
 	return path
 }
@@ -219,11 +224,30 @@ func find(text, cwd string) string {
 	return ""
 }
 
-// repoOf is the git repository a folder is in, with its files.
+// Warm lists the files of a folder's repository, so that the first Find needn't.
+func Warm(folder string) { repoOf(folder) }
+
+// repoOf is the git repository a folder is in, with its files. After a minute they are listed
+// again, in the background: until then the ones from before are good enough.
 func repoOf(folder string) repo {
-	if r, ok := repos[folder]; ok && time.Since(r.at) < time.Minute {
+	mu.Lock()
+	r, ok := repos[folder]
+	old := ok && !r.listing && time.Since(r.at) >= time.Minute
+	if old {
+		r.listing = true
+		repos[folder] = r
+	}
+	mu.Unlock()
+	if old {
+		go list(folder)
+	}
+	if ok {
 		return r
 	}
+	return list(folder)
+}
+
+func list(folder string) repo {
 	r := repo{at: time.Now()}
 	for dir := folder; ; dir = filepath.Dir(dir) {
 		if exists(filepath.Join(dir, ".git")) {
@@ -245,6 +269,8 @@ func repoOf(folder string) repo {
 			r.files[filepath.Base(f)] = append(r.files[filepath.Base(f)], f)
 		}
 	}
+	mu.Lock()
 	repos[folder] = r
+	mu.Unlock()
 	return r
 }

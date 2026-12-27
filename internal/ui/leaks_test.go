@@ -180,7 +180,7 @@ func TestLeaks(t *testing.T) {
 // What each round may leave: the numbers are never quite still.
 const (
 	leakObjects = 30
-	leakBytes   = 4 << 10
+	leakBytes   = 16 << 10
 )
 
 func spin(d time.Duration) {

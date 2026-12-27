@@ -3,6 +3,10 @@ package ui
 import (
 	"encoding/base64"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"regexp"
 	"strings"
 
@@ -553,15 +557,35 @@ func thumbnail(data string, height int) (t *gdk.Texture, w, h int) {
 	return t, t.Width(), t.Height()
 }
 
-// picture is a thumbnail, at most this high.
+// pictureSize is from the start of the picture: that is quick. 0, 0 for a kind Go doesn't know.
+func pictureSize(data string) (w, h int) {
+	c, _, err := image.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data)))
+	if err != nil {
+		return 0, 0
+	}
+	return c.Width, c.Height
+}
+
+var decoding = make(chan struct{}, 2) // so many pictures at a time
+
+// picture is a thumbnail, at most this high. It has its size at once and shows a little later:
+// a big screenshot takes 50 ms to read.
 func picture(data string, height int) gtk.Widgetter {
-	texture, fullW, fullH := thumbnail(data, height)
-	if texture == nil {
-		return nil
+	var texture *gdk.Texture
+	fullW, fullH := pictureSize(data)
+	later := fullW > 0 && fullH > 0
+	if !later {
+		if texture, fullW, fullH = thumbnail(data, height); texture == nil {
+			return nil
+		}
 	}
 	w, h := float64(fullW), float64(fullH)
 	scale := min(1, float64(height)/h)
-	p := gtk.NewPictureForPaintable(scaled(texture, max(1, w*scale), max(1, h*scale)))
+	p := gtk.NewPicture()
+	show := func(t *gdk.Texture) { p.SetPaintable(scaled(t, max(1, w*scale), max(1, h*scale))) }
+	if !later {
+		show(texture)
+	}
 	p.SetCanShrink(true)
 	p.SetContentFit(gtk.ContentFitContain)
 	p.SetSizeRequest(-1, int(h*scale))
@@ -577,6 +601,22 @@ func picture(data string, height int) gtk.Widgetter {
 	})
 	key := glib.InternObject(p).Native()
 	shownPictures[key] = data
+	if later {
+		go func() {
+			decoding <- struct{}{}
+			t, _, _ := thumbnail(data, height)
+			<-decoding
+			idle(func() {
+				switch {
+				case shownPictures[key] == "": // gone already
+				case t == nil:
+					p.SetVisible(false)
+				default:
+					show(t)
+				}
+			})
+		}()
+	}
 	p.ConnectDestroy(func() { delete(shownPictures, key) })
 	control(p, click)
 	// It asks for the height that it would have at the full width of its row.

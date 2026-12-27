@@ -55,7 +55,8 @@ type todoView struct {
 	searchSw          *searchSwitch                     // the search field, or narrow, its button
 	feed              *feedView                         // under the list: what is new in the sources
 	current           string                            // the ID of the task whose session the window's tab shows
-	currentRow        gtk.Widgetter                     // its row (or frame) in the list
+	marks             map[string]gtk.Widgetter          // the rows (or frames) of the tasks, by ID
+	dots              map[string][]*gtk.Button          // the buttons of their sessions, by the session's ID
 	seek              string                            // the ID of a task to scroll to, while the list is drawn
 	seekRow           gtk.Widgetter                     // its row, once drawn
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
@@ -543,10 +544,13 @@ func (v *todoView) render() {
 	}
 	shown := fmt.Sprint(len(stale), v.kinds, back, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
 	if shown == v.shown {
+		if v.current != was {
+			v.markCurrent(was)
+		}
 		return
 	}
 	v.shown = shown
-	v.currentRow = nil
+	v.marks, v.dots = map[string]gtk.Widgetter{}, map[string][]*gtk.Button{}
 
 	at, typing := v.scroll.VAdjustment().Value(), v.composer != nil && v.composer.StateFlags()&gtk.StateFlagFocusWithin != 0
 	if v.body.StateFlags()&gtk.StateFlagFocusWithin != 0 {
@@ -632,7 +636,7 @@ func (v *todoView) render() {
 		v.composer.GrabFocusWithoutSelecting()
 		v.composer.SetPosition(-1)
 	}
-	cur := v.currentRow
+	cur := v.marks[v.current]
 	if v.current == was {
 		cur = nil // it is shown where it was: the list stays put
 	}
@@ -673,9 +677,26 @@ func (v *todoView) signature(text string, items []*todo.Item, checks []todo.Chec
 	}
 	shown += fmt.Sprint(t.Events(), t.Origins(), t.Priorities())
 	for c := range v.app.conversations() { // the sessions of tasks
-		shown += c.S.ID + c.taskShown
+		if id := t.TaskOf(c.S.ID); id != "" && c.pane != nil {
+			shown += "|" + c.S.ID + id
+		}
 	}
-	return shown + "@" + v.current
+	return shown
+}
+
+// markCurrent marks the task of the tab that shows now, instead of the one of the tab before.
+func (v *todoView) markCurrent(was string) {
+	if m := v.marks[was]; m != nil {
+		gtk.BaseWidget(m).RemoveCSSClass("todo-current")
+	}
+	m := v.marks[v.current]
+	if m == nil {
+		return
+	}
+	gtk.BaseWidget(m).AddCSSClass("todo-current")
+	if page, ok := v.scroll.Child().(*gtk.Viewport); ok {
+		page.ScrollTo(m, nil)
+	}
 }
 
 // shownAsk is something Claude asks, or a check of it, about a task (item: its ID) or none.
