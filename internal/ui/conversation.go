@@ -77,6 +77,7 @@ type Conversation struct {
 	loading      bool     // its history is being read
 	taskShown    string   // its taskState as the To Do lists last heard it
 	stick        bool     // stay at the bottom as messages come
+	placeAgain   bool     // the view moved while its rows were placed
 	unseen       bool     // something came below what is in view
 	down         *gtk.Button
 	texts        map[string]*textRow
@@ -161,16 +162,19 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 			if d := c.fromEnd; d > 0 && change == "upper" {
 				c.fromEnd = 0
 				adj.SetValue(adj.Upper() - d) // at once: in an idle call, the view would jump and come back
+				c.placeAgain = true
 				idle(c.stickAtEnd)
 			}
 			if c.stick {
 				c.toBottom() // at once, else a frame shows it further up: a session came in from its top
+				c.placeAgain = true
 				idle(c.toBottom)
 			}
 			c.showDown()
 			idle(c.showPinned)
 		})
 	}
+	c.placeInTime()
 	// As in Claude Code: a way back to the bottom, which says when something new is there.
 	c.down = gtk.NewButton()
 	c.down.SetCSSClasses([]string{"pill", "conv-down"})
@@ -741,6 +745,29 @@ func (c *Conversation) showDown() {
 		c.down.SetLabel("↓  Scroll to bottom")
 		c.down.RemoveCSSClass("conv-down-new")
 	}
+}
+
+// placeInTime has the rows placed again before they are painted, when the view moved while they
+// were placed. GTK tells of a new height only after it placed them, by the old position, and
+// drops the request to do it again: they were painted there, and jumped to the end after.
+func (c *Conversation) placeInTime() {
+	var clock *gdk.FrameClock
+	var layout glib.SignalHandle
+	c.scroll.ConnectMap(func() {
+		clock = gdk.BaseFrameClock(c.scroll.FrameClock())
+		layout = clock.ConnectLayout(func() { // after GTK's own, which goes on while there is more to place
+			if c.placeAgain {
+				c.placeAgain = false
+				gtk.BaseWidget(c.scroll.Child()).QueueAllocate()
+			}
+		})
+	})
+	c.scroll.ConnectUnmap(func() {
+		if clock != nil {
+			clock.HandlerDisconnect(layout)
+			clock = nil
+		}
+	})
 }
 
 func (c *Conversation) toBottom() {
