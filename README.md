@@ -129,6 +129,13 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
 
 **Other computers**: use the Claude sessions of another computer on your network. There, in the Preferences, turn on **Keep sessions running** and **Let other devices connect**, choose **Pair a Device…** and copy the link. Here, choose **Add a Computer…** in the Preferences and paste it. Its sessions are then in Running, and in Open a Session once you choose the computer next to the search. A tab of one says which computer it is on. What you do in it shows on both.
 
+**Only the server**: a computer without a screen, or without GTK, needs just `terminus-server`: one file, for any Linux (x86-64, ARM64) or Mac. Get `terminus-server-<system>-<processor>` from [Releases](https://github.com/pies/claude-terminus/releases), or build it with `./build-server.sh`, which needs Go only. Claude Code has to be installed there, and logged in. Then, there, without `sudo`:
+
+    chmod +x terminus-server-linux-x86_64
+    ./terminus-server-linux-x86_64 install
+
+This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
+
 - Closing such a tab leaves the session as it is; **✕** in Running closes it. If the connection is lost, the session goes on there, and the tab catches up later.
 - The files stay there: names of files are no links here, and `/memory`, `/login` and what opens a terminal work only on the computer itself. A session you start from here has no AWS vault and no Terminus MCP.
 - A paired device can do what you can do there, commands too. The connection is encrypted (TLS), and each side knows the other by what they exchanged when they were paired. Only addresses of local networks and VPNs get an answer.

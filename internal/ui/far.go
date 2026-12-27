@@ -167,6 +167,7 @@ type far struct {
 	shells map[int]*shellRow
 	first  bool        // the first update came
 	card   func()      // takes the card away that says claude stopped
+	away   bool        // that card says that there is no connection
 	order  chan func() // calls go to the server in the order they were made
 }
 
@@ -295,7 +296,7 @@ func (f *far) stopped(title, text string) {
 func (f *far) unstop() {
 	if f.card != nil {
 		f.card()
-		f.card = nil
+		f.card, f.away = nil, false
 	}
 }
 
@@ -485,7 +486,7 @@ func (f *far) AssistantText(id, text string, w bool) { f.c.AssistantText(id, tex
 func (f *far) Said(id string, t *server.Text)        { f.c.said(id, t.Text, t.Time, t.Whole) }
 
 func (f *far) Reset() {
-	f.shells, f.card, f.c.running = map[int]*shellRow{}, nil, nil
+	f.shells, f.card, f.away, f.c.running = map[int]*shellRow{}, nil, false, nil
 	f.c.Reset()
 }
 

@@ -271,6 +271,9 @@ func (l *link) again() {
 					f.offline(err)
 				case over:
 					f.unstop()
+					if f.first && f.c.proc == nil { // as it was before
+						f.stopped("Claude stopped.", "")
+					}
 					f.open()
 				}
 			})
@@ -302,19 +305,17 @@ func (l *link) eachTab(do func(*far)) {
 func (f *far) offline(err error) {
 	c := f.c
 	gone := errors.Is(err, errRemoved)
-	if gone {
-		f.unstop()
-	}
-	if c.closed || f.card != nil {
+	if c.closed || f.away && !gone {
 		return
 	}
+	f.unstop()
 	c.loading = false
 	text := err.Error() + "."
 	if !gone {
 		text += " This is tried again and again."
 	}
 	r := c.card("No connection to "+c.computer.Name, wrapped(text, "dim-label"), "Try Now", f.link.retry)
-	f.card = func() { c.list.Remove(r) }
+	f.card, f.away = func() { c.list.Remove(r) }, true
 }
 
 // --- in the Preferences -------------------------------------------------------------------
@@ -413,7 +414,7 @@ func (g *computersGroup) remove(c *computer) {
 
 // add asks for the link of the other computer; problem is what was wrong with the last one.
 func (g *computersGroup) add(problem string) {
-	text := "On the other computer, open Claude Terminus' Preferences, turn on “Let other devices connect”, choose “Pair a Device…” and copy the link. Paste it here."
+	text := "On the other computer, open Claude Terminus' Preferences, turn on “Let other devices connect”, choose “Pair a Device…” and copy the link. Without the app there: terminus-server pair. Paste the link here."
 	if problem != "" {
 		text = problem + "."
 	}

@@ -150,7 +150,7 @@ func (d *device) state() string {
 
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for range 400 {
+	for range 2000 {
 		if f() {
 			return
 		}

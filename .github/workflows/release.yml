@@ -44,9 +44,17 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
-        run: go test ./internal/...
+        run: go test ./internal/... ./cmd/...
       - name: Build
         run: ./build.sh -trimpath -ldflags=-s -o claude-terminus .
+      - name: Build the server without the app, for every kind of computer
+        if: matrix.arch == 'x86_64'
+        run: ./build-server.sh dist
+      - uses: actions/upload-artifact@v5
+        if: matrix.arch == 'x86_64'
+        with:
+          name: server
+          path: dist/terminus-server-*
       - name: Pack
         run: |
           dir=claude-terminus-linux-${{ matrix.arch }}
@@ -79,7 +87,7 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           awk -v v="## $version" '$0 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz dist/*.zip
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$version" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/terminus-server-*
       - name: The latest build from main
         if: github.ref == 'refs/heads/main'
         run: |
@@ -88,4 +96,4 @@ jobs:
           git push -f origin refs/tags/latest
           gh release create latest --verify-tag --prerelease --title "Latest build" \
             --notes "Built from ${GITHUB_SHA::7} on main. Every push to main replaces it. What it has: [CHANGELOG.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CHANGELOG.md)." \
-            dist/*.tar.gz dist/*.zip
+            dist/*.tar.gz dist/*.zip dist/terminus-server-*

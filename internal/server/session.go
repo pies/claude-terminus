@@ -407,6 +407,9 @@ func (h *Session) exited(code int, stderr string) {
 	if s := strings.TrimSpace(stderr); s != "" {
 		text += ": " + s
 	}
+	if code == 127 { // the login shell found no claude
+		text = "Claude Code isn't installed on this computer, or isn't on the login shell's PATH. Install it from https://claude.com/claude-code, then start again"
+	}
 	view{h}.Note(text, code != 0)
 	h.end()
 }

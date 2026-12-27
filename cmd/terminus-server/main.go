@@ -1,11 +1,249 @@
-// Terminus-server runs Claude sessions without a window, for the apps that connect to it. On a
-// computer with the desktop app, "claude-terminus serve" is the same.
+// Terminus-server runs Claude sessions without a window, for the apps that connect to it. It needs
+// no GTK: with it alone, a computer without the desktop app is set up and paired from a terminal.
+// On a computer with the desktop app, "claude-terminus serve" is the same server.
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
+	"slices"
+	"strings"
+	"time"
 
+	"github.com/skip2/go-qrcode"
+
+	"claude-terminus/internal/bugs"
+	"claude-terminus/internal/claude"
 	"claude-terminus/internal/server"
 )
 
-func main() { os.Exit(server.Run()) }
+const usage = `terminus-server runs Claude sessions on this computer for Claude Terminus on another one.
+
+  terminus-server install      start it now and with the computer, and pair the first device
+  terminus-server pair         a link to pair another device with
+  terminus-server devices      the paired devices
+  terminus-server remove NAME  a device can't connect any more
+  terminus-server status       whether it runs, and on what port
+  terminus-server uninstall    stop it, and don't start it any more
+  terminus-server serve        run it here, until Ctrl+C
+
+"install" again updates it. It waits for sessions that work: --now stops them instead.
+`
+
+func main() {
+	words := os.Args[1:]
+	if len(words) == 0 {
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	if words[0] == "serve" {
+		os.Exit(server.Run())
+	}
+	if err := run(words, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "terminus-server: "+err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(words []string, out io.Writer) error {
+	now := slices.Contains(words, "--now")
+	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
+	name := strings.Join(words[1:], " ")
+	if name != "" && words[0] != "remove" {
+		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
+	}
+	switch words[0] {
+	case "install":
+		return install(out, now)
+	case "uninstall":
+		return uninstall(out)
+	case "pair":
+		return pair(out)
+	case "devices":
+		return devices(out)
+	case "remove":
+		return remove(out, name)
+	case "status":
+		return status(out)
+	case "version", "--version":
+		fmt.Fprintln(out, bugs.Version())
+	case "help", "--help", "-h":
+		fmt.Fprint(out, usage)
+	default:
+		return fmt.Errorf("there is no command %q. See terminus-server help", words[0])
+	}
+	return nil
+}
+
+var errNone = errors.New("the server doesn't run. Start it with: terminus-server install")
+
+// connect connects to the server that runs on this computer, which can be the desktop app's.
+func connect() (*server.Client, error) {
+	c, err := net.Dial("unix", server.Socket())
+	if err != nil {
+		return nil, errNone
+	}
+	return server.Connect(c, func(*server.Update, *server.Overview) {}, func() {})
+}
+
+func ask(c server.Call) (*server.Reply, error) {
+	k, err := connect()
+	if err != nil {
+		return nil, err
+	}
+	defer k.Close()
+	return k.Call(c)
+}
+
+func network(c server.Call) (*server.Network, error) {
+	r, err := ask(c)
+	if err != nil {
+		return nil, err
+	}
+	if r.Network == nil {
+		return nil, errors.New("the server that runs is too old: update it")
+	}
+	return r.Network, nil
+}
+
+// reachable turns the network on, and waits until other devices can connect.
+func reachable() (n *server.Network, err error) {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		if n, err = network(server.Call{Do: "network"}); err != nil {
+			continue // it is starting
+		}
+		if !n.On {
+			n, err = network(server.Call{Do: "network", Text: "on"})
+		}
+		if err == nil && n.On && n.Error == "" {
+			return n, nil
+		}
+	}
+	if err == nil {
+		err = errors.New("other devices can't connect: " + n.Error)
+	}
+	return nil, err
+}
+
+// pair prints a link to pair a device with, and waits until one did.
+func pair(out io.Writer) error {
+	if err := runs(); err != nil {
+		return err
+	}
+	before, err := reachable()
+	if err != nil {
+		return err
+	}
+	r, err := ask(server.Call{Do: "pair"})
+	if err != nil {
+		return err
+	}
+	if code, err := qrcode.New(r.Link, qrcode.Low); err == nil {
+		fmt.Fprintln(out, code.ToSmallString(false))
+	}
+	fmt.Fprintf(out, "On the other computer: Claude Terminus > Preferences > Add a Computer…, and paste this link.\n"+
+		"It works once, for 10 minutes. Who has it can use this computer: don't share it.\n\n%s\n\n", r.Link)
+	fmt.Fprintf(out, "Waiting for the device (Ctrl+C stops waiting; the link stays good)…\n")
+	for end := time.Now().Add(10 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+		n, err := network(server.Call{Do: "network"})
+		if err != nil {
+			return err
+		}
+		for _, d := range n.Devices {
+			if !slices.ContainsFunc(before.Devices, func(o server.Device) bool { return o.ID == d.ID }) {
+				fmt.Fprintf(out, "Paired with %s.\n", d.Name)
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("no device came. If the other one can't reach this computer, a firewall may have to let port %d in", before.Port)
+}
+
+func runs() error {
+	k, err := connect()
+	if err != nil {
+		return err
+	}
+	k.Close()
+	return nil
+}
+
+func devices(out io.Writer) error {
+	n := server.SavedNetwork()
+	if now, err := network(server.Call{Do: "network"}); err == nil {
+		n = now
+	}
+	if len(n.Devices) == 0 {
+		fmt.Fprintln(out, "No device is paired. Pair one with: terminus-server pair")
+	}
+	for _, d := range n.Devices {
+		when := "last connected " + claude.Ago(d.Seen)
+		if d.Here {
+			when = "connected"
+		}
+		fmt.Fprintf(out, "%s  (%s, %s)\n", d.Name, d.ID, when)
+	}
+	return nil
+}
+
+func remove(out io.Writer, name string) error {
+	if name == "" {
+		return errors.New("which device? See terminus-server devices")
+	}
+	n, err := network(server.Call{Do: "network"})
+	if err != nil {
+		return err
+	}
+	d, err := named(n.Devices, name)
+	if err != nil {
+		return err
+	}
+	if _, err := network(server.Call{Do: "unpair", Text: d.ID}); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Removed %s.\n", d.Name)
+	return nil
+}
+
+// named finds a device by its name or, if several have that, its ID.
+func named(all []server.Device, name string) (found server.Device, err error) {
+	count := 0
+	for _, d := range all {
+		if d.ID == name {
+			return d, nil
+		}
+		if strings.EqualFold(d.Name, name) {
+			found = d
+			count++
+		}
+	}
+	switch count {
+	case 0:
+		return found, fmt.Errorf("no device is called %q. See terminus-server devices", name)
+	case 1:
+		return found, nil
+	}
+	return found, fmt.Errorf("%d devices are called %q: use the ID that terminus-server devices shows", count, name)
+}
+
+func status(out io.Writer) error {
+	n, err := network(server.Call{Do: "network"})
+	if err != nil {
+		return err
+	}
+	switch {
+	case !n.On:
+		fmt.Fprintln(out, "It runs. Other devices can't connect: that is turned off. Turn it on with: terminus-server pair")
+	case n.Error != "":
+		fmt.Fprintf(out, "It runs. Other devices can't connect: %s.\n", n.Error)
+	default:
+		fmt.Fprintf(out, "It runs. Other devices can connect on port %d.\n", n.Port)
+	}
+	if !serviceOn() {
+		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")
+	}
+	return devices(out)
+}
