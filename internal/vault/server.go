@@ -3,14 +3,19 @@ package vault
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"claude-terminus/internal/claude"
 )
 
 const patience = 2 * time.Minute // a request waits this long for the user
@@ -21,6 +26,7 @@ type Server struct {
 	changed func()
 	token   string
 	addr    string
+	listen  net.Listener
 
 	mu     sync.Mutex
 	vaults map[string]*Vault // by command
@@ -28,13 +34,39 @@ type Server struct {
 	here   bool
 }
 
+// address is where sessions ask, and what they show for it.
+type address struct{ Addr, Token string }
+
+// listen takes the address of last time: sessions that outlive the app know no other one.
+func listen(file string) (net.Listener, address, error) {
+	var at address
+	if claude.ReadJSON(file, &at) && at.Token != "" && strings.HasPrefix(at.Addr, "127.0.0.1:") {
+		if l, err := net.Listen("tcp", at.Addr); err == nil {
+			return l, at, nil
+		}
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, at, err
+	}
+	at = address{l.Addr().String(), rand.Text()}
+	data, err := json.Marshal(at)
+	if err == nil {
+		err = claude.WriteFile(file, data, 0o600)
+	}
+	if err != nil {
+		slog.Warn("sessions that outlive the app will lose AWS", "error", err)
+	}
+	return l, at, nil
+}
+
 // NewServer keeps a log in dir. changed is called from any goroutine.
 func NewServer(dir string, changed func()) (*Server, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, at, err := listen(filepath.Join(dir, "aws-address.json"))
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{dir: dir, changed: changed, token: rand.Text(), addr: l.Addr().String(),
+	s := &Server{dir: dir, changed: changed, token: at.Token, addr: at.Addr, listen: l,
 		vaults: map[string]*Vault{}, byPath: map[string]*Vault{}}
 	go http.Serve(l, s)
 	return s, nil
@@ -55,7 +87,7 @@ func (s *Server) Vault(text string) *Vault {
 	v := newVault(c, s.dir, s.changed)
 	v.present = s.here
 	s.vaults[text] = v
-	s.byPath[fmt.Sprintf("/%d", len(s.byPath)+1)] = v
+	s.byPath[fmt.Sprintf("/%x", sha256.Sum256([]byte(text)))[:17]] = v // the same after a restart
 	return v
 }
 
@@ -86,6 +118,7 @@ func (s *Server) SetPresent(on bool) {
 }
 
 func (s *Server) Stop() {
+	s.listen.Close() // for the next start to have the address
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range s.vaults {

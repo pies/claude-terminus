@@ -238,3 +238,34 @@ func TestPassphrase(t *testing.T) {
 		t.Errorf("%+v", st)
 	}
 }
+
+// Sessions can outlive the app: after its restart they find it at the same address. A second app
+// at the same time has one of its own.
+func TestSameAddress(t *testing.T) {
+	dir := t.TempDir()
+	env := func(s *Server) string { return strings.Join(s.Env(s.Vault("aws-vault exec work")), " ") }
+	a, err := NewServer(dir, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Vault("aws-vault exec other") // the order doesn't matter
+	was := env(a)
+	b, err := NewServer(dir, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env(b) == was {
+		t.Error("two at one address")
+	}
+	b.Stop()
+	c, err := NewServer(dir, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env(c) != env(b) {
+		t.Errorf("%s, and before %s", env(c), env(b))
+	}
+	if st, err := os.Stat(filepath.Join(dir, "aws-address.json")); err != nil || st.Mode().Perm() != 0o600 {
+		t.Error("others can read it", err)
+	}
+}
