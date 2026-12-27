@@ -2,6 +2,7 @@
 
 ## 1.2.4
 
+- `terminus debug` shows what the running app uses memory and CPU for: `status` (also the tabs with their size, and when the window froze), `cpu`, `heap`, `widgets`, `stacks` and `gtk`. It answers while the window is frozen, too. The log notes each time the window stands still for more than a quarter of a second, and what it was doing (not on a Mac).
 - Much less memory in long runs (it could reach 4 GB in days). Each redraw of To Do kept the old rows, about 1 MB with 70 tasks; closed tabs, tool calls and pictures were kept too, and each picture in a conversation was held at full size for its thumbnail. All of that is freed now, and free memory goes back to the system. The log has the app's memory once an hour.
 - Going to a tab with a long conversation is fast again: with 1,700 messages it took half a second to a second, now about 50 ms. A tab shows the latest 150 to 200 messages; "Show earlier messages" at the top brings back more, and Ctrl+F searches all of them.
 - Tool windows: the places to move one to have clearer names ("Right Sidebar, Lower" and "Bottom Panel, Right" were "Right Bottom" and "Bottom Right"), and a small picture of each.

@@ -1,66 +1,86 @@
 package ui
 
+/*
+#cgo pkg-config: gtk4
+#include <gtk/gtk.h>
+
+static int widgets_in(guintptr p) {
+	GtkWidget *w = GTK_WIDGET((gpointer) p);
+	int n = 1;
+	for (GtkWidget *c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) n += widgets_in((guintptr) c);
+	return n;
+}
+*/
+import "C"
+
 import (
+	"fmt"
 	"log/slog"
-	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
-	"runtime/pprof"
-	"syscall"
+	"strings"
 	"time"
 
+	"github.com/diamondburned/gotk4/pkg/core/glib"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
 	"claude-terminus/internal/bugs"
+	"claude-terminus/internal/claude"
+	"claude-terminus/internal/inspect"
 )
 
-// watchMemory gives freed memory back to the system every few minutes (C's allocator keeps it
-// otherwise: hundreds of megabytes after some tabs were closed), and logs once an hour how much
-// the app has. `pkill -USR1 -x claude-terminus` writes what Go keeps to reports/heap.pprof, for
-// `go tool pprof`; with GOTK4_DEBUG=profile-objects also the widgets, to reports/widgets.txt.
-func watchMemory() {
+// watchUse gives freed memory back to the system every few minutes (C's allocator keeps it
+// otherwise: hundreds of megabytes after some tabs were closed), logs once an hour how much
+// the app has, notes when the window freezes, and answers `terminus debug`.
+func (a *App) watchUse() {
+	about := inspect.App{Version: bugs.Version(), Dir: bugs.Dir(), CMemory: func() int { return cMemory() >> 20 },
+		UI: func(answer func(string)) { idle(func() { answer(a.sizes()) }) }}
+	if err := inspect.Serve(inspect.Socket(claude.StateHome()), about); err != nil {
+		slog.Warn("terminus debug will not work", "error", err)
+	}
+	watchFreezes()
 	go func() {
-		ask := make(chan os.Signal, 1)
-		signal.Notify(ask, syscall.SIGUSR1)
 		tick := time.NewTicker(5 * time.Minute)
 		for n := 1; ; n++ {
-			select {
-			case <-tick.C:
-				giveBack()
-				if n%12 == 0 {
-					logMemory()
-				}
-			case <-ask:
-				writeMemory()
+			<-tick.C
+			giveBack()
+			if n%12 == 0 {
+				about.LogMemory()
 			}
 		}
 	}()
 }
 
-func logMemory() {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	slog.Info("memory", "go_mb", m.HeapAlloc>>20, "go_objects", m.HeapObjects, "c_mb", cMemory())
+// sizes are the tabs of each window with how much is in them.
+func (a *App) sizes() string {
+	var b strings.Builder
+	for _, w := range a.windows {
+		fmt.Fprintf(&b, "Window %q: %d widgets\n   rows  hidden  widgets\n", w.Title(), widgetsIn(w))
+		for _, t := range w.tabs() {
+			rows, hidden, name := "", "", t.Label()
+			if c, ok := t.(*Conversation); ok {
+				rows, hidden = fmt.Sprint(c.rowCount()), fmt.Sprint(max(0, c.from-1))
+			} else {
+				name = filepath.Base(name)
+			}
+			fmt.Fprintf(&b, "%7s %7s %8d  %s\n", rows, hidden, widgetsIn(t), name)
+		}
+	}
+	return b.String()
 }
 
-func writeMemory() {
-	for range 3 { // widgets take a few rounds: each frees what it kept
-		runtime.GC()
-		time.Sleep(200 * time.Millisecond)
-	}
-	logMemory()
-	write := func(profile, name string, debug int) {
-		p := pprof.Lookup(profile)
-		if p == nil {
-			return
+// widgetsIn counts a widget and all that are in it. In C: it makes no Go objects for them.
+func widgetsIn(w gtk.Widgetter) int {
+	n := int(C.widgets_in(C.guintptr(glib.InternObject(w).Native())))
+	runtime.KeepAlive(w)
+	return n
+}
+
+func (c *Conversation) rowCount() (n int) {
+	if last := c.list.LastChild(); last != nil {
+		if r, ok := last.(*gtk.ListBoxRow); ok {
+			n = r.Index() + 1
 		}
-		f, err := os.OpenFile(filepath.Join(bugs.Dir(), name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-		if err != nil {
-			slog.Error("memory", "error", err)
-			return
-		}
-		defer f.Close()
-		p.WriteTo(f, debug)
 	}
-	write("heap", "heap.pprof", 0)
-	write("gotk4-object-box", "widgets.txt", 1)
+	return n
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/inspect"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/ui"
 )
@@ -28,7 +29,8 @@ var changelog string
 func main() {
 	// "terminus todo …" reads and changes the To Do list, and "terminus mcp" is the Terminus
 	// MCP server the app starts with its sessions; neither needs GTK. They
-	// come first: the app's variables (CLAUDE_TERMINUS_…) are for them.
+	// come first: the app's variables (CLAUDE_TERMINUS_…) are for them. "terminus debug" asks
+	// the running app what it uses memory and CPU for.
 	if len(os.Args) > 1 && os.Args[1] == "todo" {
 		cwd, _ := os.Getwd()
 		os.Exit(todo.CLI(os.Args[2:], cwd, os.Stdout, os.Stderr))
@@ -40,6 +42,9 @@ func main() {
 			os.Exit(1)
 		}
 		os.Exit(0)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "debug" {
+		os.Exit(inspect.CLI(os.Args[2:], inspect.Socket(claude.StateHome()), os.Stdout, os.Stderr))
 	}
 	// Started from a Claude Code session, its variables would change how ours behave.
 	for _, kv := range os.Environ() {

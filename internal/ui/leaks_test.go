@@ -1,0 +1,223 @@
+package ui
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"claude-terminus/internal/claude"
+	"claude-terminus/internal/todo"
+)
+
+// TestLeaks makes and throws away what comes and goes in a long run, and fails when memory
+// stays behind. It opens windows and takes a while, so it runs only when asked for:
+//
+//	TERMINUS_LEAKS=1 go test ./internal/ui -run 'TestLeaks/todo' -v
+//
+func TestLeaks(t *testing.T) {
+	if os.Getenv("TERMINUS_LEAKS") == "" {
+		t.Skip("set TERMINUS_LEAKS=1 to run it; it needs a display")
+	}
+	// Nothing of the user's, and no Claude Code.
+	home := t.TempDir()
+	for _, v := range []string{"HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
+		t.Setenv(v, home)
+	}
+	before := claude.Home
+	claude.Home = home
+	defer func() { claude.Home = before }()
+	t.Setenv("PATH", "")
+	t.Setenv("TERMINUS_NO_FEED", "1")
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	application := adw.NewApplication("local.pies.ClaudeTerminusLeaks", gio.ApplicationNonUnique)
+	if err := application.Register(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(application)
+	a.style = NewStyle()
+	addIcons()
+	win := gtk.NewWindow()
+	win.SetDefaultSize(1100, 800)
+	tabs := adw.NewTabView()
+	win.SetChild(tabs)
+	c := NewConversation("leaks", home, "", "", false)
+	tabs.Append(c)
+	win.Present()
+	spin(400 * time.Millisecond)
+
+	const words = "Some **bold** text with `code` and a [link](https://example.com) that goes on for a while. "
+	shown := func(w gtk.Widgetter) { // in the conversation, for a moment
+		c.list.Append(w)
+		spin(3 * time.Millisecond)
+	}
+	gone := func(w gtk.Widgetter) {
+		c.list.Remove(w)
+		takeApart(w)
+	}
+	tool := func() *toolRow {
+		return newToolRow(&claude.Activity{ID: "t", Name: "Bash", Time: "12:00", Input: claude.Args{"command": "ls -la"},
+			Text: strings.Repeat("a line of output\n", 60)}, home)
+	}
+	n := 0
+	var list *todoView
+	for _, test := range []struct {
+		name string
+		step func()
+	}{
+		{"text", func() {
+			r := newTextRow(strings.Repeat(words, 5), home, "12:00")
+			shown(r)
+			gone(r)
+		}},
+		{"tool", func() {
+			r := tool()
+			shown(r)
+			gone(r)
+		}},
+		{"opentool", func() {
+			r := tool()
+			c.list.Append(r)
+			r.expander.SetExpanded(true)
+			spin(3 * time.Millisecond)
+			gone(r)
+		}},
+		{"picture", func() {
+			n++
+			r := userRow("look", []string{testPicture(n)}, home)
+			shown(r)
+			gone(r)
+		}},
+		{"bar", func() {
+			c.S.Turns++
+			c.S.ContextUsed += 1000
+			c.bar.update()
+			spin(time.Millisecond)
+		}},
+		{"conversation", func() {
+			n++
+			d := NewConversation(fmt.Sprint("leaks", n), home, "", "", false)
+			for range 5 {
+				d.addPrompt("Do it", nil)
+				d.add(newTextRow(words, home, "12:00"))
+				d.add(tool())
+			}
+			closeTab(tabs, d, func() { d.Close() })
+		}},
+		{"file", func() {
+			path := filepath.Join(home, "main.go")
+			os.WriteFile(path, []byte("package main\n\n"+strings.Repeat("func f() { println(1) }\n", 300)), 0o600)
+			f := newFileView(path, home)
+			closeTab(tabs, f, func() { (&Window{app: a}).drop(f) })
+		}},
+		{"todo", func() {
+			if list == nil {
+				todo.SetFile(filepath.Join(home, "todo.md"))
+				for i := range 30 {
+					text := fmt.Sprintf("Task %d | Its details, https://example.com/%d", i, i)
+					if todo.CLI([]string{"add", text}, home, io.Discard, os.Stderr) != 0 {
+						t.Fatal("no task was added")
+					}
+				}
+				w := a.newWindow()
+				if list = w.newTodoView(); list == nil {
+					t.Fatal("no To Do list")
+				}
+				w.SetContent(list)
+				w.Present()
+				spin(300 * time.Millisecond)
+				if n := widgetsIn(list.body); n < 150 {
+					t.Fatalf("To Do shows no tasks: %d widgets", n)
+				}
+			}
+			list.shown = "" // else it sees that nothing changed
+			list.render()
+			spin(10 * time.Millisecond)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			run := func(d time.Duration) (times int) {
+				for end := time.Now().Add(d); time.Now().Before(end); times++ {
+					test.step()
+				}
+				spin(1200 * time.Millisecond) // closed tabs are taken apart after a second
+				return times
+			}
+			run(3 * time.Second) // caches fill up
+			objects, inC := settled()
+			// C's caches go on growing for a while, a leak doesn't stop: it is in every part.
+			for part := range 7 {
+				times := run(4 * time.Second)
+				objects2, inC2 := settled()
+				perObjects, perC := float64(objects2-objects)/float64(times), float64(inC2-inC)/float64(times)
+				t.Logf("%d times, each leaves %.1f Go objects and %.1f KB in C", times, perObjects, perC/1024)
+				if perObjects < leakObjects && perC < leakBytes {
+					return
+				}
+				if part == 6 {
+					t.Error("a leak: `terminus debug heap` and `terminus debug widgets` help to find what holds it")
+				}
+				objects, inC = objects2, inC2
+			}
+		})
+	}
+}
+
+// What each round may leave: the numbers are never quite still.
+const (
+	leakObjects = 30
+	leakBytes   = 4 << 10
+)
+
+func spin(d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		if !glib.MainContextDefault().Iteration(false) {
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+// settled is the memory in use once what can go is gone: a widget takes some rounds.
+func settled() (objects, inC int64) {
+	for range 6 {
+		runtime.GC()
+		spin(60 * time.Millisecond)
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapObjects), int64(cMemory())
+}
+
+func closeTab(tabs *adw.TabView, w gtk.Widgetter, closed func()) {
+	page := tabs.Append(w)
+	tabs.SetSelectedPage(page)
+	spin(60 * time.Millisecond)
+	tabs.ClosePage(page)
+	closed()
+	spin(20 * time.Millisecond)
+}
+
+func testPicture(n int) string {
+	m := image.NewGray(image.Rect(0, 0, 400, 300))
+	for i := range m.Pix {
+		m.Pix[i] = uint8(i * n)
+	}
+	var b bytes.Buffer
+	png.Encode(&b, m)
+	return base64.StdEncoding.EncodeToString(b.Bytes())
+}

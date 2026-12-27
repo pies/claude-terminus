@@ -150,6 +150,23 @@ When the app is updated, running sessions get the new tools without a restart. O
 
 The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeTerminus/Status`), for example for a top bar extension (the author's own isn't published).
 
+## When it is slow or big
+
+`terminus debug` asks the running app what it uses memory and CPU for, also while its window is frozen:
+
+| | |
+|---|---|
+| `terminus debug` | memory, CPU, the latest freezes of the window, and each tab with its number of rows and widgets |
+| `terminus debug cpu 10` | where the time goes in the next 10 seconds: do what is slow meanwhile |
+| `terminus debug heap` | what Go keeps in memory, by where it was made |
+| `terminus debug widgets` | the GTK objects that Go keeps; start the app with `GOTK4_DEBUG=profile-objects` for it |
+| `terminus debug stacks` | what all goroutines do now |
+| `terminus debug gtk` | what the window's thread does now, in GTK too; needs `gdb` (on a Mac, it uses `sample`) |
+
+The summaries of `cpu`, `heap` and `widgets` need Go. `~/.local/state/claude-terminus/reports/log` has the memory of each hour, and each time the window stood still for more than a quarter of a second (not on a Mac).
+
+`TERMINUS_LEAKS=1 go test ./internal/ui -run TestLeaks -v` opens and closes tabs, tool calls, pictures and the To Do list many times, and fails if memory stays behind. It opens a window, and takes some minutes.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

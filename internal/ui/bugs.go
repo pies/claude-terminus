@@ -44,7 +44,7 @@ func (a *App) watchBugs() {
 	bugs.Paused = menuOpen
 	watchMenus()
 	bugs.WatchLoop()
-	watchMemory()
+	a.watchUse()
 }
 
 // showProblems tells what happened in the last run.
