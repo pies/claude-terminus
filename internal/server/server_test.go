@@ -166,11 +166,14 @@ func shows(t *testing.T, want string, all ...*device) {
 	}
 }
 
+var lastServer *Server // of setUp
+
 // setUp gives a server with one new session, its claude (once started) and where to connect.
 func setUp(t *testing.T) (f *fake, path string) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	f = &fake{}
 	s := New()
+	lastServer = s
 	s.start = func(o claude.Options, say func(*claude.Message), exit func(int, string)) (Runner, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

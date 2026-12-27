@@ -206,9 +206,15 @@ func (a *App) showPreferences() {
 	keep.SetTitle("Keep sessions running (experimental)")
 	keep.SetSubtitle("Claude goes on when you close a window or the app. For tabs opened from now on")
 	keep.SetActive(keepSetting)
-	keep.NotifyProperty("active", func() { setKeepRunning(keep.Active()); a.Save() })
+	devices := newDevicesGroup(w)
+	keep.NotifyProperty("active", func() {
+		setKeepRunning(keep.Active())
+		a.Save()
+		devices.keepChanged()
+	})
 	sessions.Add(keep)
 	page.Add(sessions)
+	page.Add(devices.PreferencesGroup)
 	page.Add(list)
 	links := adw.NewPreferencesGroup()
 	links.SetTitle("Links")
@@ -220,10 +226,15 @@ func (a *App) showPreferences() {
 	d := adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
-	d.SetContentHeight(620)
+	d.SetContentHeight(840)
 	d.Add(page)
-	d.ConnectClosed(w.refocus)
+	devices.over = d
+	d.ConnectClosed(func() {
+		devices.gone = true
+		w.refocus()
+	})
 	d.Present(w)
+	devices.follow()
 }
 
 // newModes are the permission modes a new tab can start in.

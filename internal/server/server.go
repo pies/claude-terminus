@@ -26,6 +26,7 @@ type Server struct {
 	mu       sync.Mutex
 	sessions []*Session
 	closed   bool
+	net      *network
 
 	newsMu sync.Mutex
 	limits map[string][]claude.Limit // by account
@@ -33,7 +34,9 @@ type Server struct {
 }
 
 func New() *Server {
-	return &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
+	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
+	s.net = newNetwork(s, filepath.Join(claude.StateHome(), "claude-terminus", "network"))
+	return s
 }
 
 // Socket is where the apps on this computer find the server.
@@ -76,6 +79,7 @@ func (s *Server) Serve(l net.Listener) error {
 
 // Close stops all sessions and waits for their end.
 func (s *Server) Close() {
+	s.net.close()
 	s.mu.Lock()
 	all := s.sessions
 	s.sessions, s.closed = nil, true
@@ -268,10 +272,48 @@ type conn struct {
 	// watched has, for each session the client watches, what ends that.
 	watched map[string]chan struct{}
 	follows chan struct{} // ends following the overview; nil if it doesn't
+	device  bool          // another one, not an app on this computer
+}
+
+// serveDevice serves a connection from the network, once it has said who it is.
+func (s *Server) serveDevice(c net.Conn) {
+	known := sync.OnceFunc(func() { <-s.net.strange })
+	defer known()
+	c.SetDeadline(time.Now().Add(greetTime)) // for the TLS handshake too
+	k := &conn{s: s, c: c, watched: map[string]chan struct{}{}, device: true}
+	defer s.net.gone(k)
+	k.serve(func() {
+		known()
+		c.SetDeadline(time.Time{})
+	})
 }
 
 func (s *Server) serve(c net.Conn) {
 	k := &conn{s: s, c: c, watched: map[string]chan struct{}{}}
+	k.serve(func() {})
+}
+
+// readLine reads up to the next line's end, and fails if that is further than most.
+func readLine(in *bufio.Reader, most int) ([]byte, error) {
+	var line []byte
+	for {
+		part, err := in.ReadSlice('\n')
+		if len(line)+len(part) > most {
+			return nil, bufio.ErrTooLong
+		}
+		if err == nil && line == nil {
+			return part, nil // good until the next read
+		}
+		line = append(line, part...)
+		if err != bufio.ErrBufferFull {
+			return line, err
+		}
+	}
+}
+
+// serve answers the client; greeted is called once it said hello as it should.
+func (k *conn) serve(greeted func()) {
+	s, c := k.s, k.c
 	defer func() {
 		for _, stop := range k.watched {
 			close(stop)
@@ -281,28 +323,52 @@ func (s *Server) serve(c net.Conn) {
 		}
 		c.Close()
 	}()
-	lines := bufio.NewScanner(c)
-	lines.Buffer(make([]byte, 0, 64<<10), maxCall)
-	greeted := false
-	for lines.Scan() {
+	in := bufio.NewReaderSize(c, 64<<10)
+	known, most := false, maxCall
+	if k.device {
+		most = maxGreeting
+	}
+	for {
+		line, err := readLine(in, most)
+		if err != nil {
+			return
+		}
 		var call Call
-		if json.Unmarshal(lines.Bytes(), &call) != nil {
+		if json.Unmarshal(line, &call) != nil {
 			return // not one of our clients
 		}
-		if !greeted {
+		if !known {
 			if call.Do != "hello" || call.Protocol != Protocol {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			greeted = true
-			k.send(Reply{ID: call.ID, Protocol: Protocol, Build: s.build})
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build}
+			if k.device {
+				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
+					k.send(Reply{ID: call.ID, Error: err.Error()})
+					return
+				}
+			}
+			known, most = true, maxCall
+			greeted()
+			if k.send(hello) != nil {
+				return
+			}
 			continue
+		}
+		if k.device {
+			if err := call.fromDevice(); err != nil {
+				if k.answer(&call, Reply{}, err) != nil {
+					return
+				}
+				continue
+			}
 		}
 		if k.slow(&call) {
 			continue
 		}
 		var reply Reply
-		err := k.do(&call, &reply)
+		err = k.do(&call, &reply)
 		if k.answer(&call, reply, err) != nil {
 			return
 		}
@@ -311,6 +377,22 @@ func (s *Server) serve(c net.Conn) {
 			return
 		}
 	}
+}
+
+// fromDevice keeps another device to what is its business: how claude is started is for the apps on
+// this computer to say (its environment, programs it runs), and so is who can connect.
+func (c *Call) fromDevice() error {
+	switch c.Do {
+	case "retire", "network", "pair", "unpair":
+		return errors.New("Only an app on the computer itself can do this")
+	case "start", "reload":
+		c.Setup = nil // as it is
+	case "open":
+		if o := c.Open; o != nil {
+			o.Allow, o.Env, o.MCP, o.Program = nil, nil, "", ""
+		}
+	}
+	return nil
 }
 
 func (k *conn) answer(c *Call, r Reply, err error) error {
@@ -377,6 +459,19 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		return err
 	case "retire":
 		return k.s.retire()
+	case "network":
+		if c.Text != "" {
+			err = k.s.net.turn(c.Text == "on")
+		}
+		r.Network = k.s.net.state()
+		return err
+	case "pair":
+		r.Link, err = k.s.net.link()
+		return err
+	case "unpair":
+		err = k.s.net.remove(c.Text)
+		r.Network = k.s.net.state()
+		return err
 	case "unwatch":
 		k.unwatch(c.Key)
 		return nil

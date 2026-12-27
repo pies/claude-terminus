@@ -133,6 +133,7 @@ type Call struct {
 	ID       int64             `json:"id"` // the answer has it
 	Do       string            `json:"do"`
 	Protocol int               `json:"protocol,omitempty"` // hello
+	Auth     *Auth             `json:"auth,omitempty"`     // hello, from another device
 	Key      string            `json:"key,omitempty"`      // the session
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
@@ -198,8 +199,11 @@ type Reply struct {
 	ID       int64           `json:"id,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Protocol int             `json:"protocol,omitempty"`
-	Build    string          `json:"build,omitempty"` // hello: the server's program
-	Key      string          `json:"key,omitempty"`   // open: names the session from now on
+	Build    string          `json:"build,omitempty"`  // hello: the server's program
+	Paired   *Paired         `json:"paired,omitempty"` // hello: with a pairing code
+	Network  *Network        `json:"network,omitempty"`
+	Link     string          `json:"link,omitempty"` // to pair with
+	Key      string          `json:"key,omitempty"`  // open: names the session from now on
 	Overview *Overview       `json:"overview,omitempty"`
 	Earlier  []Earlier       `json:"earlier,omitempty"`
 	Points   []Point         `json:"points,omitempty"`

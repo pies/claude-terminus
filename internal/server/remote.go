@@ -1,0 +1,141 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"time"
+
+	"claude-terminus/internal/claude"
+)
+
+// Link is what a new device needs to pair: it is shown as a QR code.
+type Link struct {
+	Addrs             []string
+	Fingerprint, Code string
+	Name              string // the computer's
+}
+
+func (l Link) String() string {
+	q := url.Values{"a": l.Addrs, "f": {l.Fingerprint}, "c": {l.Code}, "n": {l.Name}}
+	return "terminus://pair?" + q.Encode()
+}
+
+func ParseLink(s string) (l Link, err error) {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "terminus" || u.Host != "pair" {
+		return l, errors.New("This is not a pairing link")
+	}
+	q := u.Query()
+	l = Link{Addrs: q["a"], Fingerprint: q.Get("f"), Code: q.Get("c"), Name: q.Get("n")}
+	if len(l.Addrs) == 0 || l.Fingerprint == "" || l.Code == "" {
+		return l, errors.New("This pairing link is not complete")
+	}
+	return l, nil
+}
+
+// Paired is what a device gets when it is paired, and says from then on.
+type Paired struct {
+	Device string `json:"device"`
+	Token  string `json:"token"`
+}
+
+// Remote is a server on another computer that this device was paired with.
+type Remote struct {
+	Name        string   `json:"name"`
+	Addrs       []string `json:"addrs"`
+	Fingerprint string   `json:"fingerprint"`
+	Paired
+}
+
+// Pair pairs this device, called name, with the server of a link.
+func Pair(l Link, name string) (*Remote, error) {
+	r := &Remote{Name: l.Name, Addrs: l.Addrs, Fingerprint: l.Fingerprint}
+	c, err := r.dial()
+	if err != nil {
+		return nil, err
+	}
+	k, hello, err := connect(c, &Auth{Code: l.Code, Name: name}, func(*Update, *Overview) {}, func() {})
+	if err != nil {
+		return nil, err
+	}
+	k.Close()
+	if hello.Paired == nil {
+		return nil, errors.New("The other computer did not pair")
+	}
+	r.Paired = *hello.Paired
+	return r, nil
+}
+
+// Connect connects to the server.
+func (r *Remote) Connect(onNews func(*Update, *Overview), onLost func()) (*Client, error) {
+	c, err := r.dial()
+	if err != nil {
+		return nil, err
+	}
+	k, _, err := connect(c, &Auth{Device: r.Device, Token: r.Token}, onNews, onLost)
+	return k, err
+}
+
+var errOther = errors.New("Another server answers there: its certificate is not the one this device was paired with")
+
+// dial connects to the first of its addresses that answers with its certificate.
+func (r *Remote) dial() (net.Conn, error) {
+	config := &tls.Config{MinVersion: tls.VersionTLS13,
+		InsecureSkipVerify: true, // of the name and who signed it; this is what counts:
+		VerifyConnection: func(s tls.ConnectionState) error {
+			if len(s.PeerCertificates) == 0 || !same(fingerprint(s.PeerCertificates[0].Raw), r.Fingerprint) {
+				return errOther
+			}
+			return nil
+		}}
+	type result struct {
+		c   net.Conn
+		err error
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	results := make(chan result, len(r.Addrs))
+	for _, a := range r.Addrs {
+		go func() {
+			d := tls.Dialer{Config: config}
+			c, err := d.DialContext(ctx, "tcp", a)
+			results <- result{c, err}
+		}()
+	}
+	var last error
+	for i := range r.Addrs {
+		got := <-results
+		if got.err == nil {
+			rest := len(r.Addrs) - i - 1
+			go func() { // close the others that still get through
+				for range rest {
+					if o := <-results; o.err == nil {
+						o.c.Close()
+					}
+				}
+			}()
+			return got.c, nil
+		}
+		if last == nil || errors.Is(got.err, errOther) {
+			last = got.err
+		}
+	}
+	if last == nil {
+		last = errors.New("it has no address")
+	}
+	return nil, fmt.Errorf("%s can't be reached: %w", orElse(r.Name, "The other computer"), last)
+}
+
+// writeJSON writes a file that only the user can read.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return claude.WriteFile(path, append(data, '\n'), 0o600)
+}

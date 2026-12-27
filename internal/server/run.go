@@ -46,6 +46,7 @@ func Run() int {
 		<-stop
 		l.Close()
 	}()
+	s.net.open()
 	go s.Tidy(time.Minute, 10)
 	slog.Info("the server runs", "socket", Socket())
 	if err := s.Serve(l); err != nil {
