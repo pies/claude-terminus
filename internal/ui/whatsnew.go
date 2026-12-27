@@ -84,29 +84,68 @@ func (a *App) offerWhatsNew(w *Window) {
 	w.toasts.AddToast(t)
 }
 
+// noteParts are a version's notes, so many at a time.
+func noteParts(notes string, most int) (out []string) {
+	n := 0
+	for _, line := range strings.SplitAfter(notes, "\n") {
+		if strings.HasPrefix(line, "- ") {
+			n++
+		}
+		if len(out) == 0 || n > most {
+			out, n = append(out, ""), min(n, 1)
+		}
+		out[len(out)-1] += line
+	}
+	return out
+}
+
 // showWhatsNew shows the notes of the versions after since (all of them if since is "").
 func (a *App) showWhatsNew(since string) {
 	w := a.active()
 	if w == nil {
 		return
 	}
-	box := vbox(12)
+	box := vbox(6)
 	box.SetMarginTop(6)
 	box.SetMarginBottom(24)
 	box.SetMarginStart(24)
 	box.SetMarginEnd(24)
-	for i, r := range releases() {
+	all := releases()
+	for i, r := range all {
 		if since != "" && !newer(r.version, since) && i > 0 {
+			all = all[:i]
 			break
 		}
-		head := label(r.version, "title-2")
-		head.SetXAlign(0)
-		if i > 0 {
-			head.SetMarginTop(12)
-		}
-		box.Append(head)
-		box.Append(markdownBox(r.notes, ""))
 	}
+	// The first notes at once, the rest below them soon after: a long text takes GTK a second.
+	var parts []func() gtk.Widgetter
+	for i, r := range all {
+		parts = append(parts, func() gtk.Widgetter {
+			head := label(r.version, "title-2")
+			head.SetXAlign(0)
+			if i > 0 {
+				head.SetMarginTop(12)
+			}
+			return head
+		})
+		for _, notes := range noteParts(r.notes, 5) {
+			parts = append(parts, func() gtk.Widgetter { return markdownBox(notes, "") })
+		}
+	}
+	closed := false
+	add := func(n int) {
+		for _, p := range parts[:min(n, len(parts))] {
+			box.Append(p())
+		}
+		parts = parts[min(n, len(parts)):]
+	}
+	add(3)
+	after(80, func() bool {
+		if !closed {
+			add(1)
+		}
+		return !closed && len(parts) > 0
+	})
 	scroll := gtk.NewScrolledWindow()
 	scroll.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
 	scroll.SetPropagateNaturalHeight(true)
@@ -119,7 +158,7 @@ func (a *App) showWhatsNew(since string) {
 	d.SetContentWidth(640)
 	d.SetContentHeight(560)
 	d.SetChild(view)
-	d.ConnectClosed(w.refocus)
+	d.ConnectClosed(func() { closed = true; w.refocus() })
 	d.Present(w)
 	scroll.SetFocusable(true) // or the first notes get the focus, which selects them all
 	d.SetFocus(scroll)

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -69,6 +71,39 @@ func takeApart(w gtk.Widgetter) {
 	case interface{ SetChild(gtk.Widgetter) }: // rows, buttons, scrolled windows
 		w.SetChild(nil)
 	}
+}
+
+var unused []gtk.Widgetter // to take apart
+
+// takeApartLater does it a little at a time, once what was asked for is on the screen: a list
+// of 70 tasks takes a tenth of a second. The widgets have to be out of the window already.
+func takeApartLater(ws ...gtk.Widgetter) {
+	start := len(unused) == 0
+	unused = append(unused, ws...)
+	if !start || len(ws) == 0 {
+		return
+	}
+	after(30, func() bool {
+		for end := time.Now().Add(5 * time.Millisecond); len(unused) > 0 && time.Now().Before(end); {
+			w := unused[0]
+			unused[0] = nil
+			unused = unused[1:]
+			if b, ok := w.(*gtk.Box); ok { // its parts, one by one
+				var parts []gtk.Widgetter
+				for c := b.FirstChild(); c != nil; c = b.FirstChild() {
+					b.Remove(c)
+					parts = append(parts, c)
+				}
+				unused = append(parts, unused...)
+			}
+			takeApart(w)
+		}
+		if len(unused) == 0 {
+			unused = nil
+			return false
+		}
+		return true
+	})
 }
 
 const ours = "ct" // the name of the app's own controllers; GTK's in the same widget are its own

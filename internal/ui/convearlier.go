@@ -73,17 +73,26 @@ func (c *Conversation) ease() {
 	if !ok {
 		return
 	}
-	n, target := last.Index()+1, max(c.from, 1)
+	n := last.Index() + 1
+	if c.easing { // again: it goes on to where it was going
+		if c.from < n-rowsFirst {
+			c.hideBefore(n - rowsFirst)
+		}
+		return
+	}
+	target := max(c.from, 1)
 	if n-target <= rowsFirst+rowsBatch {
 		return
 	}
 	had := c.earlier != nil
+	c.easing = true
 	c.hideBefore(n - rowsFirst)
 	if !had {
 		c.earlier.SetVisible(false) // it would say something for a second only
 	}
 	after(40, func() bool {
 		if c.closed || c.earlier == nil || c.from <= target {
+			c.easing = false
 			return false
 		}
 		stick := c.stick
@@ -94,7 +103,8 @@ func (c *Conversation) ease() {
 		if target == 1 {
 			c.earlier.SetVisible(false)
 		}
-		return c.from > target
+		c.easing = c.from > target
+		return c.easing
 	})
 }
 
@@ -120,6 +130,28 @@ func (c *Conversation) labelEarlier() {
 	n := c.from - 1
 	c.earlier.SetVisible(n > 0)
 	c.earlierBtn.SetLabel(fmt.Sprintf("↑  Show earlier messages (%d)", n))
+}
+
+// hiddenRow is the row of a text that would show if the row wasn't one of the hidden older
+// ones; 0 for all others.
+func (c *Conversation) hiddenRow(l *gtk.Label) int {
+	if c.earlier == nil {
+		return 0
+	}
+	for p := l.Parent(); p != nil; p = gtk.BaseWidget(p).Parent() {
+		switch p := p.(type) {
+		case *gtk.Expander:
+			if !p.Expanded() {
+				return 0
+			}
+		case *gtk.ListBoxRow:
+			if !c.isEarlier(p) || c.messagesOnly && p.HasCSSClass("conv-tool") {
+				return 0
+			}
+			return p.Index()
+		}
+	}
+	return 0
 }
 
 // isEarlier is whether a row is one of the hidden older ones.

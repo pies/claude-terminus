@@ -104,6 +104,7 @@ type Conversation struct {
 	from       int             // the first row that shows; those before it are hidden (convearlier.go)
 	earlier    *gtk.ListBoxRow // the row at the top with the button that shows them; nil until some are
 	earlierBtn *gtk.Button
+	easing     bool    // more of them come in, some at a time
 	fromEnd    float64 // when earlier rows came in above: how far from the end the view was; else 0
 
 	histI    int // -1: the draft being typed
@@ -163,6 +164,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 				idle(c.stickAtEnd)
 			}
 			if c.stick {
+				c.toBottom() // at once, else a frame shows it further up: a session came in from its top
 				idle(c.toBottom)
 			}
 			c.showDown()
@@ -579,6 +581,12 @@ func (c *Conversation) later(f func()) {
 // free lets go of all that it shows.
 func (c *Conversation) free() {
 	takeApart(c.search.pop)
+	var rows []gtk.Widgetter
+	for r := c.list.FirstChild(); r != nil; r = c.list.FirstChild() {
+		c.list.Remove(r)
+		rows = append(rows, r)
+	}
+	takeApartLater(rows...)
 	takeApart(c)
 	takeApart(c.entry) // by itself: found from its parent, it is just a text view
 	c.forget()

@@ -1,6 +1,9 @@
 package ui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestReleases(t *testing.T) {
 	Changelog = "# What's New\n\n## 1.10.0\n\n- New\n\n## 1.9.2\n\n- Fix\n\n### Get it\n\n- More\n\n## 1.0.0\n\nFirst\n"
@@ -27,5 +30,13 @@ func TestCapital(t *testing.T) {
 		if got := capital(in); got != want {
 			t.Errorf("capital(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestNoteParts(t *testing.T) {
+	notes := "- a\n- b\n  more of b\n- c\n- d\n\nThe end"
+	got := noteParts(notes, 2)
+	if len(got) != 2 || got[0] != "- a\n- b\n  more of b\n" || strings.Join(got, "") != notes {
+		t.Errorf("%q", got)
 	}
 }

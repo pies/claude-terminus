@@ -120,16 +120,21 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 	d.SetChild(v)
 	v.close = func() { d.Close() }
 	if all, at := picturesAround(from); len(all) > 1 && path == "" {
+		number := func() { d.SetTitle(fmt.Sprintf("Picture %d of %d", at+1, len(all))) }
 		v.step = func(by int) {
-			if n := at + by; n >= 0 && n < len(all) {
-				at = n
-				if t := decoded(all[at]); t != nil {
+			n := at + by
+			if n < 0 || n >= len(all) {
+				return
+			}
+			at = n
+			number()
+			decodeLater(all[n], func(t *gdk.Texture) {
+				if at == n && v.texture != nil { // it may have gone on, or closed
 					v.set(t)
 				}
-				d.SetTitle(fmt.Sprintf("Picture %d of %d", at+1, len(all)))
-			}
+			})
 		}
-		v.step(0)
+		number()
 	}
 	control(d, v.keys())
 	outside := false

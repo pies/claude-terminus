@@ -531,6 +531,15 @@ func decoded(data string) *gdk.Texture {
 	return gdk.BaseTexture(t)
 }
 
+// decodeLater reads the whole picture in the background, then calls f, unless it can't be read.
+func decodeLater(data string, f func(t *gdk.Texture)) {
+	go func() {
+		if t := decoded(data); t != nil {
+			idle(func() { f(t) })
+		}
+	}()
+}
+
 // thumbnail is a picture at most so high, and the size of the whole one. It has twice the
 // pixels, for screens that show things at 200 %.
 func thumbnail(data string, height int) (t *gdk.Texture, w, h int) {
@@ -595,9 +604,11 @@ func picture(data string, height int) gtk.Widgetter {
 	p.SetCursorFromName("pointer")
 	click := gtk.NewGestureClick()
 	click.ConnectReleased(func(int, float64, float64) {
-		if t := decoded(data); t != nil {
-			showPicture(t, "", p)
-		}
+		decodeLater(data, func(t *gdk.Texture) {
+			if p.Root() != nil {
+				showPicture(t, "", p)
+			}
+		})
 	})
 	key := glib.InternObject(p).Native()
 	shownPictures[key] = data

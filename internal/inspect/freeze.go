@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	Frozen = 250 * time.Millisecond // a window that stands still this long is noticed
-	logged = 200                    // freezes in one run; the rest are only counted
+	Frozen = 100 * time.Millisecond // a window that stands still this long is noticed
+	logged = 1000                   // freezes in one run; the rest are only counted
 )
 
 type freeze struct {
@@ -75,7 +75,7 @@ func WatchFreezes(l Loop) {
 	go func() {
 		seen, in, before := 0, "", time.Duration(0)
 		for {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(Frozen / 4)
 			if n, long := l.Ended(); n > seen {
 				if in == "" {
 					in = "(not caught)"

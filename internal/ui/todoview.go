@@ -562,7 +562,7 @@ func (v *todoView) render() {
 	for _, b := range []*gtk.Box{v.body, v.nav} {
 		for c := b.FirstChild(); c != nil; c = b.FirstChild() {
 			b.Remove(c)
-			takeApart(c)
+			takeApartLater(c)
 		}
 	}
 	unplaced := v.placeAsks(items, checks, questions)

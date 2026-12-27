@@ -249,7 +249,15 @@ func (a *App) actions() {
 	add("new-project", a.newProject)
 	add("quit", a.Quit)
 	zoom := func(f func(z float64) float64) func() {
-		return func() { a.style.SetZoom(f(a.style.Zoom)); a.Save() }
+		return func() {
+			for c := range a.conversations() { // all rows get a new size: the last ones first
+				if c.stick && !c.find.RevealChild() {
+					c.ease()
+				}
+			}
+			a.style.SetZoom(f(a.style.Zoom))
+			a.Save()
+		}
 	}
 	add("zoom-in", zoom(func(z float64) float64 { return z * 1.1 }))
 	add("zoom-out", zoom(func(z float64) float64 { return z / 1.1 }))

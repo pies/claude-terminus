@@ -90,14 +90,8 @@ func (f *finder) find() {
 		f.status.SetText("")
 		return
 	}
-	if f.c.from > 1 { // it looks in the hidden rows too, once they have their place
-		f.c.showEarlier(1)
-		f.c.fromEnd = 0 // it goes to what it finds
-		after(150, func() bool { f.find(); return false })
-		return
-	}
 	for _, l := range labelsIn(f.c.list, nil) {
-		if !l.Selectable() || !l.Mapped() { // of a folded row
+		if !l.Selectable() || !l.Mapped() && f.c.hiddenRow(l) == 0 { // of a folded row
 			continue
 		}
 		for _, m := range code.Find(l.Text(), what, 1000) {
@@ -120,8 +114,19 @@ func (f *finder) step(by int) {
 	f.mark(false)
 	f.at = (f.at + by + n) % n
 	m := f.matches[f.at]
-	if !m.label.Mapped() { // it has gone meanwhile, as a card does
-		f.find()
+	if !m.label.Mapped() {
+		if row := f.c.hiddenRow(m.label); row > 0 { // an older one: it gets its place first
+			f.c.showEarlier(row - 10)
+			f.c.fromEnd = 0
+			after(150, func() bool {
+				if m.label.Mapped() && f.at >= 0 && f.at < len(f.matches) && f.matches[f.at] == m {
+					f.step(0)
+				}
+				return false
+			})
+			return
+		}
+		f.find() // it has gone meanwhile, as a card does
 		return
 	}
 	f.mark(true)

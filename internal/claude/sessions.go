@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -222,6 +223,10 @@ func HeldBy(id, account string) *Holder {
 	for _, dir := range dirs {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 		for _, f := range files {
+			// They are named by the process, and thousands may be left of ones that are gone.
+			if pid, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(f), ".json")); err == nil && syscall.Kill(pid, 0) != nil {
+				continue
+			}
 			var h Holder
 			if ReadJSON(f, &h) && h.SessionID == id && h.Pid > 0 && syscall.Kill(h.Pid, 0) == nil {
 				h.dir = filepath.Dir(dir)

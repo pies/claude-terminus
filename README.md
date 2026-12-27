@@ -163,7 +163,7 @@ The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeT
 | `terminus debug stacks` | what all goroutines do now |
 | `terminus debug gtk` | what the window's thread does now, in GTK too; needs `gdb` (on a Mac, it uses `sample`) |
 
-The summaries of `cpu`, `heap` and `widgets` need Go. `~/.local/state/claude-terminus/reports/log` has the memory of each hour, and each time the window stood still for more than a quarter of a second (not on a Mac).
+The summaries of `cpu`, `heap` and `widgets` need Go. `~/.local/state/claude-terminus/reports/log` has the memory of each hour, and each time the window stood still for more than a tenth of a second (not on a Mac).
 
 `TERMINUS_LEAKS=1 go test ./internal/ui -run TestLeaks -v` opens and closes tabs, tool calls, pictures and the To Do list many times, and fails if memory stays behind. It opens a window, and takes some minutes.
 
