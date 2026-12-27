@@ -27,7 +27,6 @@ import (
 // stays behind. It opens windows and takes a while, so it runs only when asked for:
 //
 //	TERMINUS_LEAKS=1 go test ./internal/ui -run 'TestLeaks/todo' -v
-//
 func TestLeaks(t *testing.T) {
 	if os.Getenv("TERMINUS_LEAKS") == "" {
 		t.Skip("set TERMINUS_LEAKS=1 to run it; it needs a display")
