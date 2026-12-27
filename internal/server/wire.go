@@ -62,9 +62,10 @@ type Request struct {
 	Name    string          `json:"name"`
 	About   string          `json:"about,omitempty"`
 	Input   json.RawMessage `json:"input,omitempty"`
-	Always  bool            `json:"always"` // it can be allowed for the next times too
 	Open    bool            `json:"open"`
 	Verdict string          `json:"verdict,omitempty"`
+	// Suggestions are the rules it can be allowed with for the next times too; none: it can't.
+	Suggestions []json.RawMessage `json:"suggestions,omitempty"`
 }
 
 type Note struct {
@@ -74,30 +75,34 @@ type Note struct {
 
 // State is all of a session but its rows.
 type State struct {
-	Key         string         `json:"key"` // names the session here; its ID changes with /clear
-	ID          string         `json:"id"`
-	Cwd         string         `json:"cwd"`
-	Account     string         `json:"account,omitempty"`
-	Title       string         `json:"title,omitempty"`
-	Color       string         `json:"color,omitempty"`
-	State       string         `json:"state"` // claude.Session.State
-	Waiting     string         `json:"waiting,omitempty"`
-	Compacting  bool           `json:"compacting,omitempty"`
-	Retry       string         `json:"retry,omitempty"`
-	Error       string         `json:"error,omitempty"`
-	Mode        string         `json:"mode,omitempty"`
-	Model       string         `json:"model,omitempty"`
-	NoThinking  bool           `json:"noThinking,omitempty"`
-	Context     int            `json:"context"`
-	ContextSize int            `json:"contextSize"`
-	Tokens      int            `json:"tokens"`
-	Waits       bool           `json:"waits,omitempty"` // for something that can go to the background
-	Background  []claude.Task  `json:"background,omitempty"`
-	Agents      []claude.Agent `json:"agents,omitempty"`
-	Todos       []claude.Todo  `json:"todos,omitempty"`
-	Shell       bool           `json:"shell,omitempty"` // a ! command runs
-	Stale       bool           `json:"stale,omitempty"` // it starts again once it is idle
-	Ended       int            `json:"ended"`           // turns that ended while the server ran: one more is news
+	Key         string                   `json:"key"` // names the session here; its ID changes with /clear
+	ID          string                   `json:"id"`
+	Cwd         string                   `json:"cwd"`
+	Account     string                   `json:"account,omitempty"`
+	Title       string                   `json:"title,omitempty"`
+	Color       string                   `json:"color,omitempty"`
+	State       string                   `json:"state"` // claude.Session.State
+	Waiting     string                   `json:"waiting,omitempty"`
+	Busy        bool                     `json:"busy,omitempty"`
+	Interrupted bool                     `json:"interrupted,omitempty"` // the last turn, by the user
+	Starting    bool                     `json:"starting,omitempty"`    // claude is being started again
+	Program     string                   `json:"program,omitempty"`     // Setup.Program of the claude that runs
+	Compacting  bool                     `json:"compacting,omitempty"`
+	Retry       string                   `json:"retry,omitempty"`
+	Error       string                   `json:"error,omitempty"`
+	Mode        string                   `json:"mode,omitempty"`
+	Model       string                   `json:"model,omitempty"`
+	NoThinking  bool                     `json:"noThinking,omitempty"`
+	Context     int                      `json:"context"`
+	ContextSize int                      `json:"contextSize"`
+	Tokens      int                      `json:"tokens"`
+	Waits       bool                     `json:"waits,omitempty"` // for something that can go to the background
+	Background  []claude.Task            `json:"background,omitempty"`
+	Agents      []claude.Agent           `json:"agents,omitempty"`
+	Todos       map[string][]claude.Todo `json:"todos,omitempty"` // "": its own, else an agent's
+	Shell       bool                     `json:"shell,omitempty"` // a ! command runs
+	Stale       bool                     `json:"stale,omitempty"` // it starts again once it is idle
+	Ended       int                      `json:"ended"`           // turns that ended while the server ran: one more is news
 }
 
 // Choices are what the user can pick from. They hardly change, and are long.
@@ -135,7 +140,7 @@ type Call struct {
 	Prompt   *Prompt           `json:"prompt,omitempty"`
 	Media    []string          `json:"media,omitempty"` // the types of the prompt's images
 	Request  string            `json:"request,omitempty"`
-	Setup    *Setup            `json:"setup,omitempty"` // reload: nil to keep it
+	Setup    *Setup            `json:"setup,omitempty"` // start, reload: nil to keep it
 	Always   bool              `json:"always,omitempty"`
 	Text     string            `json:"text,omitempty"` // a reason, title, mode, model, task, command…
 	Answers  map[string]string `json:"answers,omitempty"`
@@ -163,10 +168,11 @@ type Setup struct {
 	Account string   `json:"account,omitempty"`
 	Model   string   `json:"model,omitempty"`
 	Effort  string   `json:"effort,omitempty"`
-	Dirs    []string `json:"dirs,omitempty"`  // Claude can use these too
-	Allow   []string `json:"allow,omitempty"` // tools it may use without asking
-	Env     []string `json:"env,omitempty"`   // e.g. where to get AWS credentials
-	MCP     string   `json:"mcp,omitempty"`   // an --mcp-config
+	Dirs    []string `json:"dirs,omitempty"`    // Claude can use these too
+	Allow   []string `json:"allow,omitempty"`   // tools it may use without asking
+	Env     []string `json:"env,omitempty"`     // e.g. where to get AWS credentials
+	MCP     string   `json:"mcp,omitempty"`     // an --mcp-config
+	Program string   `json:"program,omitempty"` // which Claude Code it is, for the client to compare
 }
 
 // Earlier is a session of this computer, open or not.
@@ -192,6 +198,8 @@ type Reply struct {
 	ID       int64           `json:"id,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Protocol int             `json:"protocol,omitempty"`
+	Build    string          `json:"build,omitempty"` // hello: the server's program
+	Key      string          `json:"key,omitempty"`   // open: names the session from now on
 	Overview *Overview       `json:"overview,omitempty"`
 	Earlier  []Earlier       `json:"earlier,omitempty"`
 	Points   []Point         `json:"points,omitempty"`

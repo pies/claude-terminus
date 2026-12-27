@@ -184,7 +184,7 @@ func setUp(t *testing.T) (f *fake, path string) {
 	}
 	go s.Serve(l)
 	t.Cleanup(func() { l.Close(); s.Close() })
-	if err := s.open(&Open{ID: id, Setup: Setup{Cwd: t.TempDir()}}); err != nil {
+	if _, err := s.open(&Open{ID: id, Setup: Setup{Cwd: t.TempDir()}}); err != nil {
 		t.Fatal(err)
 	}
 	return f, path
@@ -310,7 +310,7 @@ func TestRefused(t *testing.T) {
 	s := New()
 	for _, o := range []*Open{nil, {ID: "../../etc/passwd", Setup: Setup{Cwd: "/"}}, {ID: id, Setup: Setup{Cwd: "relative"}},
 		{ID: id, Setup: Setup{Cwd: "/no/such/folder"}}, {ID: id, Setup: Setup{Cwd: "/", Account: "nobody-has-this"}}, {ID: id, Fork: "../x", Setup: Setup{Cwd: "/"}}} {
-		if s.open(o) == nil {
+		if _, err := s.open(o); err == nil {
 			t.Errorf("opened %+v", o)
 		}
 	}
@@ -438,4 +438,35 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	is("one closed", "1working")
+}
+
+// Copy is what a client has of a session.
+type Copy struct {
+	Epoch, Seq int64
+	Rows       []*Row
+	State      *State
+	Choices    *Choices
+}
+
+// Apply takes an update in. reset says that it is a new conversation: all rows are new.
+func (c *Copy) Apply(u *Update) (reset bool) {
+	if u.Epoch != c.Epoch {
+		reset = c.Epoch != 0
+		c.Epoch, c.Rows = u.Epoch, nil
+	}
+	c.Seq = u.Seq
+	for _, r := range u.Rows { // in their order, so a new one is the next
+		if r.N < len(c.Rows) {
+			c.Rows[r.N] = r
+		} else {
+			c.Rows = append(c.Rows, r)
+		}
+	}
+	if u.State != nil {
+		c.State = u.State
+	}
+	if u.Choices != nil {
+		c.Choices = u.Choices
+	}
+	return reset
 }

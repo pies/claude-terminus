@@ -43,7 +43,7 @@ type Conversation struct {
 	OnAttention func(what string)
 
 	pane         *pane // whose tab it is in
-	proc         *claude.Process
+	proc         process
 	resume       bool
 	login        *gtk.ListBoxRow // the card that asks for it
 	vault        *vault.Vault    // that claude was started with
@@ -77,6 +77,8 @@ type Conversation struct {
 	loading      bool     // its history is being read
 	taskShown    string   // its taskState as the To Do lists last heard it
 	stick        bool     // stay at the bottom as messages come
+	far          *far     // its session runs in the server; nil: here
+	goesOn       bool     // its session goes on in the server when this closes
 	placeAgain   bool     // the view moved while its rows were placed
 	unseen       bool     // something came below what is in view
 	down         *gtk.Button
@@ -342,6 +344,12 @@ func (c *Conversation) Open() {
 	if !c.resume {
 		id, at = c.fork, c.at
 	}
+	if keepRunning && c.pane != nil {
+		c.loading = true
+		c.showColor()
+		c.toServer()
+		return
+	}
 	if id == "" { // a new one
 		go paths.Warm(c.S.Cwd)
 		c.showColor()
@@ -492,12 +500,27 @@ func (c *Conversation) watched() {
 	}
 }
 
+// process is the claude of a conversation, here or in the server.
+type process interface {
+	Stop()
+	Wait(d time.Duration)
+}
+
 func (c *Conversation) start() {
 	var h *claude.Holder
 	if c.resume {
 		h = claude.HeldBy(c.S.ID, c.Account)
 	}
 	c.startUnless(h)
+}
+
+func (c *Conversation) vaultNow() {
+	c.vault = nil
+	if c.pane != nil {
+		c.vault = c.pane.win.usedVault()
+	} else if c.home != nil {
+		c.vault = c.home.usedVault()
+	}
 }
 
 // startUnless starts claude, if no other one has the session.
@@ -511,25 +534,24 @@ func (c *Conversation) startUnless(h *claude.Holder) {
 		return
 	}
 	claude.PrepareAccount(c.Account)
-	c.vault = nil
-	if c.pane != nil {
-		c.vault = c.pane.win.usedVault()
-	} else if c.home != nil {
-		c.vault = c.home.usedVault()
+	c.vaultNow()
+	if c.far != nil {
+		c.far.start()
+		return
 	}
 	var proc *claude.Process
 	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
 		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at, MCP: c.terminusMCP(), Allow: c.allow},
 		func(m *claude.Message) {
 			c.later(func() {
-				if c.proc == proc {
+				if c.proc == process(proc) {
 					c.S.Handle(m)
 				}
 			})
 		},
 		func(code int, stderr string) {
 			c.later(func() {
-				if c.proc == proc {
+				if c.proc == process(proc) {
 					c.exited(code, stderr)
 				}
 			})
@@ -607,6 +629,10 @@ func (c *Conversation) Close() (wait func()) {
 		after(5000, func() bool { go giveBack(); return false }) // once Go has let go of it too
 		return false
 	})
+	if c.far != nil {
+		c.proc = nil
+		return c.far.end(c.goesOn)
+	}
 	if c.running != nil {
 		c.running.cmd.Hangup()
 	}
@@ -675,6 +701,11 @@ func (c *Conversation) reload() {
 }
 
 func (c *Conversation) restart() {
+	if c.far != nil {
+		c.stale = false
+		c.far.restart()
+		return
+	}
 	p := c.proc
 	c.stale, c.proc = false, nil
 	c.S.Stopped()
@@ -807,6 +838,14 @@ func (c *Conversation) load(h *claude.History) {
 
 // AssistantText shows a text paragraph by paragraph as it comes in.
 func (c *Conversation) AssistantText(id, text string, whole bool) {
+	at := ""
+	if !strings.HasPrefix(id, "local-") { // not Claude's but a command's output
+		at = time.Now().Format("15:04")
+	}
+	c.said(id, text, at, whole)
+}
+
+func (c *Conversation) said(id, text, at string, whole bool) {
 	if !whole {
 		text = markdown.Finished(text)
 	}
@@ -819,10 +858,6 @@ func (c *Conversation) AssistantText(id, text string, whole bool) {
 	}
 	if strings.TrimSpace(text) == "" {
 		return
-	}
-	at := ""
-	if !strings.HasPrefix(id, "local-") { // not Claude's but a command's output
-		at = time.Now().Format("15:04")
 	}
 	r := newTextRow(text, c.S.Cwd, at)
 	c.texts[id] = r
@@ -1324,13 +1359,15 @@ func (c *Conversation) submit() {
 	switch {
 	case text == "" && (shell || len(c.images) == 0):
 		return
+	case c.far != nil && !c.loading: // the server starts claude if it doesn't run
 	case c.S.Out == nil && c.loading && !shell:
 		c.first = c.entry.text() // it goes once Claude runs
 		return
 	case c.S.Out == nil:
 		c.hint("Claude is not running", 2000)
 		return
-	case shell && c.running != nil:
+	}
+	if shell && c.running != nil {
 		c.hint("Another command is running", 2000)
 		return
 	}
@@ -1359,8 +1396,10 @@ func (c *Conversation) send(text string) {
 		data = append(data, i.Data)
 	}
 	c.stick = true
-	c.turnFrom = len(c.answers)
-	c.addPrompt(text, data)
+	if c.far == nil { // else it comes back from the server
+		c.turnFrom = len(c.answers)
+		c.addPrompt(text, data)
+	}
 	c.S.Prompt(text, images)
 }
 

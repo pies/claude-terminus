@@ -786,6 +786,9 @@ func (w *Window) end() {
 	w.closing = true
 	delete(copiedNotes, glib.InternObject(w).Native())
 	for _, t := range w.tabs() {
+		if c, ok := t.(*Conversation); ok {
+			c.goesOn = true // what runs in the server goes on
+		}
 		w.drop(t)
 	}
 	w.app.windows = slices.DeleteFunc(w.app.windows, func(o *Window) bool { return o == w })

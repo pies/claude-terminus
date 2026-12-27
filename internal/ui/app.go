@@ -62,6 +62,7 @@ type App struct {
 	landed         func()            // where it was dropped
 	dragged        *taskDrag         // a task of a To Do list, dragged to a session
 	dropOn         func() *pane      // a tab was dropped on its conversation
+	link           link              // to the server
 	icons          tabIcons          // Claude chooses tabs' icons
 }
 
@@ -117,11 +118,12 @@ type state struct {
 	Zoom      float64        `json:"zoom,omitempty"`
 	Vault     *vaultSettings `json:"aws_vault,omitempty"`
 	Browser   string         `json:"browser,omitempty"`
-	Mode      string         `json:"mode,omitempty"`      // of new tabs
-	AutoIcons bool           `json:"autoIcons,omitempty"` // Claude chooses the icons of tabs without one
-	Imported  bool           `json:"imported,omitempty"`  // Claude Terminal's projects were copied
-	Checked   bool           `json:"checked,omitempty"`   // see checkSetup
-	Seen      string         `json:"seen,omitempty"`      // see offerWhatsNew
+	Mode      string         `json:"mode,omitempty"`        // of new tabs
+	Keep      bool           `json:"keepRunning,omitempty"` // sessions run in the server
+	AutoIcons bool           `json:"autoIcons,omitempty"`   // Claude chooses the icons of tabs without one
+	Imported  bool           `json:"imported,omitempty"`    // Claude Terminal's projects were copied
+	Checked   bool           `json:"checked,omitempty"`     // see checkSetup
+	Seen      string         `json:"seen,omitempty"`        // see offerWhatsNew
 	Windows   []windowState  `json:"windows"`
 	Active    string         `json:"active,omitempty"`     // the window in use last, by its ID
 	Closed    []windowState  `json:"closed,omitempty"`     // projects
@@ -160,6 +162,7 @@ func (a *App) Show() *Window {
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
+		setKeepRunning(st.Keep)
 		autoTabIcons = st.AutoIcons
 		after(2000, func() bool { a.checkIcons(); return true })
 		a.setUpVaults(st.Vault)
@@ -397,7 +400,7 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Imported: a.imported, Checked: a.checked, Seen: a.seen}
+	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Keep: keepSetting, Imported: a.imported, Checked: a.checked, Seen: a.seen}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}

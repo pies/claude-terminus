@@ -54,6 +54,9 @@ func (a *App) running() string { return runningIn(a.conversations()) }
 func runningIn(convs iter.Seq[*Conversation]) string {
 	working, counts := 0, map[string]int{}
 	for c := range convs {
+		if c.far != nil {
+			continue // it goes on
+		}
 		if c.Working() {
 			working++
 		}

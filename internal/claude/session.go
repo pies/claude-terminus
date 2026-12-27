@@ -97,6 +97,24 @@ type Step struct {
 // Sender is where a session's messages go: a Process.
 type Sender interface{ Send(v any) }
 
+// Far is a session in a server, of which another Session is a copy: what the user does goes there,
+// and what comes of it comes back as changes to the copy.
+type Far interface {
+	Do(do, text string) // "interrupt", "background", "stop-task", "mode", "model", "rename", "thinking"
+	Query(subtype string, fields map[string]any, f func(json.RawMessage, error))
+	Prompt(text string, images []Image)
+	Settle(p *Permission, do, message string, always bool, answers map[string]string) // "allow", "deny", "answer"
+}
+
+// Copied sets what a copy cannot count itself.
+func (s *Session) Copied(tokens int, waits bool) {
+	s.oldTokens = tokens
+	clear(s.waits)
+	if waits {
+		s.waits[""] = ""
+	}
+}
+
 // Session is the state of a conversation, kept from Claude Code's messages. All of it is
 // used from one goroutine (the interface's).
 type Session struct {
@@ -107,6 +125,7 @@ type Session struct {
 	Color      string // of the prompt; "" or "default": none
 	View       View
 	Out        Sender // nil while claude is not running
+	Far        Far    // set when claude runs in a server, and this is a copy
 
 	// OnLimits gets the account's usage limits whenever Claude Code reports them.
 	OnLimits func([]Limit)
@@ -194,6 +213,10 @@ var errStopped = errors.New("Claude is not running")
 
 // Query asks Claude Code for something; f gets the answer.
 func (s *Session) Query(subtype string, fields map[string]any, f func(json.RawMessage, error)) {
+	if s.Far != nil {
+		s.Far.Query(subtype, fields, f)
+		return
+	}
 	if s.Out == nil {
 		f(nil, errStopped)
 		return
@@ -222,6 +245,10 @@ type Image struct{ MediaType, Data string }
 
 // Prompt sends a message to Claude.
 func (s *Session) Prompt(text string, images []Image) {
+	if s.Far != nil {
+		s.Far.Prompt(text, images)
+		return
+	}
 	if s.Out == nil {
 		return
 	}
@@ -281,6 +308,10 @@ func (s *Session) ShellResult(command, out, errText string, answer bool) {
 }
 
 func (s *Session) Interrupt() {
+	if s.Far != nil {
+		s.Far.Do("interrupt", "")
+		return
+	}
 	if s.Busy {
 		s.control("interrupt", nil)
 	}
@@ -291,12 +322,22 @@ func (s *Session) Interrupt() {
 func (s *Session) Waits() bool { return len(s.waits) > 0 }
 
 func (s *Session) ToBackground() {
-	if s.Waits() {
+	switch {
+	case !s.Waits():
+	case s.Far != nil:
+		s.Far.Do("background", "")
+	default:
 		s.control("background_tasks", nil)
 	}
 }
 
-func (s *Session) StopTask(id string) { s.control("stop_task", map[string]any{"task_id": id}) }
+func (s *Session) StopTask(id string) {
+	if s.Far != nil {
+		s.Far.Do("stop-task", id)
+		return
+	}
+	s.control("stop_task", map[string]any{"task_id": id})
+}
 
 var modeCycle = []string{"default", "acceptEdits", "plan", "auto"} // like Shift+Tab in the terminal
 
@@ -307,12 +348,21 @@ func (s *Session) CycleMode() {
 
 func (s *Session) SetMode(mode string) {
 	s.Mode = mode
+	if s.Far != nil {
+		s.Far.Do("mode", mode)
+		s.View.Changed()
+		return
+	}
 	s.control("set_permission_mode", map[string]any{"mode": s.Mode})
 	s.View.Changed()
 }
 
 // SetModel switches this session's model, without a restart.
 func (s *Session) SetModel(m ModelInfo) {
+	if s.Far != nil {
+		s.Far.Do("model", m.Value)
+		return
+	}
 	s.control("set_model", map[string]any{"model": m.Value})
 	if m.ResolvedModel != "" {
 		s.Model = m.ResolvedModel
@@ -325,6 +375,11 @@ func (s *Session) SetModel(m ModelInfo) {
 // SetThinking turns Claude's thinking on (as the model has it by default) or off.
 func (s *Session) SetThinking(on bool) {
 	s.NoThinking = !on
+	if s.Far != nil {
+		s.Far.Do("thinking", map[bool]string{true: "on", false: "off"}[on])
+		s.View.Changed()
+		return
+	}
 	var max any // null: the default
 	if !on {
 		max = 0
@@ -345,6 +400,11 @@ func (s *Session) AlwaysThinks() bool {
 
 func (s *Session) Rename(title string) {
 	s.Title = title
+	if s.Far != nil {
+		s.Far.Do("rename", title)
+		s.View.Changed()
+		return
+	}
 	s.control("rename_session", map[string]any{"title": title, "source": "host"})
 	s.View.Changed()
 }
@@ -371,6 +431,10 @@ func (s *Session) settle(p *Permission, verdict string) {
 
 // Allow grants a permission; always with the rule Claude Code suggests for the next times.
 func (s *Session) Allow(p *Permission, always bool) {
+	if s.Far != nil {
+		s.Far.Settle(p, "allow", "", always, nil)
+		return
+	}
 	input := p.Req.Input
 	if len(input) == 0 {
 		input = json.RawMessage("{}")
@@ -386,6 +450,10 @@ func (s *Session) Allow(p *Permission, always bool) {
 
 // Deny refuses it; the message is what Claude is told.
 func (s *Session) Deny(p *Permission, message string) {
+	if s.Far != nil {
+		s.Far.Settle(p, "deny", message, false, nil)
+		return
+	}
 	if message == "" {
 		message = "The user denied this."
 	}
@@ -394,6 +462,10 @@ func (s *Session) Deny(p *Permission, message string) {
 
 // Answer a question: answers by the question's text.
 func (s *Session) Answer(p *Permission, answers map[string]string) {
+	if s.Far != nil {
+		s.Far.Settle(p, "answer", "", false, answers)
+		return
+	}
 	input := ParseArgs(p.Req.Input)
 	input["answers"] = answers
 	s.respond(p, map[string]any{"behavior": "allow", "updatedInput": input}, "Answered")

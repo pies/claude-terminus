@@ -8,8 +8,18 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/shell"
 )
+
+// running is a ! command that runs: a shell.Command, or one in the server.
+type running interface {
+	Text(last int) string
+	Hidden() bool
+	Type(text string)
+	Interrupt()
+	Hangup()
+}
 
 const shellLines = 20 // shown of a command that runs
 
@@ -18,7 +28,7 @@ type shellRow struct {
 	*gtk.ListBoxRow
 	box     *gtk.Box
 	command string
-	cmd     *shell.Command // nil once it has ended
+	cmd     running // nil once it has ended
 	out     *gtk.Label
 	input   *gtk.Entry
 }
@@ -86,6 +96,25 @@ const answerHint = "Type an answer for the command, Enter sends it"
 
 // runShell runs a ! command, and gives Claude what it showed.
 func (c *Conversation) runShell(command string) {
+	if c.far != nil {
+		c.far.call(server.Call{Do: "shell", Text: command}, nil)
+		return
+	}
+	r := c.liveShell(command)
+	cmd, err := shell.Start(claude.Shell(), command, c.S.Cwd, c.env(),
+		func() { c.later(r.update) },
+		func(code int) { c.later(func() { c.shellDone(r, code) }) })
+	if err != nil {
+		r.finish("", err.Error())
+		return
+	}
+	r.cmd, c.running = cmd, r
+	c.Changed()
+	c.Focus()
+}
+
+// liveShell adds the row of a command that runs, with a line for answers.
+func (c *Conversation) liveShell(command string) *shellRow {
 	r := newShellRow(command)
 	r.out = outputLabel("", "dim-label")
 	r.out.SetVisible(false)
@@ -124,17 +153,7 @@ func (c *Conversation) runShell(command string) {
 	r.box.Append(r.input)
 	c.stick = true
 	c.add(r)
-
-	cmd, err := shell.Start(claude.Shell(), command, c.S.Cwd, c.env(),
-		func() { c.later(r.update) },
-		func(code int) { c.later(func() { c.shellDone(r, code) }) })
-	if err != nil {
-		r.finish("", err.Error())
-		return
-	}
-	r.cmd, c.running = cmd, r
-	c.Changed()
-	c.Focus()
+	return r
 }
 
 func (c *Conversation) shellDone(r *shellRow, code int) {

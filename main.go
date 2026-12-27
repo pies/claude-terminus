@@ -17,6 +17,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/inspect"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/ui"
 )
@@ -42,6 +43,9 @@ func main() {
 			os.Exit(1)
 		}
 		os.Exit(0)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "serve" { // the sessions, without a window
+		os.Exit(server.Run())
 	}
 	if len(os.Args) > 1 && os.Args[1] == "debug" {
 		os.Exit(inspect.CLI(os.Args[2:], inspect.Socket(claude.StateHome()), os.Stdout, os.Stderr))

@@ -221,11 +221,14 @@ func where(stack string) string {
 	if _, after, ok := strings.Cut(stack, "\npanic("); ok {
 		stack = after
 	}
+	ours := false
 	for _, l := range strings.Split(stack, "\n") {
-		if l = strings.TrimSpace(l); strings.Contains(l, "claude-terminus/") && strings.Contains(l, ".go:") {
-			file, _, _ := strings.Cut(l, " ")
+		// A line with the function is followed by one with its file, whose folder can have any name.
+		if ours && strings.Contains(l, ".go:") {
+			file, _, _ := strings.Cut(strings.TrimSpace(l), " ")
 			return " (" + filepath.Base(file) + ")"
 		}
+		ours = strings.HasPrefix(l, "claude-terminus/") || strings.HasPrefix(l, "main.")
 	}
 	return ""
 }

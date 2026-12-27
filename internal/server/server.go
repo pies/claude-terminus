@@ -21,6 +21,8 @@ import (
 // Server has the open sessions of this computer.
 type Server struct {
 	start    Start
+	build    string
+	quit     func() // ends the program, when a newer one takes over
 	mu       sync.Mutex
 	sessions []*Session
 	closed   bool
@@ -31,7 +33,7 @@ type Server struct {
 }
 
 func New() *Server {
-	return &Server{start: startClaude, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
+	return &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
 }
 
 // Socket is where the apps on this computer find the server.
@@ -111,25 +113,22 @@ func (o *Setup) check() error {
 }
 
 // open opens a session, or finds it open.
-func (s *Server) open(o *Open) error {
-	if o == nil || !sessionID.MatchString(o.ID) { // it becomes part of a path
-		return errors.New("Not a session's ID")
-	}
-	if o.Fork != "" && !sessionID.MatchString(o.Fork) {
-		return errors.New("Not a session's ID")
+func (s *Server) open(o *Open) (key string, err error) {
+	if o == nil || !sessionID.MatchString(o.ID) || o.Fork != "" && !sessionID.MatchString(o.Fork) { // parts of paths
+		return "", errors.New("Not a session's ID")
 	}
 	if err := o.check(); err != nil {
-		return err
+		return "", err
 	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return errors.New("The server is stopping")
+		return "", errors.New("The server is stopping")
 	}
 	for _, h := range s.sessions {
-		if h.key == o.ID {
+		if h.key == o.ID || h.now.Load() == o.ID {
 			s.mu.Unlock()
-			return nil
+			return h.key, nil
 		}
 	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
@@ -144,6 +143,37 @@ func (s *Server) open(o *Open) error {
 		h.load(claude.ReadHistory(o.Fork, o.At))
 		h.s.Title, h.s.Color = cmp.Or(o.Title, h.s.Title), cmp.Or(o.Color, h.s.Color)
 	}
+	return h.key, nil
+}
+
+// Tidy closes, from time to time, the sessions that nobody uses: an app that opens one again goes
+// on where it was.
+func (s *Server) Tidy(every time.Duration, times int) {
+	for range time.Tick(every) {
+		s.mu.Lock()
+		all := slices.Clone(s.sessions)
+		s.mu.Unlock()
+		for _, h := range all {
+			if h.unused(times) {
+				s.closeSession(h)
+			}
+		}
+	}
+}
+
+// retire ends the server for a newer one, unless that would stop something.
+func (s *Server) retire() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range s.sessions {
+		h.mu.Lock()
+		used := h.inUse() || h.starting || len(h.watchers) > 0
+		h.mu.Unlock()
+		if used {
+			return errors.New("Sessions are in use")
+		}
+	}
+	s.closed = true
 	return nil
 }
 
@@ -265,13 +295,19 @@ func (s *Server) serve(c net.Conn) {
 				return
 			}
 			greeted = true
-			k.send(Reply{ID: call.ID, Protocol: Protocol})
+			k.send(Reply{ID: call.ID, Protocol: Protocol, Build: s.build})
 			continue
 		}
 		if k.slow(&call) {
 			continue
 		}
-		if k.answer(&call, Reply{}, k.do(&call)) != nil {
+		var reply Reply
+		err := k.do(&call, &reply)
+		if k.answer(&call, reply, err) != nil {
+			return
+		}
+		if call.Do == "retire" && err == nil {
+			s.quit()
 			return
 		}
 	}
@@ -296,13 +332,20 @@ func (k *conn) slow(c *Call) bool {
 			}
 			k.answer(c, r, nil)
 		}()
-	case "points", "query":
+	case "points", "query", "stop":
 		h := k.s.find(c.Key)
 		if h == nil {
 			return false // do says so
 		}
 		if c.Do == "query" {
 			h.query(c, func(data json.RawMessage, err error) { k.answer(c, Reply{Result: data}, err) })
+			return true
+		}
+		if c.Do == "stop" {
+			go func() {
+				h.stop()
+				k.answer(c, Reply{}, nil)
+			}()
 			return true
 		}
 		h.mu.Lock()
@@ -321,7 +364,7 @@ func (k *conn) slow(c *Call) bool {
 	return true
 }
 
-func (k *conn) do(c *Call) error {
+func (k *conn) do(c *Call, r *Reply) (err error) {
 	switch c.Do {
 	case "follow":
 		if k.follows == nil {
@@ -330,7 +373,10 @@ func (k *conn) do(c *Call) error {
 		}
 		return nil
 	case "open":
-		return k.s.open(c.Open)
+		r.Key, err = k.s.open(c.Open)
+		return err
+	case "retire":
+		return k.s.retire()
 	case "unwatch":
 		k.unwatch(c.Key)
 		return nil

@@ -112,6 +112,9 @@ func (c *Conversation) applyColor(color string) {
 		return
 	}
 	c.S.Color = color
+	if c.far != nil {
+		c.far.Do("color", color)
+	}
 	c.showColor()
 	c.Changed()
 	// Claude Code keeps its own eight with the session; the others only this app keeps.

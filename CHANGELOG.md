@@ -1,5 +1,9 @@
 # What's New
 
+## 2.0.0
+
+- **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences.
+
 ## 1.3.0
 
 ### Highlights

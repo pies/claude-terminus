@@ -15,6 +15,7 @@ type Client struct {
 	nextID  int64
 	waiting map[int64]chan *Reply
 	err     error
+	Build   string // the server's program
 }
 
 var errLost = errors.New("The connection to the server was lost")
@@ -64,10 +65,12 @@ func Connect(c net.Conn, onNews func(*Update, *Overview), onLost func()) (*Clien
 		k.mu.Unlock()
 		onLost()
 	}()
-	if _, err := k.Call(Call{Do: "hello", Protocol: Protocol}); err != nil {
+	r, err := k.Call(Call{Do: "hello", Protocol: Protocol})
+	if err != nil {
 		c.Close()
 		return nil, err
 	}
+	k.Build = r.Build
 	return k, nil
 }
 
@@ -103,34 +106,3 @@ func (k *Client) Call(c Call) (*Reply, error) {
 }
 
 func (k *Client) Close() { k.c.Close() }
-
-// Copy is what a client has of a session.
-type Copy struct {
-	Epoch, Seq int64
-	Rows       []*Row
-	State      *State
-	Choices    *Choices
-}
-
-// Apply takes an update in. reset says that it is a new conversation: all rows are new.
-func (c *Copy) Apply(u *Update) (reset bool) {
-	if u.Epoch != c.Epoch {
-		reset = c.Epoch != 0
-		c.Epoch, c.Rows = u.Epoch, nil
-	}
-	c.Seq = u.Seq
-	for _, r := range u.Rows { // in their order, so a new one is the next
-		if r.N < len(c.Rows) {
-			c.Rows[r.N] = r
-		} else {
-			c.Rows = append(c.Rows, r)
-		}
-	}
-	if u.State != nil {
-		c.State = u.State
-	}
-	if u.Choices != nil {
-		c.Choices = u.Choices
-	}
-	return reset
-}

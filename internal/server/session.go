@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"claude-terminus/internal/claude"
@@ -39,6 +41,8 @@ type Session struct {
 	onChange func() // its State changed; nothing is held back by it
 	onLimits func(account string, limits []claude.Limit)
 
+	now atomic.Value // the ID it has now: /clear changes it
+
 	mu       sync.Mutex
 	s        *claude.Session
 	run      Runner
@@ -49,6 +53,8 @@ type Session struct {
 	closed   bool
 	shell    *shell.Command // the ! command that runs
 	shellRow *Row
+	program  string  // Setup.Program when claude started
+	idle     int     // how often in a row the server found it idle, with nobody there
 	starting bool    // the claude before is still ending
 	held     []*Call // prompts that came meanwhile
 	epoch    int64
@@ -106,6 +112,7 @@ func (h *Session) add(r *Row) *Row {
 // Changed is called by the claude.Session, too.
 func (h *Session) Changed() {
 	h.stateSeq = h.touch()
+	h.now.Store(h.s.ID)
 	if n := [2]int{len(h.s.Commands), len(h.s.Models)}; n != h.picks {
 		h.picks, h.pickSeq = n, h.seq
 	}
@@ -118,9 +125,9 @@ func (h *Session) Changed() {
 func (h *Session) state() *State {
 	s := h.s
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
-		State: s.State(), Waiting: s.WaitingText(), Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
+		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Program: h.program, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos[""], Shell: h.shell != nil, Stale: h.stale, Ended: h.ended}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if
@@ -205,7 +212,7 @@ func (v view) ToolDone(a *claude.Activity) {
 
 func (v view) Ask(p *claude.Permission) {
 	v.requests[p.ID] = v.add(&Row{Request: &Request{ID: p.ID, Tool: p.Req.ToolName, Name: p.Name(),
-		About: p.Req.Description, Input: p.Req.Input, Always: len(p.Req.Suggestions) > 0, Open: true}})
+		About: p.Req.Description, Input: p.Req.Input, Suggestions: p.Req.Suggestions, Open: true}})
 }
 
 func (v view) Settled(p *claude.Permission) {
@@ -294,7 +301,7 @@ func (h *Session) launch() error {
 	if err != nil {
 		return err
 	}
-	h.run, h.stale = run, false
+	h.run, h.stale, h.program = run, false, o.Program
 	h.s.Started(run)
 	if h.s.NoThinking {
 		h.s.SetThinking(false)
@@ -329,6 +336,8 @@ func (h *Session) reload(setup *Setup, now bool) error {
 		h.s.Cwd = setup.Cwd
 	}
 	switch {
+	case h.starting:
+		return nil // with the new setup
 	case h.run == nil:
 		h.resume = claude.FindTranscript(h.s.ID) != ""
 		return h.launch()
@@ -339,6 +348,21 @@ func (h *Session) reload(setup *Setup, now bool) error {
 		h.Changed()
 	}
 	return nil
+}
+
+// begin starts claude, or takes over the one that runs: that starts again, once it is idle, if it
+// has something of the app before that is gone.
+func (h *Session) begin(setup *Setup) error {
+	if h.starting {
+		return nil
+	}
+	if h.run == nil {
+		return h.reload(setup, true)
+	}
+	if setup == nil || setup.Cwd == h.setup.Cwd && setup.Account == h.setup.Account && slices.Equal(setup.Env, h.setup.Env) {
+		return nil
+	}
+	return h.reload(setup, false)
 }
 
 func (h *Session) restart() {
@@ -382,6 +406,35 @@ func (h *Session) exited(code int, stderr string) {
 	}
 	view{h}.Note(text, code != 0)
 	h.end()
+}
+
+// stop ends claude, and waits for that. The session stays.
+func (h *Session) stop() {
+	h.mu.Lock()
+	run := h.run
+	h.run, h.stale = nil, false
+	if run != nil {
+		h.s.Stopped()
+		h.resume = claude.FindTranscript(h.s.ID) != ""
+		h.Changed()
+		run.Stop()
+	}
+	h.mu.Unlock()
+	if run != nil {
+		run.Wait(6 * time.Second)
+	}
+}
+
+// unused is whether it was idle, with nobody there, each of the last n times it was asked.
+func (h *Session) unused(n int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.watchers) > 0 || h.starting || h.inUse() {
+		h.idle = 0
+		return false
+	}
+	h.idle++
+	return h.idle >= n
 }
 
 // query asks Claude Code for something. f is called without mu held.
@@ -455,6 +508,8 @@ func (h *Session) do(c *Call) error {
 		h.s.Color = c.Text
 		h.Changed()
 		return nil
+	case "start":
+		return h.begin(c.Setup)
 	case "reload":
 		return h.reload(c.Setup, c.Now)
 	}
