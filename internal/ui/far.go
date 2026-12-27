@@ -80,7 +80,28 @@ func (l *link) to() (*server.Client, error) {
 		return nil, err
 	}
 	l.client = k
+	if server.Older(k.Build, appBuild) {
+		go l.renew(k)
+	}
 	return k, nil
+}
+
+// renew has an older server make way for this version's as soon as no session works. The
+// connection is lost then, and made again (lost), with the new one.
+func (l *link) renew(k *server.Client) {
+	for {
+		time.Sleep(20 * time.Second)
+		l.mu.Lock()
+		current := l.client == k
+		l.mu.Unlock()
+		if !current {
+			return
+		}
+		if _, err := k.Call(server.Call{Do: "retire", Now: true}); err == nil {
+			slog.Info("the older server made way for a new one")
+			return
+		}
+	}
 }
 
 func (l *link) news(u *server.Update, o *server.Overview) {

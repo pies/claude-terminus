@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,16 @@ func Build() string {
 		return ""
 	}
 	return fmt.Sprintf("%d-%d", st.ModTime().UnixNano(), st.Size())
+}
+
+// Older is whether build a is of an earlier time than b.
+func Older(a, b string) bool {
+	when := func(build string) int64 {
+		t, _, _ := strings.Cut(build, "-")
+		n, _ := strconv.ParseInt(t, 10, 64)
+		return n
+	}
+	return when(a) != 0 && when(a) < when(b)
 }
 
 // Run is the server as a program, until a signal or a newer server ends it. It gives the exit code.

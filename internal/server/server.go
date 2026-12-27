@@ -35,7 +35,7 @@ type Server struct {
 
 func New() *Server {
 	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
-	s.net = newNetwork(s, filepath.Join(claude.StateHome(), "claude-terminus", "network"))
+	s.net = newNetwork(s, networkDir())
 	return s
 }
 
@@ -165,13 +165,14 @@ func (s *Server) Tidy(every time.Duration, times int) {
 	}
 }
 
-// retire ends the server for a newer one, unless that would stop something.
-func (s *Server) retire() error {
+// retire ends the server for a newer one, unless that would stop something. With watched, also
+// when apps show its sessions: they connect to the newer one, and go on there.
+func (s *Server) retire(watched bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, h := range s.sessions {
 		h.mu.Lock()
-		used := h.inUse() || h.starting || len(h.watchers) > 0
+		used := h.inUse() || h.starting || len(h.watchers) > 0 && !watched
 		h.mu.Unlock()
 		if used {
 			return errors.New("Sessions are in use")
@@ -458,7 +459,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		r.Key, err = k.s.open(c.Open)
 		return err
 	case "retire":
-		return k.s.retire()
+		return k.s.retire(c.Now)
 	case "network":
 		if c.Text != "" {
 			err = k.s.net.turn(c.Text == "on")

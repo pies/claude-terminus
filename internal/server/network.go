@@ -85,6 +85,24 @@ type network struct {
 	strange chan struct{}
 }
 
+func networkDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "network") }
+
+// SavedNetwork is what is kept of it, and TurnLater turns it on or off for the next server that
+// starts: for when the one that runs is of a version that doesn't know of it.
+func SavedNetwork() *Network {
+	set := newNetwork(nil, networkDir()).set
+	for i := range set.Devices {
+		set.Devices[i].Hash = ""
+	}
+	return &set
+}
+
+func TurnLater(on bool) error {
+	n := newNetwork(nil, networkDir())
+	n.set.On = on
+	return n.save()
+}
+
 func newNetwork(s *Server, dir string) *network {
 	n := &network{s: s, dir: dir, conns: map[*conn]string{}, strange: make(chan struct{}, maxStrange)}
 	claude.ReadJSON(n.file(), &n.set)

@@ -95,7 +95,10 @@ func (g *devicesGroup) call(call server.Call) {
 }
 
 func (g *devicesGroup) show(n *server.Network, err error) {
-	if err != nil {
+	if err != nil { // the switch says what is known to be so
+		g.setting = true
+		g.on.SetActive(server.SavedNetwork().On)
+		g.setting = false
 		g.on.SetSubtitle(escape(err.Error()))
 		return
 	}
@@ -227,6 +230,9 @@ func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
+// errOldServer: the sessions still run in a server that doesn't know of other devices.
+var errOldServer = errors.New("Starts once no session is working: they still run in the version before the update")
+
 // --- the calls -------------------------------------------------------------------------
 
 func (l *link) ask(call server.Call) (*server.Reply, error) {
@@ -235,14 +241,26 @@ func (l *link) ask(call server.Call) (*server.Reply, error) {
 		return nil, err
 	}
 	r, err := k.Call(call)
-	if err != nil && k.Build != appBuild && strings.Contains(err.Error(), "session is not open") {
-		return nil, errors.New("The sessions run in an older version. It is replaced when you restart the app while no session works")
+	if err != nil && server.Older(k.Build, appBuild) && strings.Contains(err.Error(), "session is not open") {
+		return nil, errOldServer
 	}
 	return r, err
 }
 
 func (l *link) network(call server.Call) (*server.Network, error) {
 	r, err := l.ask(call)
+	if errors.Is(err, errOldServer) { // it is kept for the next one
+		if call.Text != "" && call.Do == "network" {
+			if err := server.TurnLater(call.Text == "on"); err != nil {
+				return nil, err
+			}
+		}
+		n := server.SavedNetwork()
+		if n.On {
+			n.Error = errOldServer.Error()
+		}
+		return n, nil
+	}
 	if err != nil {
 		return nil, err
 	}

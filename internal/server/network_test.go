@@ -275,3 +275,42 @@ func TestLink(t *testing.T) {
 		t.Error(a)
 	}
 }
+
+// Turned on while an older server runs, it is kept for the next one.
+func TestTurnLater(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if SavedNetwork().On {
+		t.Error("on by itself")
+	}
+	if err := TurnLater(true); err != nil {
+		t.Fatal(err)
+	}
+	if !SavedNetwork().On || !New().net.set.On {
+		t.Error("not kept")
+	}
+	if err := TurnLater(false); err != nil || SavedNetwork().On {
+		t.Error("still on", err)
+	}
+	if !Older("5-1", "10-1") || Older("10-1", "5-1") || Older("5-1", "5-2") || Older("", "5-1") {
+		t.Error("older")
+	}
+}
+
+// A server makes way while an app shows its sessions, but not while Claude works.
+func TestRetireWatched(t *testing.T) {
+	f, path := setUp(t)
+	d := &device{}
+	d.connect(t, path)
+	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Key: "1", Text: "hi"}})
+	if _, err := d.Call(Call{Do: "retire", Now: true}); err == nil {
+		t.Error("it went while Claude worked")
+	}
+	f.says(t, `{"type":"result","subtype":"success"}`)
+	eventually(t, "Claude is idle", func() bool { return d.state() == "idle" })
+	if _, err := d.Call(Call{Do: "retire"}); err == nil {
+		t.Error("it went while an app showed a session")
+	}
+	if _, err := d.Call(Call{Do: "retire", Now: true}); err != nil {
+		t.Error(err)
+	}
+}

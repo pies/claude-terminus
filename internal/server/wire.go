@@ -146,7 +146,7 @@ type Call struct {
 	Text     string            `json:"text,omitempty"` // a reason, title, mode, model, task, command…
 	Answers  map[string]string `json:"answers,omitempty"`
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
-	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something
+	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions
 }
 
 // Open says which session to open: one there is, or a new one.
