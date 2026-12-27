@@ -1,0 +1,132 @@
+package server
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"net"
+	"sync"
+)
+
+// Client is an app's connection to a server.
+type Client struct {
+	c       net.Conn
+	mu      sync.Mutex
+	nextID  int64
+	waiting map[int64]chan *Reply
+	err     error
+}
+
+var errLost = errors.New("The connection to the server was lost")
+
+// Connect greets the server. onUpdate gets the updates of the watched sessions, in order, from a
+// goroutine; onLost is called once, when the connection is gone.
+func Connect(c net.Conn, onUpdate func(*Update), onLost func()) (*Client, error) {
+	k := &Client{c: c, waiting: map[int64]chan *Reply{}}
+	go func() {
+		in := bufio.NewReaderSize(c, 64<<10)
+		for {
+			line, err := in.ReadBytes('\n')
+			if err != nil {
+				break
+			}
+			var r Reply
+			if json.Unmarshal(line, &r) != nil {
+				break
+			}
+			if r.Update != nil {
+				var u Update
+				if json.Unmarshal(r.Update, &u) != nil {
+					break
+				}
+				onUpdate(&u)
+				continue
+			}
+			k.mu.Lock()
+			w := k.waiting[r.ID]
+			delete(k.waiting, r.ID)
+			k.mu.Unlock()
+			if w != nil {
+				w <- &r
+			}
+		}
+		c.Close()
+		k.mu.Lock()
+		k.err = errLost
+		for id, w := range k.waiting {
+			delete(k.waiting, id)
+			close(w)
+		}
+		k.mu.Unlock()
+		onLost()
+	}()
+	if _, err := k.Call(Call{Do: "hello", Protocol: Protocol}); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return k, nil
+}
+
+// Call asks the server for something and waits for the answer.
+func (k *Client) Call(c Call) (*Reply, error) {
+	w := make(chan *Reply, 1)
+	k.mu.Lock()
+	if k.err != nil {
+		k.mu.Unlock()
+		return nil, k.err
+	}
+	k.nextID++
+	c.ID = k.nextID
+	k.waiting[c.ID] = w
+	data, err := json.Marshal(c)
+	if err == nil {
+		_, err = k.c.Write(append(data, '\n'))
+	}
+	if err != nil {
+		delete(k.waiting, c.ID)
+		k.mu.Unlock()
+		return nil, err
+	}
+	k.mu.Unlock()
+	r, ok := <-w
+	if !ok {
+		return nil, errLost
+	}
+	if r.Error != "" {
+		return nil, errors.New(r.Error)
+	}
+	return r, nil
+}
+
+func (k *Client) Close() { k.c.Close() }
+
+// Copy is what a client has of a session.
+type Copy struct {
+	Epoch, Seq int64
+	Rows       []*Row
+	State      *State
+	Choices    *Choices
+}
+
+// Apply takes an update in. reset says that it is a new conversation: all rows are new.
+func (c *Copy) Apply(u *Update) (reset bool) {
+	if u.Epoch != c.Epoch {
+		reset = c.Epoch != 0
+		c.Epoch, c.Rows = u.Epoch, nil
+	}
+	c.Seq = u.Seq
+	for _, r := range u.Rows { // in their order, so a new one is the next
+		if r.N < len(c.Rows) {
+			c.Rows[r.N] = r
+		} else {
+			c.Rows = append(c.Rows, r)
+		}
+	}
+	if u.State != nil {
+		c.State = u.State
+	}
+	if u.Choices != nil {
+		c.Choices = u.Choices
+	}
+	return reset
+}
