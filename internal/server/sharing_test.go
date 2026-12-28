@@ -42,9 +42,9 @@ func TestSharing(t *testing.T) {
 	for _, l := range links {
 		ask(t, k, Call{Do: "add-computer", Text: l})
 	}
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go desk.serveLists(20*time.Millisecond, done)
+	done, ended := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(done); <-ended }) // it writes to the folders
+	go func() { desk.serveLists(20*time.Millisecond, done); close(ended) }()
 	all := func() []Sharing { return ask(t, k, Call{Do: "sharing"}).Sharing }
 	eventually(t, "both are connected", func() bool { a := all(); return len(a) == 2 && a[0].There && a[1].There })
 	first, second := all()[0].ID, all()[1].ID

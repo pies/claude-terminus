@@ -86,7 +86,7 @@ func Run() int {
 }
 
 // updated waits until there is a new version of the server's program and no session has been in use
-// for a while, that is times checks in a row. Then the server takes nothing on any more. It is false
+// for a while, that is times checks in a row. Meanwhile no check of a task starts by itself. Then the server takes nothing on any more. It is false
 // if done is closed first.
 func (s *Server) updated(build func() string, every time.Duration, times int, done <-chan struct{}) bool {
 	tick := time.NewTicker(every)
@@ -101,8 +101,12 @@ func (s *Server) updated(build func() string, every time.Duration, times int, do
 		now := build()
 		if now == "" || now == s.build || now != last { // none, or it is only being put there
 			last, idle = now, 0
+			if now == s.build {
+				s.leaving.Store(false)
+			}
 			continue
 		}
+		s.leaving.Store(true)
 		if !told {
 			told = true
 			slog.Info("there is a new version: the server starts again once no session works")

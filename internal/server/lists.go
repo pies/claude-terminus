@@ -345,11 +345,14 @@ func (l *list) look() {
 	}
 	now := time.Now()
 	l.t.Look()
-	if q, ok := l.t.NextResolve(now); ok {
-		l.startCheck(q) // a task that may be done
-	}
 	for _, e := range l.t.DueEvents(now) {
 		l.happened(e)
+	}
+	if l.of.s.leaving.Load() {
+		return // a check would hold up the restart: the new version does it
+	}
+	if q, ok := l.t.NextResolve(now); ok {
+		l.startCheck(q) // a task that may be done
 	}
 	if q, ok := l.t.NextEventCheck(now); ok {
 		l.startCheck(q)

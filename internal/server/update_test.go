@@ -4,6 +4,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"claude-terminus/internal/todo"
 )
 
 // After an update the server ends for the new version, but not under a session that works.
@@ -30,10 +32,16 @@ func TestUpdated(t *testing.T) {
 		}
 	}
 	still("there is no new version")
+	if s.leaving.Load() {
+		t.Error("it waits for a restart without a new version")
+	}
 	build.Store("")
 	still("the file is not there")
 	build.Store("2-2")
 	still("a session works")
+	if !s.leaving.Load() {
+		t.Error("checks could still start by themselves")
+	}
 	h := s.find(key)
 	h.mu.Lock()
 	h.s.Busy = false
@@ -49,4 +57,35 @@ func TestUpdated(t *testing.T) {
 	if _, err := k.Call(Call{Do: "open", Open: &Open{ID: "54444444-2222-4222-8222-222222222222", Setup: Setup{Cwd: "/"}}}); err == nil {
 		t.Error("a session was opened in a server that ends")
 	}
+}
+
+// While the server waits to start again, no check starts by itself; one the user asks for does.
+func TestNoChecksBeforeRestart(t *testing.T) {
+	withListFile(t, "- Shop\n  - Call the bank\n")
+	f, _, s := onNetwork(t)
+	s.startLists()
+	t.Cleanup(s.lists.close)
+	l := s.lists.each()[0]
+	var q todo.Question
+	look := func() (checks int) {
+		l.ask(func() { l.look(); checks = len(l.t.State.Checks) })
+		return checks
+	}
+	l.ask(func() {
+		it := todo.Parse(l.t.Text())[0].Children[0]
+		l.t.SetEvent(it.ID, time.Time{}, "the bank is open", "", "")
+		q = l.t.EventCheck(it, l.t.Events()[it.ID])
+	})
+	s.leaving.Store(true)
+	if n := look(); n != 0 {
+		t.Fatal("a check started by itself")
+	}
+	s.leaving.Store(false)
+	if n := look(); n != 1 {
+		t.Fatal("no check started:", n)
+	}
+	eventually(t, "it runs", func() bool { return len(f.starts()) == 1 })
+	s.leaving.Store(true)
+	l.ask(func() { l.t.Run(q) })
+	eventually(t, "the one asked for runs too", func() bool { return len(f.starts()) == 2 })
 }

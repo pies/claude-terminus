@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"claude-terminus/internal/claude"
@@ -46,6 +47,8 @@ type Server struct {
 
 	presentMu sync.Mutex
 	here      map[any]bool // clients whose user is there, and other computers with such clients
+
+	leaving atomic.Bool // a new version waits until no session works: nothing starts by itself
 
 	limits map[string][]claude.Limit // by account
 	news   map[chan struct{}]bool    // those who follow the overview
