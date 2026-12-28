@@ -35,7 +35,7 @@ func (l *list) startCheck(q todo.Question) {
 		}
 		_, command := SavedVault(cwd)
 		title := []rune(cmp.Or(q.About, q.Label))
-		_, err := s.open(&Open{ID: id, forTask: true, Title: string(title[:min(len(title), 60)]),
+		_, err := s.open(&Open{ID: id, forTask: true, Mode: todo.CheckMode, Title: string(title[:min(len(title), 60)]),
 			Setup: Setup{Cwd: cwd, Account: account, Model: checkModel, Allow: q.Allow, Vault: command, MCP: l.mcp(id)}})
 		if err != nil {
 			fail(err)

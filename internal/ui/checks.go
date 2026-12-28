@@ -49,6 +49,7 @@ func (v *todoView) startCheck(q todo.Question) {
 	c := NewConversation(newID(), cmp.Or(list.Folder, w.projectFolder(), claude.Home), w.Account(), checkModel, false)
 	c.home = w
 	c.S.Title = firstWords(cmp.Or(q.About, q.Label))
+	c.S.Mode = todo.CheckMode
 	c.first = q.Told()
 	c.allow = q.Allow
 	c.entry.set(c.first, true)

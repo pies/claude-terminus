@@ -147,7 +147,7 @@ func TestLists(t *testing.T) {
 	})
 	eventually(t, "it runs", func() bool { return len(f.starts()) == 1 && pad.check().State == "running" })
 	id := pad.check().Session
-	if o := f.starts()[0]; o.Model != checkModel || o.SessionID != id || !strings.Contains(o.MCP, "todo-claude.md") {
+	if o := f.starts()[0]; o.Model != checkModel || o.Mode != "auto" || o.SessionID != id || !strings.Contains(o.MCP, "todo-claude.md") {
 		t.Errorf("%+v", o)
 	}
 	h := s.find(id)

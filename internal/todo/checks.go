@@ -20,6 +20,10 @@ type Check struct {
 
 func (c *Check) Over() bool { return c.State == "done" || c.State == "failed" }
 
+// CheckMode is the permission mode of a check's session: nobody is there to answer it, and one
+// that waits for an answer can wait for hours. What it is told keeps it to looking.
+const CheckMode = "auto"
+
 // Told is what a check's session is told.
 func (q *Question) Told() string {
 	return q.Prompt + "\n\n" + LookOnly + " End your last message with a line that starts with “Result:” and says in one to three short, plain sentences what you found."
