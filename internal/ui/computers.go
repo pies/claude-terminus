@@ -505,7 +505,7 @@ func (l *launcher) chooseComputer() {
 	if len(all) == 0 {
 		return
 	}
-	names := []string{"This Computer"}
+	names := []string{"All Computers", "This Computer"}
 	for _, c := range all {
 		names = append(names, c.Name)
 	}
@@ -513,8 +513,10 @@ func (l *launcher) chooseComputer() {
 	drop.SetTooltipText("Where the session runs")
 	onProperty(drop, "selected", func() {
 		l.sessions, l.loading, l.problem = nil, true, ""
-		if l.on = nil; drop.Selected() > 0 {
-			l.on = all[drop.Selected()-1]
+		n := int(drop.Selected())
+		l.all, l.where, l.silent = n == 0, nil, nil
+		if l.on = nil; n > 1 && n-2 < len(all) {
+			l.on = all[n-2]
 		}
 		l.accounts.SetVisible(l.on == nil)
 		if l.theirs != nil {
@@ -532,6 +534,79 @@ func (l *launcher) chooseComputer() {
 		l.search.GrabFocus()
 	})
 	l.bar.Append(drop)
+	l.all = true
+}
+
+// loadAll adds the sessions of the other computers to this one's, as each answers.
+func (l *launcher) loadAll() {
+	l.where, l.silent = map[*claude.SessionInfo]*computer{}, nil
+	l.loads++
+	load, open := l.loads, l.w.app.openIDs()
+	for _, on := range l.w.app.computers {
+		go func() {
+			_, err := on.itself()
+			var r *server.Reply
+			if err == nil {
+				r, err = on.call(server.Call{Do: "earlier"})
+			}
+			idle(func() {
+				if !l.all || l.loads != load { // another choice since
+					return
+				}
+				if err != nil {
+					l.silent = append(l.silent, on.Name)
+					l.fillLate()
+					return
+				}
+				for _, e := range r.Earlier {
+					if slices.Contains(open, e.ID) {
+						l.inTabs++
+						continue
+					}
+					i := &claude.SessionInfo{ID: e.ID, Cwd: e.Cwd, Title: e.Title, Color: e.Color, Time: e.Time}
+					l.where[i] = on
+					l.sessions = append(l.sessions, i)
+				}
+				l.inOrder()
+				l.fillLate()
+			})
+		}()
+	}
+}
+
+// fillLate is for what comes while the user may have chosen a row already: it stays chosen.
+func (l *launcher) fillLate() {
+	at, first := -1, slices.IndexFunc(l.runs, func(run func()) bool { return run != nil })
+	if r := l.list.SelectedRow(); r != nil {
+		at = r.Index()
+	}
+	chosen := l.infos[at]
+	l.fill()
+	if at == first || at < 0 {
+		return
+	}
+	for n, i := range l.infos {
+		if i == chosen {
+			at = n
+		}
+	}
+	if at < len(l.runs) && l.runs[at] != nil {
+		l.choose(at)
+	}
+}
+
+func (l *launcher) inOrder() {
+	slices.SortStableFunc(l.sessions, func(a, b *claude.SessionInfo) int { return b.Time.Compare(a.Time) })
+}
+
+// ofProject is whether a session is the project's. Another computer has the project's folder in the
+// same place, from the home folder on.
+func (l *launcher) ofProject(i *claude.SessionInfo) bool {
+	cwd := i.Cwd
+	if on := l.where[i]; on != nil {
+		cwd = pathFrom(claude.Home, on.shortPath(cwd))
+	}
+	return l.w.project.Has(i.ID, cwd)
 }
 
 func (l *launcher) loadThere() {

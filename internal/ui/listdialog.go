@@ -58,10 +58,7 @@ func newListDialog(title, hint string, width, height int) *listDialog {
 		if r := d.list.SelectedRow(); step != 0 && r != nil {
 			for i := r.Index() + step; i >= 0 && i < len(d.runs); i += step {
 				if d.runs[i] != nil {
-					d.selectRow(i)
-					d.list.RowAtIndex(i).GrabFocus() // scrolls to it
-					d.search.GrabFocus()
-					d.search.SetPosition(-1)
+					d.choose(i)
 					break
 				}
 			}
@@ -120,6 +117,14 @@ func (d *listDialog) heading(text string) {
 }
 
 func (d *listDialog) selectRow(i int) { d.list.SelectRow(d.list.RowAtIndex(i)) }
+
+// choose selects a row and scrolls to it.
+func (d *listDialog) choose(i int) {
+	d.selectRow(i)
+	d.list.RowAtIndex(i).GrabFocus()
+	d.search.GrabFocus()
+	d.search.SetPosition(-1)
+}
 
 func (d *listDialog) selectFirst() {
 	for i, run := range d.runs {

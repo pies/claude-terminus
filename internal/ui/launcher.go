@@ -92,10 +92,15 @@ type launcher struct {
 	sessions []*claude.SessionInfo // the earlier ones, without those in tabs
 	inTabs   int                   // how many were left out
 	loading  bool
+	infos    map[int]*claude.SessionInfo // the sessions by row
 
-	on       *computer // whose sessions these are; nil: this one's
-	home     string    // the home folder there
-	problem  string    // why they are not known
+	all      bool                              // of this computer and the others
+	where    map[*claude.SessionInfo]*computer // all: those of the others
+	loads    int                               // all: how often they were asked
+	silent   []string                          // all: the computers that gave no answer
+	on       *computer                         // whose sessions these are; nil: this one's
+	home     string                            // the home folder there
+	problem  string                            // why they are not known
 	accounts *gtk.DropDown
 	theirs   *gtk.DropDown // the accounts of on, if it has more than one
 }
@@ -145,6 +150,9 @@ func (l *launcher) loadHere() {
 				return
 			}
 			l.sessions, l.inTabs, l.loading = earlier, len(all)-len(earlier), false
+			if l.all {
+				l.loadAll()
+			}
 			l.fill()
 		})
 	}()
@@ -152,6 +160,7 @@ func (l *launcher) loadHere() {
 
 func (l *launcher) fill() {
 	l.clear()
+	l.infos = map[int]*claude.SessionInfo{}
 	query := strings.TrimSpace(l.search.Text())
 	if l.on != nil {
 		l.fillThere(query)
@@ -168,7 +177,7 @@ func (l *launcher) fill() {
 	// A project's own sessions come before the others among equals.
 	sessions, best := ranked(l.sessions, func(i *claude.SessionInfo) int {
 		score := 2 * matchScore(i, query)
-		if score > 0 && l.w.project.Has(i.ID, i.Cwd) {
+		if score > 0 && l.ofProject(i) {
 			score++
 		}
 		return score
@@ -208,7 +217,7 @@ func ranked[T any](all []T, score func(T) int) (out []T, best int) {
 // projectSessions are what shows before a search: a project lists its own.
 func (l *launcher) projectSessions() (out []*claude.SessionInfo) {
 	for _, i := range l.sessions {
-		if l.w.project.Has(i.ID, i.Cwd) {
+		if l.ofProject(i) {
 			out = append(out, i)
 		}
 	}
@@ -274,8 +283,17 @@ func (l *launcher) addSessions(sessions []*claude.SessionInfo, query string) {
 		l.heading("No sessions found")
 	}
 	for _, i := range sessions[:min(listed, len(sessions))] {
+		l.infos[len(l.runs)] = i
+		if on := l.where[i]; on != nil {
+			l.add(launchRow("", i.DisplayTitle(), on.Name, on.shortPath(i.Cwd), claude.Ago(i.Time)),
+				func() { l.w.openThere(on, i.ID, i.Cwd, i.DisplayTitle(), "", l.place) })
+			continue
+		}
 		l.add(launchRow("", i.DisplayTitle(), "", claude.ShortPath(i.Cwd), claude.Ago(i.Time)),
 			func() { l.w.openSession(i, l.account, "", l.place) })
+	}
+	if len(l.silent) > 0 && !l.loading {
+		l.heading("No answer from " + strings.Join(l.silent, ", "))
 	}
 }
 

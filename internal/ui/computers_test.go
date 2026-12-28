@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/project"
 	"claude-terminus/internal/running"
 	"claude-terminus/internal/server"
 )
@@ -45,5 +46,16 @@ func TestThisComputerFirst(t *testing.T) {
 	all := []*running.Session{{Pid: 1, Host: "attic", Far: "x"}, {Pid: 1, Host: "desk"}}
 	if l := runningTree(all); l[0].text != "desk" || l[3].text != "attic" {
 		t.Errorf("%+v", l)
+	}
+}
+
+func TestOfProject(t *testing.T) {
+	on := &computer{}
+	on.about.Store(&server.Computer{Home: "/Users/me"})
+	here, there, other := &claude.SessionInfo{ID: "1", Cwd: claude.Home + "/shop"}, &claude.SessionInfo{ID: "2", Cwd: "/Users/me/shop/src"}, &claude.SessionInfo{ID: "3", Cwd: "/Users/me/shopping"}
+	l := &launcher{w: &Window{project: &project.Project{Folder: claude.Home + "/shop"}}, where: map[*claude.SessionInfo]*computer{there: on, other: on}}
+	l.sessions = []*claude.SessionInfo{here, there, other}
+	if got := l.projectSessions(); len(got) != 2 || got[0] != here || got[1] != there {
+		t.Errorf("%v", got)
 	}
 }
