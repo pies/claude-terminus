@@ -35,6 +35,7 @@ type Server struct {
 	runs   runs
 	others *computers
 	vaults *vault.Server // nil: none
+	icons  *iconStore
 
 	presentMu sync.Mutex
 	here      map[*conn]bool // clients whose user is there
@@ -47,6 +48,7 @@ func New() *Server {
 	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}, here: map[*conn]bool{}}
 	s.net = newNetwork(s, networkDir())
 	s.others = newComputers()
+	s.icons = newIconStore()
 	return s
 }
 
@@ -146,6 +148,10 @@ func (s *Server) open(o *Open) (key string, err error) {
 	for _, h := range s.sessions {
 		if h.key == o.ID || h.now.Load() == o.ID {
 			s.mu.Unlock()
+			if h.mu.Lock(); h.icon == nil && o.Icon.check() == nil {
+				h.setIcon(o.Icon)
+			}
+			h.mu.Unlock()
 			return h.key, nil
 		}
 	}
@@ -158,6 +164,9 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults = s.vaults
+	if h.icon = s.icons.of(o.ID); h.icon == nil && o.Icon.check() == nil {
+		h.icon = o.Icon
+	}
 	h.mu.Lock() // a prompt waits until what came earlier is there
 	s.sessions = append(s.sessions, h)
 	s.mu.Unlock()
@@ -232,19 +241,25 @@ func (s *Server) setLimits(account string, limits []claude.Limit) {
 	s.changed()
 }
 
+// listen gives a channel that tells of changes, until stop.
+func (s *Server) listen() (news chan struct{}, stop func()) {
+	news = make(chan struct{}, 1)
+	s.newsMu.Lock()
+	s.news[news] = true
+	s.newsMu.Unlock()
+	return news, func() {
+		s.newsMu.Lock()
+		delete(s.news, news)
+		s.newsMu.Unlock()
+	}
+}
+
 const overviewPause = 200 * time.Millisecond // between two overviews to a client
 
 // follow calls f with the overview, now and whenever it changes, until done is closed or f fails.
 func (s *Server) follow(done <-chan struct{}, f func(*Overview) error) {
-	news := make(chan struct{}, 1)
-	s.newsMu.Lock()
-	s.news[news] = true
-	s.newsMu.Unlock()
-	defer func() {
-		s.newsMu.Lock()
-		delete(s.news, news)
-		s.newsMu.Unlock()
-	}()
+	news, stop := s.listen()
+	defer stop()
 	for f(s.Overview()) == nil {
 		select {
 		case <-news:
@@ -366,7 +381,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -538,6 +553,8 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		return nil
 	case "vault":
 		return k.s.vaultCall(c.Vault)
+	case "icon":
+		k.s.icons.retry()
 	case "present":
 		k.s.present(k, c.Now)
 		return nil

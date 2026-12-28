@@ -197,7 +197,7 @@ func (c *Conversation) toServer() {
 func (f *far) open() {
 	c := f.c
 	o := &server.Open{ID: c.S.ID, Resume: c.computer == nil && (c.resume || c.Resumable()), Title: c.S.Title, Color: c.S.Color, Mode: c.S.Mode,
-		NoThinking: c.S.NoThinking, Setup: f.setup()}
+		NoThinking: c.S.NoThinking, Icon: c.iconNow(), Setup: f.setup()}
 	if !o.Resume { // (another computer's server looks itself)
 		o.Fork, o.At = c.fork, c.at
 	}
@@ -396,6 +396,7 @@ func (f *far) apply(u *server.Update) {
 			c.vault = f.link.vault(st.Vault, "")
 		}
 	}
+	c.takeIcon(st.Icon)
 	c.program = st.Program
 	switch {
 	case st.State != "" && c.proc == nil && f.card != nil: // a prompt started it, maybe one from another device

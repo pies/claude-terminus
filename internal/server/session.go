@@ -71,6 +71,7 @@ type Session struct {
 	pickSeq  int64 // of the choices
 	picks    [2]int
 	ended    int
+	icon     *Icon
 	watchers map[chan struct{}]bool
 }
 
@@ -130,7 +131,7 @@ func (h *Session) state() *State {
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
 		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Program: h.program, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID()}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if
@@ -525,6 +526,8 @@ func (h *Session) do(c *Call) error {
 		h.s.Color = c.Text
 		h.Changed()
 		return nil
+	case "icon":
+		return h.setIcon(c.Icon)
 	case "start":
 		return h.begin(c.Setup)
 	case "reload":

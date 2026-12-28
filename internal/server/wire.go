@@ -104,6 +104,7 @@ type State struct {
 	Shell       bool                     `json:"shell,omitempty"` // a ! command runs
 	Stale       bool                     `json:"stale,omitempty"` // it starts again once it is idle
 	Vault       string                   `json:"vault,omitempty"` // the ID of the AWS Vault it uses
+	Icon        *Icon                    `json:"icon,omitempty"`  // nil: nobody chose one
 	Ended       int                      `json:"ended"`           // turns that ended while the server ran: one more is news
 }
 
@@ -152,6 +153,7 @@ type Call struct {
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
 	Keys     *Keys             `json:"keys,omitempty"`   // keys: those of who asks, which are kept if they are newer
 	Vault    *VaultCall        `json:"vault,omitempty"`
+	Icon     *Icon             `json:"icon,omitempty"`
 	Pid      int               `json:"pid,omitempty"` // end: of one of the running sessions, whose ID is in Text
 	Now      bool              `json:"now,omitempty"` // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
@@ -167,6 +169,7 @@ type Open struct {
 	Color      string `json:"color,omitempty"`
 	Mode       string `json:"mode,omitempty"`
 	NoThinking bool   `json:"noThinking,omitempty"`
+	Icon       *Icon  `json:"icon,omitempty"` // if the server knows none
 	Setup
 }
 
@@ -226,6 +229,7 @@ type Reply struct {
 	Protocol  int                `json:"protocol,omitempty"`
 	Build     string             `json:"build,omitempty"`  // hello: the server's program
 	Vaults    bool               `json:"vaults,omitempty"` // hello: it has AWS Vault for its sessions
+	Icons     bool               `json:"icons,omitempty"`  // hello: it chooses and keeps their icons
 	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`

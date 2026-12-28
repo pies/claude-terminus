@@ -615,6 +615,7 @@ func (w *Window) tabIcon(c *Conversation) {
 	group.SetMarginEnd(18)
 	group.Add(chooseIcon(c.icon, func(icon string) {
 		c.icon, c.autoIcon, c.noIcon, c.iconSession = icon, false, icon == "", ""
+		c.tellIcon()
 		c.Changed()
 		w.app.Save()
 	}))
@@ -626,6 +627,7 @@ func (w *Window) tabIcon(c *Conversation) {
 	pick.SetVAlign(gtk.AlignCenter)
 	pick.ConnectClicked(func() {
 		c.autoIcon, c.noIcon, c.iconSession = true, false, ""
+		c.tellIcon()
 		w.app.icons.retryAt = time.Time{}
 		w.app.checkIcons()
 		d.Close()
