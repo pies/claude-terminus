@@ -236,7 +236,13 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	computers := newComputersGroup(a)
 	sharing := newSharingGroup(a)
 	serving := adw.NewPreferencesPage()
-	serving.SetDescription(escape("Sessions, To Do and New run in a server on this computer, and go on when you close the app." + bootText()))
+	kept := adw.NewPreferencesGroup()
+	kept.SetTitle("Server")
+	kept.SetDescription("Sessions, To Do and New run in a server on this computer.")
+	if row := a.installRow(); row != nil {
+		kept.Add(row)
+	}
+	serving.Add(kept)
 	serving.Add(devices.PreferencesGroup)
 	serving.Add(computers.PreferencesGroup)
 	serving.Add(sharing.PreferencesGroup)

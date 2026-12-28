@@ -43,6 +43,7 @@ func TestLeaks(t *testing.T) {
 	defer func() { claude.Home = before }()
 	t.Setenv("PATH", "")
 	t.Setenv("TERMINUS_NO_FEED", "1")
+	choose()
 	startServer = func() error { go server.Run(); return nil } // it goes on until the tests are over
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

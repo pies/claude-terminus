@@ -45,6 +45,7 @@ type Server struct {
 	main    *mainServer
 	sharer  *sharer
 	code    *claudeCode
+	withApp *withApp
 
 	moves sync.Map // sessions that this server moves now, from and to wherever
 	moved sync.Map // that came here, and were not opened yet
@@ -68,6 +69,7 @@ func New() *Server {
 	s.main = newMainServer(s)
 	s.sharer = newSharer(s)
 	s.code = newClaudeCode(s)
+	s.withApp = &withApp{apps: map[*conn]bool{}, wait: appGone, end: func() { s.quit() }}
 	return s
 }
 
@@ -433,6 +435,7 @@ func (k *conn) serve(greeted func()) {
 		s.present(k, false)
 		k.leaveLists()
 		s.main.gone(k)
+		s.withApp.gone(k)
 	}()
 	in := bufio.NewReaderSize(c, 64<<10)
 	known, most := false, maxCall
@@ -499,7 +502,7 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop", "notice-shown":
+	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop", "notice-shown", "with-app":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -656,6 +659,11 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		if k.code == nil {
 			k.code = make(chan struct{})
 			go k.s.code.follow(k.code, func(a ClaudeCodes) error { return k.send(Reply{Claude: &a}) })
+		}
+		return nil
+	case "with-app":
+		if len(AppCommand) > 0 { // not terminus-server, which is there without an app
+			k.s.withApp.set(k, c.Now)
 		}
 		return nil
 	case "notice-shown":

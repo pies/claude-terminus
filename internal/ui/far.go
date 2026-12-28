@@ -71,6 +71,7 @@ var appBuild = server.Build() // of this app, also once a newer one is in its pl
 
 // to gives the connection, and makes it if there is none. It can take a while.
 func (l *link) to() (*server.Client, error) {
+	<-chosen // the user may still be asked about the server
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.client != nil {
@@ -98,6 +99,7 @@ func (l *link) arrived() {
 	l.present()
 	l.getNotices()
 	if l.way == nil {
+		l.tellWithApp()
 		l.getSpaces()
 		l.getClaude()
 	}

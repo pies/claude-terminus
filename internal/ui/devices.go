@@ -98,7 +98,11 @@ func (g *devicesGroup) show(n *server.Network, err error) {
 	if n.On && n.Error != "" {
 		g.on.SetSubtitle(escape(n.Error))
 	} else if n.On {
-		g.on.SetSubtitle(fmt.Sprintf("On port %d. A firewall has to let it in", n.Port))
+		while := ""
+		if canInstall() && !installed.Load() {
+			while = ", while the app is open"
+		}
+		g.on.SetSubtitle(fmt.Sprintf("On port %d%s. A firewall has to let it in", n.Port, while))
 	}
 	g.pair.SetVisible(n.On && n.Error == "")
 	have := map[string]bool{}

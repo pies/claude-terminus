@@ -79,9 +79,6 @@ func (a *App) newWindow() *Window {
 	w.claudeBtn = w.newClaudeButton()
 	header.PackEnd(w.claudeBtn)
 	idle(a.showClaudeUpdate)
-	if a.restartWaits {
-		idle(a.showUpdate)
-	}
 	empty := adw.NewStatusPage()
 	empty.SetTitle("No Session Open")
 	open := gtk.NewButtonWithLabel("Open a Session…")
@@ -731,24 +728,19 @@ func (w *Window) closeRequest() bool {
 	return false
 }
 
-// running says what would stop with closing this window; "" if nothing. The last window also
-// stops the sessions that run without one.
+// running says what would stop with closing this window; "" if nothing: only the last one can end
+// the server.
 func (w *Window) running() string {
-	if len(w.app.windows) == 1 {
-		return w.app.running()
+	if len(w.app.windows) > 1 {
+		return ""
 	}
-	return runningIn(slices.Values(w.conversations()))
+	return w.app.running()
 }
 
 // closeWarning asks before closing a window where something runs, as the restart does: close
 // now, or once it is done. What runs is shown as it changes.
 func (w *Window) closeWarning() {
-	note := "Closing stops that."
-	if len(w.app.windows) == 1 {
-		note += " The tabs come back the next time you start the app."
-	} else if w.project != nil {
-		note += " The tabs come back when you open the project again."
-	}
+	note := "Closing stops that, as the server ends with the app. The tabs come back the next time you start it."
 	d := adw.NewAlertDialog("Close This Window?", "")
 	open := true
 	show := func() bool {

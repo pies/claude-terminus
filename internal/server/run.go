@@ -57,6 +57,7 @@ func Run() int {
 		<-stop
 		l.Close()
 	}()
+	s.startWithApp()
 	s.startVaults()
 	go s.watchIcons()
 	s.startLists()
@@ -86,7 +87,7 @@ func Run() int {
 	}
 	select {
 	case <-renewed:
-		return again()
+		return again(s.withApp.is())
 	default:
 	}
 	return 0
@@ -128,7 +129,10 @@ func (s *Server) updated(build func() string, every time.Duration, times int, do
 
 // again has the program in this one's place go on as the server, with the same process: whatever
 // started that needn't know.
-func again() int {
+func again(withApp bool) int {
+	if withApp {
+		os.Setenv(envWithApp, "1")
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		slog.Info("the server starts again, with the new version")
@@ -180,12 +184,23 @@ func Local(build string, start func() error, onNews func(*Update, *Overview), on
 	return nil, fmt.Errorf("The server did not start: %w", last)
 }
 
-// Launch starts the server so that it goes on without the app: words are the program and
-// its arguments, log is where its output goes.
+// Running is whether this computer's server runs.
+func Running() bool {
+	c, err := net.Dial("unix", Socket())
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// Launch starts a server for as long as the app runs, and a little longer: words are the program
+// and its arguments, log is where its output goes.
 func Launch(words []string, log string) error {
 	cmd := exec.Command(words[0], words[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Dir = "/"
+	cmd.Env = append(os.Environ(), envWithApp+"=1")
 	if out, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		cmd.Stdout, cmd.Stderr = out, out
 		defer out.Close()

@@ -1,12 +1,9 @@
 package ui
 
 import (
-	"iter"
 	"os"
 	"strings"
 	"time"
-
-	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 )
 
 // The program when it started. (Later, the path of one that was replaced can't be asked for.)
@@ -46,25 +43,19 @@ func (a *App) Restart() string {
 	return ""
 }
 
-// running says what would stop with a restart; "" if nothing.
-func (a *App) running() string { return runningIn(a.conversations()) }
-
-// runningIn says what runs in these sessions: Claude working, and its background work; "" if
-// nothing.
-func runningIn(convs iter.Seq[*Conversation]) string {
+// running says what stops with the app: nothing, if the server runs all the time.
+func (a *App) running() string {
+	o := a.link.over.Load()
+	if o == nil || installed.Load() {
+		return ""
+	}
 	working, counts := 0, map[string]int{}
-	for c := range convs {
-		if c.far != nil {
-			continue // it goes on
-		}
-		if c.Working() {
+	for _, s := range o.Sessions {
+		if s.Busy || s.Shell {
 			working++
 		}
-		if c.S.Out == nil {
-			continue
-		}
-		counts["agent"] += len(c.S.Agents)
-		for _, t := range c.S.Background {
+		counts["agent"] += len(s.Agents)
+		for _, t := range s.Background {
 			counts[t.Kind]++
 		}
 	}
@@ -93,87 +84,9 @@ func runningText(working int, counts map[string]int) string {
 	return strings.Join(out, " ")
 }
 
-func (a *App) restartNow() {
-	a.restart = true
-	a.Quit()
-}
-
-// showUpdate shows on the windows' buttons whether the restart waits.
-func (a *App) showUpdate() {
-	for _, w := range a.windows {
-		if a.restartWaits {
-			w.updateBtn.SetLabel("Restart When Done")
-			w.updateBtn.SetTooltipText("Claude Terminus restarts once nothing runs any more. " + a.running())
-		} else {
-			w.updateBtn.SetLabel("Restart to Update")
-			w.updateBtn.SetTooltipText("There is a newer version of Claude Terminus. Every window and tab comes back")
-		}
-	}
-}
-
-// waitToRestart restarts once nothing runs.
-func (a *App) waitToRestart() {
-	if a.restartWaits {
-		return
-	}
-	a.restartWaits = true
-	a.showUpdate()
-	after(1000, func() bool {
-		switch {
-		case !a.restartWaits:
-			return false
-		case a.running() == "":
-			a.restartNow()
-			return false
-		}
-		a.showUpdate()
-		return true
-	})
-}
-
-// update restarts with the newer version, now or once what runs is done. What runs is shown
-// as it changes.
+// update restarts with the newer version. What runs goes on in the server, also in one that ends with
+// the app: that waits a little.
 func (w *Window) update() {
-	a := w.app
-	if a.running() == "" {
-		a.restartNow()
-		return
-	}
-	d := adw.NewAlertDialog("Restart Claude Terminus?", "")
-	open := true
-	show := func() bool {
-		if open {
-			text := a.running()
-			if text == "" {
-				text = "Nothing runs now."
-			}
-			d.SetBody(text + "\n\nA restart stops that. Every window and session is opened again.")
-		}
-		return open
-	}
-	show()
-	after(500, show)
-	d.AddResponse("cancel", "Cancel")
-	if a.restartWaits {
-		d.SetResponseLabel("cancel", "Don't Restart")
-	}
-	d.AddResponse("now", "Restart Now")
-	d.SetResponseAppearance("now", adw.ResponseDestructive)
-	d.AddResponse("wait", "Restart When Done")
-	d.SetResponseAppearance("wait", adw.ResponseSuggested)
-	d.SetDefaultResponse("wait")
-	d.SetCloseResponse("close")
-	d.ConnectResponse(func(r string) {
-		open = false
-		switch r {
-		case "now":
-			a.restartNow()
-		case "wait":
-			a.waitToRestart()
-		case "cancel":
-			a.restartWaits = false
-			a.showUpdate()
-		}
-	})
-	d.Present(w)
+	w.app.restart = true
+	w.app.Quit()
 }

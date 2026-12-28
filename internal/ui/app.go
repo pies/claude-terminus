@@ -51,7 +51,6 @@ type App struct {
 	saved          []byte
 	saving         bool
 	newer, restart bool // version
-	restartWaits   bool // the restart waits until nothing runs
 	claude         claudeUpdate
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
@@ -145,7 +144,6 @@ func (a *App) Show() *Window {
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
-		go matchBoot()
 		a.takeComputers(server.SavedComputers())
 		if len(a.computers) > 0 { // what changed there, such as the shortcuts
 			a.readComputers(true, nil)
@@ -206,6 +204,7 @@ func (a *App) Show() *Window {
 	}
 	w.Present()
 	if first {
+		go a.findServer()
 		go a.link.to() // also without a tab: the projects can have changed
 		a.readUsage()
 		a.watchProgram()
@@ -244,7 +243,7 @@ func (a *App) actions() {
 	}
 	add("new-window", func() { w := a.newWindow(); w.Present(); w.launchFirst() })
 	add("new-project", a.newProject)
-	add("quit", a.Quit)
+	add("quit", a.askQuit)
 	zoom := func(f func(z float64) float64) func() {
 		return func() {
 			for c := range a.conversations() { // all rows get a new size: the last ones first
@@ -429,6 +428,20 @@ func loadPictures(names []string) (images []claude.Image) {
 	return images
 }
 
+// askQuit asks first if that would stop something.
+func (a *App) askQuit() {
+	text, w := a.running(), a.active()
+	if text == "" || w == nil {
+		a.Quit()
+		return
+	}
+	w.ask("Quit Claude Terminus?", text+"\n\nQuitting stops that. The tabs come back the next time you start the app.", "Quit", func(yes bool) {
+		if yes {
+			a.Quit()
+		}
+	})
+}
+
 // Quit closes everything; the tabs come back at the next start.
 func (a *App) Quit() {
 	if a.style != nil {
@@ -444,6 +457,11 @@ func (a *App) Quit() {
 
 // Wait is for the end of the claudes that were stopped.
 func (a *App) Wait() {
+	select {
+	case <-chosen:
+	default: // there is no server yet, and nothing to wait for
+		return
+	}
 	var all sync.WaitGroup
 	for _, f := range a.waits {
 		all.Go(f)

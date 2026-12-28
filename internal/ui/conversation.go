@@ -239,6 +239,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.spinner = adw.NewSpinner()
 	c.status = label("", "caption", "dim-label")
 	c.toBack = gtk.NewButtonWithLabel("Run in Background")
+	c.toBack.SetVisible(false)
 	c.toBack.SetCSSClasses([]string{"flat", "caption"})
 	c.toBack.SetFocusOnClick(false)
 	keyTip(c.toBack, "Claude goes on without waiting for it", "prompt.background")
