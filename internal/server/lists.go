@@ -85,6 +85,7 @@ type list struct {
 	changed   bool
 	version   int
 	unwatched time.Time
+	foreign   map[string]bool // notices about tasks that another computer wrote
 }
 
 // listWatcher is a client that has a copy.
@@ -360,12 +361,50 @@ func (l *list) look() {
 	if l.of.s.leaving.Load() {
 		return // a check would hold up the restart: the new version does it
 	}
+	l.askForeign(now)
 	if q, ok := l.t.NextResolve(now); ok {
 		l.startCheck(q) // a task that may be done
 	}
 	if q, ok := l.t.NextEventCheck(now); ok {
 		l.startCheck(q)
 	}
+}
+
+// askForeign asks the user about the checks of tasks that another computer wrote: Claude would act on
+// that text here, with the logins of this computer.
+func (l *list) askForeign(now time.Time) {
+	asks := map[string]bool{}
+	for _, f := range l.t.ForeignChecks(now) {
+		id := "foreign/" + l.id + "/" + f.Item
+		asks[id] = true
+		body := f.Computer + " wrote this task. Claude would check it here, with this computer's logins"
+		if f.What != "" {
+			body += ": has it happened: " + f.What
+		}
+		l.of.s.notices.set(id, &Notice{Kind: "foreign", Title: "Check “" + f.Title + "”?", Body: body + ".", Key: l.id, Request: f.Item})
+	}
+	for id := range l.foreign {
+		if !asks[id] {
+			l.of.s.notices.set(id, nil)
+		}
+	}
+	l.foreign = asks
+}
+
+// allowForeign: Claude may check this task, as it is now.
+func (ls *lists) allowForeign(list, item string) error {
+	if ls == nil {
+		return errors.New("There is no list here")
+	}
+	l := ls.find(list)
+	if l == nil {
+		return errors.New("The list is not open")
+	}
+	l.ask(func() {
+		l.t.AllowForeign(item)
+		l.askForeign(time.Now())
+	})
+	return nil
 }
 
 // happened tells the user.

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"path/filepath"
@@ -33,9 +34,10 @@ type Sharing struct {
 
 // ShareCall is what the app here wants.
 type ShareCall struct {
-	ID   string `json:"id"`
-	Do   string `json:"do"` // preview, on, off, here (keep what is here), there, show, own
-	Name string `json:"name,omitempty"`
+	ID   string          `json:"id"`
+	Do   string          `json:"do"` // preview, on, off, here (keep what is here), there, show, own, take (All)
+	Name string          `json:"name,omitempty"`
+	All  []shared.Change `json:"all,omitempty"`
 }
 
 // SharePreview is what turning it on would change, or an item as it is here and there.
@@ -115,6 +117,9 @@ func (x *sharer) save() {
 func (x *sharer) list() []Sharing {
 	out := []Sharing{}
 	for _, c := range x.s.others.direct() {
+		if !c.Work {
+			continue
+		}
 		x.mu.Lock()
 		one := Sharing{ID: c.ID, Name: c.Name, On: x.on[c.ID] != nil}
 		if n := x.now[c.ID]; n != nil && one.On {
@@ -167,6 +172,17 @@ func (x *sharer) hold(k *Client, id string, every time.Duration, lost <-chan str
 	}
 }
 
+// stop: the computer isn't for work any more.
+func (x *sharer) stop(id string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.on[id] != nil {
+		delete(x.on, id)
+		x.save()
+	}
+	delete(x.now, id)
+}
+
 func (x *sharer) isOn(id string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -199,8 +215,13 @@ func (w *sharedWith) match(projects map[string]string) (changed bool) {
 	return changed
 }
 
-// pass compares once, and carries over what changed.
+// pass compares once, and carries over what changed. What comes from there can run code here, or tell
+// Claude what to do: it waits for the user, unless they trust that computer.
 func (x *sharer) pass(k *Client, id string) {
+	r := x.s.others.find(id)
+	if r == nil || !r.Work {
+		return
+	}
 	there, projects, err := x.theirs(k)
 	if errors.Is(err, ErrLost) {
 		return
@@ -232,6 +253,10 @@ func (x *sharer) pass(k *Client, id string) {
 			}
 		}
 		for _, c := range shared.Compare(here, there, base) {
+			if !r.Trust && (c.Differ || c.ToHere) {
+				differ = append(differ, c)
+				continue
+			}
 			if c.Differ {
 				if h, err := x.merge(k, c, projects); err == nil {
 					same[c.Name] = h
@@ -394,8 +419,8 @@ func itemName(name string) string {
 
 // do is for the calls of the app here.
 func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
-	if c == nil || !slices.ContainsFunc(x.s.others.direct(), func(k Known) bool { return k.ID == c.ID }) {
-		return nil, errors.New("This server is not paired with that computer")
+	if c == nil || !slices.ContainsFunc(x.s.others.direct(), func(k Known) bool { return k.ID == c.ID && k.Work }) {
+		return nil, errors.New("This server doesn't share with that computer")
 	}
 	x.mu.Lock()
 	k := x.links[c.ID]
@@ -458,6 +483,34 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 			return nil, errors.New("Update Claude Terminus there")
 		}
 		return &SharePreview{Here: here, There: r.Shared.Content}, nil
+	case "take": // all that the user saw in the list, and that is still like that
+		x.mu.Lock()
+		var all []shared.Change
+		if n := x.now[c.ID]; n != nil {
+			for _, d := range n.Differ {
+				if d.ToHere && slices.Contains(c.All, d) {
+					all = append(all, d)
+				}
+			}
+		}
+		x.mu.Unlock()
+		same := map[string]string{}
+		var failed error
+		for _, d := range all {
+			if err := x.carry(k, d, true, projects); err != nil {
+				failed = fmt.Errorf("%s: %w", itemName(d.Name), err)
+				continue
+			}
+			same[d.Name] = d.There
+		}
+		x.agree(c.ID, same)
+		x.mu.Lock()
+		if n := x.now[c.ID]; n != nil {
+			n.Differ = slices.DeleteFunc(slices.Clone(n.Differ), func(d shared.Change) bool { _, ok := same[d.Name]; return ok })
+		}
+		x.mu.Unlock()
+		x.s.changed()
+		return nil, failed
 	case "here", "there":
 		x.mu.Lock()
 		var change *shared.Change

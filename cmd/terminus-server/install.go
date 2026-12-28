@@ -73,6 +73,14 @@ func install(out io.Writer, now bool) error {
 		return devices(out)
 	}
 	fmt.Fprintln(out)
+	if atTerminal() {
+		if r, err := ask(server.Call{Do: "find-main"}); err == nil && len(r.Found) > 0 {
+			if joined, err := chooseMain(out, r.Found); joined || err != nil {
+				return err
+			}
+			fmt.Fprintln(out)
+		}
+	}
 	return pair(out)
 }
 

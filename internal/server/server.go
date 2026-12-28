@@ -46,6 +46,10 @@ type Server struct {
 	sharer  *sharer
 	code    *claudeCode
 	withApp *withApp
+	joins   joins // computers that want to be added here
+
+	joinMu  sync.Mutex
+	joining *joining // this server, to a main one; nil: it doesn't ask
 
 	moves sync.Map // sessions that this server moves now, from and to wherever
 	moved sync.Map // that came here, and were not opened yet
@@ -113,6 +117,7 @@ func (s *Server) Serve(l net.Listener) error {
 
 // Close stops all sessions and waits for their end.
 func (s *Server) Close() {
+	s.unjoin()
 	s.net.close()
 	s.lists.close()
 	if s.vaults != nil {
@@ -182,7 +187,9 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	if o.part { // from another device
 		_, o.Vault = SavedVault(o.Cwd)
-		o.MCP = s.mcpHere(o.List, o.ID)
+		if !s.main.onlyRuns() {
+			o.MCP = s.mcpHere(o.List, o.ID)
+		}
 		o.part = false
 	}
 	s.moved.Delete(o.ID)
@@ -452,6 +459,11 @@ func (k *conn) serve(greeted func()) {
 			return // not one of our clients
 		}
 		if !known {
+			if k.device && call.Do == "join" && call.Protocol == Protocol {
+				greeted()
+				k.joined(&call, in)
+				return
+			}
 			if call.Do != "hello" || call.Protocol != Protocol {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
@@ -502,7 +514,8 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop", "notice-shown", "with-app":
+	case "retire", "network", "pair", "unpair", "add-computer", "computer-kind", "allow-check", "forget-computer", "sharing", "share", "space-drop", "notice-shown", "with-app",
+		"find-main", "own-main", "join", "join-wait", "join-done", "join-stop", "joins", "join-allow":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -578,19 +591,44 @@ func (k *conn) slow(c *Call) bool {
 				k.answer(c, Reply{}, errors.New("No tool was named"))
 				return
 			}
-			text, err := k.s.mcp(*c.MCP)
+			text, err := k.s.mcp(*c.MCP, "")
 			k.answer(c, Reply{Text: text}, err)
 		}()
 	case "computers":
 		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
 	case "add-computer":
 		go func() {
-			err := k.s.others.add(c.Text)
+			err := k.s.others.add(c.Text, c.Work)
+			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
+		}()
+	case "find-main":
+		go func() {
+			found, err := k.s.findMain(!c.Now)
+			k.answer(c, Reply{Found: found}, err)
+		}()
+	case "join":
+		go func() {
+			code, err := k.s.join(c.Text)
+			k.answer(c, Reply{Text: code}, err)
+		}()
+	case "join-wait":
+		go func() { k.answer(c, Reply{}, k.s.joinWait()) }()
+	case "join-done":
+		go func() { k.answer(c, Reply{}, k.s.joinDone(c.Code)) }()
+	case "computer-kind":
+		go func() {
+			err := k.s.others.setKind(c.Text, c.Work, c.Trust)
+			if err == nil && !c.Work {
+				k.s.sharer.stop(c.Text)
+			}
 			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
 		}()
 	case "forget-computer":
 		go func() {
 			err := k.s.others.forget(c.Text)
+			if err == nil {
+				k.s.sharer.stop(c.Text)
+			}
 			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
 		}()
 	case "running":
@@ -682,6 +720,19 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		}
 		r.Network = k.s.net.state()
 		return err
+	case "allow-check":
+		return k.s.lists.allowForeign(c.Key, c.Text)
+	case "own-main":
+		return k.s.net.stayOwn(c.Now)
+	case "join-stop":
+		k.s.unjoin()
+		return nil
+	case "joins":
+		r.Joins = k.s.joins.list()
+		return nil
+	case "join-allow":
+		r.Text, err = k.s.joins.decide(c.Text, c.Code, c.Now, c.Work)
+		return err
 	case "pair":
 		r.Link, err = k.s.net.link()
 		return err
@@ -703,7 +754,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		}
 		return nil
 	case "list-main": // it says that it has the to-do list
-		return k.s.main.claim(k, c.Text)
+		return k.s.main.claim(k, c.Text, c.Work)
 	case "mcp-told":
 		if c.Told != nil {
 			k.s.main.told(k, c.Told)

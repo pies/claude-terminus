@@ -64,7 +64,7 @@ func TestSharedVault(t *testing.T) {
 	desk.vaultsOn(t)
 	settings := `{"aws_vault":{"command":"` + command + `","on":true},"windows":[{"project":{"name":"P","folder":"` + plain + `","vault":false}}]}`
 	os.WriteFile(filepath.Join(desk.dir, "claude-terminus", "state.json"), []byte(settings), 0o600)
-	ask(t, k, Call{Do: "add-computer", Text: link})
+	ask(t, k, Call{Do: "add-computer", Text: link, Work: true})
 	hold := func() (stop func()) {
 		done := make(chan struct{})
 		go desk.serveLists(20*time.Millisecond, done)

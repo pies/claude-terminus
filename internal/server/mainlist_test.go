@@ -19,7 +19,7 @@ func TestMainList(t *testing.T) {
 	link := attic.link(t)
 	attic.startLists()
 	t.Cleanup(attic.lists.close)
-	if text, err := attic.mcp(MCPCall{Tool: "todo_list"}); err != nil || !strings.Contains(text, "Fix totals") {
+	if text, err := attic.mcp(MCPCall{Tool: "todo_list"}, ""); err != nil || !strings.Contains(text, "Fix totals") {
 		t.Errorf("alone, it has a list of its own: %q %v", text, err)
 	}
 	os.WriteFile(filepath.Join(claude.Home, "todo-claude.md"), []byte("- Shop\n  - Fix totals\n"), 0o600) // the attic took it
@@ -27,7 +27,7 @@ func TestMainList(t *testing.T) {
 	desk.startLists()
 	t.Cleanup(desk.lists.close)
 	list := ask(t, k, Call{Do: "lists"}).Lists[0].ID
-	ask(t, k, Call{Do: "add-computer", Text: link})
+	ask(t, k, Call{Do: "add-computer", Text: link, Work: true})
 	hold := func() (stop func()) {
 		done := make(chan struct{})
 		go desk.serveLists(20*time.Millisecond, done)
@@ -113,9 +113,9 @@ func TestMainList(t *testing.T) {
 func TestTwoMainServers(t *testing.T) {
 	attic, desk, laptop := stationAt(t), stationAt(t), stationAt(t)
 	link := attic.link(t)
-	ask(t, desk.enter(t), Call{Do: "add-computer", Text: link})
+	ask(t, desk.enter(t), Call{Do: "add-computer", Text: link, Work: true})
 	link = desk.link(t)
-	ask(t, laptop.enter(t), Call{Do: "add-computer", Text: link})
+	ask(t, laptop.enter(t), Call{Do: "add-computer", Text: link, Work: true})
 	done := make(chan struct{})
 	defer close(done)
 	go laptop.serveLists(20*time.Millisecond, done)

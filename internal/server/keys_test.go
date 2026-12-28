@@ -9,9 +9,9 @@ import (
 func TestKeysEverywhere(t *testing.T) {
 	attic, desk, laptop := stationAt(t), stationAt(t), stationAt(t)
 	atticLink := attic.link(t)
-	ask(t, desk.enter(t), Call{Do: "add-computer", Text: atticLink})
+	ask(t, desk.enter(t), Call{Do: "add-computer", Text: atticLink, Work: true})
 	deskLink := desk.link(t)
-	ask(t, laptop.enter(t), Call{Do: "add-computer", Text: deskLink})
+	ask(t, laptop.enter(t), Call{Do: "add-computer", Text: deskLink, Work: true})
 
 	change := func(at *station, key string) {
 		k := at.enter(t)
@@ -51,4 +51,5 @@ func TestKeysEverywhere(t *testing.T) {
 	if _, err := k.Call(Call{Do: "keys", Keys: &Keys{Own: map[string][]string{"a": make([]string, 11)}, Changed: time.Now().Add(9 * time.Hour)}}); err == nil {
 		t.Error("nonsense was kept")
 	}
+	eventually(t, "the last change is everywhere", func() bool { return has(attic, "<Control>3") }) // it is still written
 }

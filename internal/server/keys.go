@@ -87,6 +87,9 @@ func (c *computers) spreadKeys() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, r := range c.all {
+		if !r.Work {
+			continue
+		}
 		go func(r Remote) {
 			if k, err := r.Connect(func(*Update, *Overview) {}, func() {}); err == nil {
 				c.keys.compare(k)

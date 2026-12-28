@@ -40,13 +40,14 @@ func (t *Compiler) NextResolve(now time.Time) (Question, bool) {
 		}
 	}
 	var found *Item
+	foreign := t.foreign()
 	var walk func([]*Item)
 	walk = func(items []*Item) {
 		for _, it := range items {
 			if found != nil {
 				return
 			}
-			if t.resolvable(it, now) {
+			if foreign[it.ID] == "" && t.resolvable(it, now) {
 				found = it
 				return
 			}

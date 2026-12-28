@@ -20,7 +20,7 @@ import (
 // Notice is one thing to know of.
 type Notice struct {
 	ID       string    `json:"id"`
-	Kind     string    `json:"kind"` // waiting, finished, failed: a session; event: a task can go on; vault, vault-ends, differ
+	Kind     string    `json:"kind"` // waiting, finished, failed: a session; event: a task can go on; vault, vault-ends, differ; join: a computer wants to; foreign: Claude may check a task that another computer wrote
 	Title    string    `json:"title"`
 	Body     string    `json:"body,omitempty"`
 	Urgent   bool      `json:"urgent,omitempty"`
@@ -347,11 +347,11 @@ func (s *Server) lookForNotices() {
 	s.notices.set("vault-ends", ends)
 	var differ *Notice
 	if n := s.sharer.differ(); n > 0 {
-		what := "One item was"
+		what := "One changed skill, hook or setting waits"
 		if n > 1 {
-			what = fmt.Sprintf("%d items were", n)
+			what = fmt.Sprintf("%d changed skills, hooks or settings wait", n)
 		}
-		differ = &Notice{Kind: "differ", Title: "Your computers don't have the same", Body: what + " changed on two computers. Choose which to keep, in Preferences > Server."}
+		differ = &Notice{Kind: "differ", Title: "Changes from another computer", Body: what + " for you. Look at them in Preferences > Server."}
 	}
 	s.notices.set("differ", differ)
 }

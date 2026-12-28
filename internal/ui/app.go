@@ -29,6 +29,7 @@ import (
 
 // App has the windows and remembers their tabs for the next start.
 type App struct {
+	joins       map[string]*joinAsk       // computers that want to join this one, by request
 	todoConfig  *todo.Config              // the app's list; nil: to be read
 	todos       map[string]*todo.Compiler // by Claude's file
 	lists       []*farList
@@ -205,6 +206,7 @@ func (a *App) Show() *Window {
 	w.Present()
 	if first {
 		go a.findServer()
+		go a.askMain()
 		go a.link.to() // also without a tab: the projects can have changed
 		a.readUsage()
 		a.watchProgram()
@@ -292,6 +294,16 @@ func (a *App) actions() {
 		}
 	})
 	a.AddAction(renew)
+	check := gio.NewSimpleAction("allow-check", glibv2.NewVariantType("s"))
+	check.ConnectActivate(func(v *glibv2.Variant) {
+		if i := strings.LastIndex(v.String(), " "); i >= 0 {
+			go a.link.ask(server.Call{Do: "allow-check", Key: v.String()[:i], Text: v.String()[i+1:]})
+		}
+	})
+	a.AddAction(check)
+	joins := gio.NewSimpleAction("ask-join", glibv2.NewVariantType("s"))
+	joins.ConnectActivate(func(id *glibv2.Variant) { a.askJoin(id.String(), "") })
+	a.AddAction(joins)
 	add("shortcuts", a.showShortcuts)
 	add("report-bug", func() {
 		if w := a.active(); w != nil {

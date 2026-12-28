@@ -177,7 +177,11 @@ type Call struct {
 	Space    *project.Space    `json:"space,omitempty"`    // space-put
 	Defaults *project.Defaults `json:"defaults,omitempty"` // space-defaults
 	Pid      int               `json:"pid,omitempty"`      // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there, and looks at the session in Text
+	Work     bool              `json:"work,omitempty"`     // add-computer, join-allow, computer-kind: Remote.Work; list-main: for the other one
+	Trust    bool              `json:"trust,omitempty"`    // computer-kind
+	Code     string            `json:"code,omitempty"`     // join-allow, join-done: that the other computer shows
+	Join     *joinLine         `json:"join,omitempty"`     // join, from another server
+	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there, and looks at the session in Text; find-main: also if the user need not be asked; own-main, join-allow: yes
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -231,10 +235,12 @@ type Computer struct {
 
 // Known is another computer whose sessions can be used through this server.
 type Known struct {
-	ID   string   `json:"id"` // its certificate's fingerprint
-	Name string   `json:"name"`
-	Way  []string `json:"way"`           // Call.To for it: its own ID last
-	Via  string   `json:"via,omitempty"` // the name of the computer it is behind
+	ID    string   `json:"id"` // its certificate's fingerprint
+	Name  string   `json:"name"`
+	Way   []string `json:"way"`            // Call.To for it: its own ID last
+	Via   string   `json:"via,omitempty"`  // the name of the computer it is behind
+	Work  bool     `json:"work,omitempty"` // as in Remote; not of one that is behind another
+	Trust bool     `json:"trust,omitempty"`
 }
 
 // Point is a prompt to go back to: a new session with Fork and At does.
@@ -266,6 +272,9 @@ type Reply struct {
 	Paired    *Paired            `json:"paired,omitempty"`   // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`
 	Link      string             `json:"link,omitempty"` // to pair with
+	Found     []Found            `json:"found,omitempty"`
+	Joins     []Join             `json:"joins,omitempty"`
+	Join      *joinLine          `json:"join,omitempty"` // to a server that joins
 	Key       string             `json:"key,omitempty"`  // open: names the session from now on
 	Overview  *Overview          `json:"overview,omitempty"`
 	Earlier   []Earlier          `json:"earlier,omitempty"`

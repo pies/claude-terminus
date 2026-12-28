@@ -16,7 +16,7 @@ import (
 // The part of the Preferences that has skills, CLAUDE.md, hooks and settings be the same on other
 // computers (internal/server/sharing.go).
 
-const sharingText = "CLAUDE.md, skills, hooks, agents, commands, plugins, MCP servers, the settings of Claude Code and its memory of your projects are the same here and there: what you change on one computer goes to all. Logins, keys and environment variables stay each computer's own."
+const sharingText = "CLAUDE.md, skills, hooks, agents, commands, plugins, MCP servers, the settings of Claude Code and its memory of your projects are the same here and there: what you change here goes to all, and what you change there waits for your OK, unless you trust that computer. Logins, keys and environment variables stay each computer's own."
 
 type sharingGroup struct {
 	*adw.PreferencesGroup
@@ -26,11 +26,12 @@ type sharingGroup struct {
 	choices map[string]*adw.ActionRow // by computer and item
 	setting bool                      // the switches are changed by us
 	busy    map[string]bool
+	waiting map[string][]shared.Change // by computer: what came from there
 	gone    bool
 }
 
 func newSharingGroup(a *App) *sharingGroup {
-	g := &sharingGroup{PreferencesGroup: adw.NewPreferencesGroup(), a: a, rows: map[string]*adw.SwitchRow{}, choices: map[string]*adw.ActionRow{}, busy: map[string]bool{}}
+	g := &sharingGroup{PreferencesGroup: adw.NewPreferencesGroup(), a: a, rows: map[string]*adw.SwitchRow{}, choices: map[string]*adw.ActionRow{}, busy: map[string]bool{}, waiting: map[string][]shared.Change{}}
 	g.SetTitle("The Same on All Computers")
 	g.SetDescription(sharingText)
 	g.SetVisible(false)
@@ -94,9 +95,13 @@ func (g *sharingGroup) show(all []server.Sharing) {
 		if text := escape(sharingState(s)); r.Subtitle() != text {
 			r.SetSubtitle(text)
 		}
+		var waiting []shared.Change
 		for _, c := range s.Differ {
 			key := s.ID + " " + c.Name
 			have[key] = true
+			if c.ToHere {
+				waiting = append(waiting, c)
+			}
 			if g.choices[key] == nil {
 				row := adw.NewActionRow()
 				row.SetTitle(escape(capital(itemText(c.Name))))
@@ -105,6 +110,19 @@ func (g *sharingGroup) show(all []server.Sharing) {
 				row.AddSuffix(label("Choose…", "dim-label"))
 				row.AddSuffix(gtk.NewImageFromIconName("go-next-symbolic"))
 				row.ConnectActivated(func() { g.choose(s, c) })
+				g.choices[key] = row
+				g.Add(row)
+			}
+		}
+		if key := s.ID + " all"; len(waiting) > 1 {
+			have[key] = true
+			g.waiting[s.ID] = waiting
+			if g.choices[key] == nil {
+				row := adw.NewActionRow()
+				row.SetTitle("Take all changes from " + escape(s.Name) + "…")
+				row.SetActivatable(true)
+				row.AddSuffix(gtk.NewImageFromIconName("go-next-symbolic"))
+				row.ConnectActivated(func() { g.takeAll(s, g.waiting[s.ID]) })
 				g.choices[key] = row
 				g.Add(row)
 			}
@@ -170,6 +188,12 @@ func itemText(name string) string {
 
 func differText(c shared.Change, there string) string {
 	switch {
+	case c.ToHere && c.Here == "":
+		return "New on " + there + ", and waits for your OK"
+	case c.ToHere && c.There == "":
+		return "Removed on " + there + ". That waits for your OK"
+	case c.ToHere:
+		return "Changed on " + there + ", and waits for your OK"
 	case c.Here == "":
 		return "Removed here, and still on " + there
 	case c.There == "":
@@ -243,9 +267,6 @@ func changesView(all []shared.Change, there string) gtk.Widgetter {
 			notes[c.ToHere]++
 			continue
 		}
-		if strings.HasSuffix(c.Name, "/MEMORY.md") && c.Here != "" && c.There != "" {
-			continue // both are put together
-		}
 		switch {
 		case c.Differ:
 			differ = append(differ, name)
@@ -279,7 +300,7 @@ func changesView(all []shared.Change, there string) gtk.Widgetter {
 		}
 	}
 	add("To "+there, to)
-	add("To this computer", from)
+	add("To this computer, once you say so", from)
 	add("Not the same: you choose afterwards", differ)
 	if len(all) == 0 {
 		box.Append(wrapped("Nothing changes now: both have the same.", "dim-label"))
@@ -325,6 +346,31 @@ func scrolling(child gtk.Widgetter) *gtk.ScrolledWindow {
 	s.SetMaxContentHeight(420)
 	s.SetPropagateNaturalHeight(true)
 	return s
+}
+
+// takeAll takes what the user sees in the list.
+func (g *sharingGroup) takeAll(s server.Sharing, all []shared.Change) {
+	names := []string{}
+	for _, c := range all {
+		how := "changed"
+		if c.Here == "" {
+			how = "new"
+		} else if c.There == "" {
+			how = "removed"
+		}
+		names = append(names, capital(itemText(c.Name))+" ("+how+")")
+	}
+	d := adw.NewAlertDialog("Take All Changes From “"+s.Name+"”?", "Hooks, skills and plugins can run programs on this computer and on those you share with. To see what is in one, choose it by itself.")
+	d.SetExtraChild(scrolling(wrapped(strings.Join(names, "\n"), "dim-label")))
+	d.AddResponse("cancel", "Later")
+	d.AddResponse("take", "Take All")
+	d.SetCloseResponse("cancel")
+	d.ConnectResponse(func(r string) {
+		if r == "take" && !g.gone {
+			g.do(server.ShareCall{ID: s.ID, Do: "take", All: all}, nil)
+		}
+	})
+	d.Present(g.over)
 }
 
 // choose shows both, and keeps the one that the user wants on all computers.

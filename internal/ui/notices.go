@@ -38,6 +38,9 @@ func (a *App) takeNotices(l *link, all []server.Notice) {
 			delete(l.toldAt, id)
 		}
 	}
+	if l.way == nil {
+		a.takeJoins(all)
+	}
 	if l.told == nil {
 		l.told, l.toldAt = map[string]string{}, map[string]int64{}
 	}
@@ -101,6 +104,12 @@ func (a *App) showNotice(name string, n *server.Notice) {
 		g.AddButtonWithTarget("Open", "app.focus-session", target)
 	case n.Vault != "":
 		g.AddButtonWithTarget("Renew", "app.renew-vault", glibv2.NewVariantString(n.Vault))
+	case n.Kind == "join":
+		target := glibv2.NewVariantString(n.Request)
+		g.SetDefaultActionAndTarget("app.ask-join", target)
+		g.AddButtonWithTarget("Type the Code…", "app.ask-join", target)
+	case n.Kind == "foreign":
+		g.AddButtonWithTarget("Allow", "app.allow-check", glibv2.NewVariantString(n.Key+" "+n.Request))
 	case n.Kind == "differ":
 		g.SetDefaultAction("app.preferences")
 	}

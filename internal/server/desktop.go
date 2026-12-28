@@ -85,6 +85,12 @@ func (s *Server) showWith(show onDesktop, wait time.Duration, done <-chan struct
 func (s *Server) chosen(n Notice, choice, token string) {
 	switch choice {
 	case "allow":
+		if n.Kind == "foreign" {
+			if err := s.lists.allowForeign(n.Key, n.Request); err != nil {
+				slog.Warn("a check was not allowed", "error", err)
+			}
+			return
+		}
 		if h := s.find(n.Key); h != nil {
 			if err := h.do(&Call{Do: "allow", Request: n.Request}); err != nil {
 				slog.Warn("a permission was not given", "error", err)
@@ -187,7 +193,7 @@ func busShow(bus *dbus.Conn, n Notice, gone <-chan struct{}, shown func()) (choi
 	if len(AppCommand) > 0 {
 		buttons = append(buttons, "default", "Open")
 	}
-	if n.Request != "" && n.Computer == "" {
+	if n.Request != "" && n.Computer == "" && n.Kind != "join" {
 		buttons = append(buttons, "allow", "Allow")
 	}
 	escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace // the body can have marks

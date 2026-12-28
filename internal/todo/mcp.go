@@ -55,8 +55,8 @@ func MCPThrough(exe, socket, list, session string) string {
 type Through func(socket, list, session, tool string, args map[string]string) (string, error)
 
 // CallTool is what a server does for another computer's session. target "": the app's list.
-func CallTool(target, session, tool string, args map[string]string) (string, error) {
-	s := &mcpServer{list: target, session: session}
+func CallTool(target, session, from, tool string, args map[string]string) (string, error) {
+	s := &mcpServer{list: target, session: session, from: from}
 	if tool == "" {
 		return s.instructions(), nil
 	}
@@ -67,12 +67,13 @@ type mcpServer struct {
 	socket                      string // "": the list is here
 	through                     Through
 	list, project, session, cwd string
+	from                        string // the computer that calls, if its text is not to be trusted (foreign.go)
 }
 
 // MCP serves the Terminus MCP on in and out until in ends. through is used when the list is on
 // another computer.
 func MCP(in io.Reader, out io.Writer, cwd string, through Through) error {
-	s := &mcpServer{os.Getenv(envServer), through, os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd}
+	s := &mcpServer{os.Getenv(envServer), through, os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd, ""}
 	// The list shows which sessions have their server running.
 	if l, err := s.open(); err == nil {
 		l.s.serverStarted(os.Getpid(), s.session)
@@ -379,6 +380,7 @@ func (c mcpCall) add(args map[string]string) (string, error) {
 		c.l.s.setPriority(id, p)
 	}
 	c.l.s.setKind(id, kind)
+	c.l.s.setForeign(id, c.s.from)
 	if o := (Origin{clean(args["from"]), clean(args["via"]), clean(args["link"])}); o.Label() != "" {
 		c.l.s.setOrigin(id, o)
 	}
@@ -400,6 +402,7 @@ func (c mcpCall) update(id string, args map[string]string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	c.l.s.setForeign(id, c.s.from) // before there is something to check
 	if text := args["text"]; text != "" {
 		err = c.l.edit(id, text)
 	} else if details, ok := args["details"]; ok {
@@ -474,6 +477,7 @@ func (c mcpCall) wait(id string, args map[string]string) (string, error) {
 		c.log(id)
 		return "^" + id + " waits for nothing now.", nil
 	}
+	c.l.s.setForeign(id, c.s.from)
 	if err := c.l.s.setEvent(Event{Item: id, At: at, What: what, After: after, Email: email}); err != nil {
 		return "", err
 	}

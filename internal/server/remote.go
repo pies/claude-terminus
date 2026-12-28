@@ -52,11 +52,20 @@ type Remote struct {
 	Fingerprint string   `json:"fingerprint"`
 	Paired
 	Behind []Known `json:"behind,omitempty"` // the computers it was last known to lead to
+	// What it is for, if this one is its main server. Not Work: it only runs Claude, for whoever is
+	// connected here. It is given nothing, and can ask for nothing. Work: the user works on it, with
+	// the to-do list, AWS Vault and skills from here. What could run code here (a hook, a skill, a
+	// task's text for a check) comes from it only once the user has allowed it, or by itself with Trust.
+	Work  bool             `json:"work,omitempty"`
+	Trust bool             `json:"trust,omitempty"`
+	as    *tls.Certificate // what this one proves who it is with, as a server
 }
 
 // Pair pairs this device, called name, with the server of a link.
-func Pair(l Link, name string) (*Remote, error) {
-	r := &Remote{Name: l.Name, Addrs: l.Addrs, Fingerprint: l.Fingerprint}
+func Pair(l Link, name string) (*Remote, error) { return pairAs(l, name, nil) }
+
+func pairAs(l Link, name string, as *tls.Certificate) (*Remote, error) {
+	r := &Remote{Name: l.Name, Addrs: l.Addrs, Fingerprint: l.Fingerprint, as: as}
 	c, err := r.dial()
 	if err != nil {
 		return nil, err
@@ -101,6 +110,9 @@ func (r *Remote) dial() (net.Conn, error) {
 			}
 			return nil
 		}}
+	if r.as != nil {
+		config.Certificates = []tls.Certificate{*r.as}
+	}
 	type result struct {
 		c   net.Conn
 		err error

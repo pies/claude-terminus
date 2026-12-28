@@ -70,6 +70,7 @@ type mainServer struct {
 type savedMain struct {
 	Device string `json:"device"` // its pairing here
 	Name   string `json:"name"`
+	Work   bool   `json:"work"` // Remote.Work: it keeps the list, and gives AWS Vault; else it only uses the sessions here
 }
 
 func mainFile() string {
@@ -85,31 +86,60 @@ func newMainServer(s *Server) *mainServer {
 
 // ListKeeper is the name of the computer that keeps the to-do list; "": this one does.
 func ListKeeper() string {
+	if name, work := savedMainServer(); work {
+		return name
+	}
+	return ""
+}
+
+func savedMainServer() (name string, work bool) {
 	var m savedMain
 	claude.ReadJSON(mainFile(), &m)
 	if !slices.ContainsFunc(SavedNetwork().Devices, func(d Device) bool { return d.ID == m.Device }) {
-		return ""
+		return "", false
 	}
-	return m.Name
+	return m.Name, m.Work
+}
+
+// OnlyRunsFor is the name of the main server for which this computer only runs Claude; "": none.
+func OnlyRunsFor() string {
+	if name, work := savedMainServer(); !work {
+		return name
+	}
+	return ""
 }
 
 // name is ListKeeper for the server itself.
 func (m *mainServer) name() string {
+	if name, work := m.any(); work {
+		return name
+	}
+	return ""
+}
+
+// onlyRuns is OnlyRunsFor.
+func (m *mainServer) onlyRuns() bool {
+	name, work := m.any()
+	return name != "" && !work
+}
+
+// any is the main server, whatever this computer is for.
+func (m *mainServer) any() (name string, work bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.saved.Device == "" || !m.s.net.has(m.saved.Device) { // removed since
-		return ""
+		return "", false
 	}
-	return m.saved.Name
+	return m.saved.Name, m.saved.Work
 }
 
-// claim: the server at the other end of k has the list.
-func (m *mainServer) claim(k *conn, name string) error {
+// claim: the server at the other end of k is the main one, and has the list if this computer is for work.
+func (m *mainServer) claim(k *conn, name string, work bool) error {
 	device := m.s.net.deviceOf(k)
 	if device == "" {
 		return errors.New("Only a paired server can keep the to-do list")
 	}
-	now := m.name()
+	now, _ := m.any()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
@@ -118,11 +148,11 @@ func (m *mainServer) claim(k *conn, name string) error {
 	case now == "" && len(m.s.others.direct()) > 0:
 		return errors.New("This is a main server itself: other computers were added to it")
 	}
-	if want := (savedMain{device, deviceName(name)}); m.saved != want {
+	if want := (savedMain{device, deviceName(name), work}); m.saved != want {
 		if err := writeJSON(m.file, want); err != nil {
 			return err
 		}
-		if want.Device != m.saved.Device { // another one's
+		if want.Device != m.saved.Device || !work { // another one's, or none any more
 			m.vaults = nil
 			os.Remove(m.vaultFile)
 		}
@@ -130,7 +160,9 @@ func (m *mainServer) claim(k *conn, name string) error {
 		slog.Info("the to-do list is on the main server", "name", want.Name)
 	}
 	m.k = k
-	go m.s.lists.leave()
+	if work {
+		go m.s.lists.leave()
+	}
 	return nil
 }
 
@@ -216,8 +248,9 @@ func (m *mainServer) told(k *conn, t *MCPTold) {
 	}
 }
 
-// mcp does a call of the Terminus MCP, on the list wherever it is.
-func (s *Server) mcp(c MCPCall) (string, error) {
+// mcp does a call of the Terminus MCP, on the list wherever it is. from is the computer that it is
+// from, if what that one writes needs leave before Claude acts on it here.
+func (s *Server) mcp(c MCPCall, from string) (string, error) {
 	if name := s.main.name(); name != "" {
 		return s.main.ask(name, c)
 	}
@@ -225,7 +258,7 @@ func (s *Server) mcp(c MCPCall) (string, error) {
 	if l := s.lists.find(c.List); l != nil {
 		target = l.target()
 	}
-	return todo.CallTool(target, c.Session, c.Tool, c.Args)
+	return todo.CallTool(target, c.Session, from, c.Tool, c.Args)
 }
 
 // mcpHere is the --mcp-config of a session whose calls go through this server.
@@ -276,8 +309,12 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 			for _, c := range s.others.direct() {
 				wanted[c.ID] = true
 				h := held[c.ID]
+				if h != nil && h.kind != kindOf(c) { // connects again, as the other
+					h.end()
+					h = nil
+				}
 				if h == nil {
-					h = &holding{}
+					h = &holding{kind: kindOf(c)}
 					held[c.ID] = h
 				}
 				if r := s.others.find(c.ID); r != nil && h.start() {
@@ -302,7 +339,13 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 	}
 }
 
+// kind is Remote.Work and Trust.
+type kind struct{ work, trust bool }
+
+func kindOf(c Known) kind { return kind{c.Work, c.Trust} }
+
 type holding struct {
+	kind  kind
 	mu    sync.Mutex
 	k     *Client
 	busy  bool
@@ -358,7 +401,13 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 			<-ready
 			told := &MCPTold{N: u.Ask.N}
 			var err error
-			if u.Ask.Vault != nil {
+			from := r.Name
+			if r.Trust {
+				from = ""
+			}
+			if now := s.others.find(r.Fingerprint); now == nil || !r.Work || !now.Work {
+				told.Error = "The main server gives this computer nothing: it only runs Claude"
+			} else if u.Ask.Vault != nil {
 				told.AWS, err = s.askedVault(h, r.Name, u.Ask.Vault)
 				if err != nil {
 					told.Error = err.Error()
@@ -368,7 +417,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 					s.presentFrom(h, false)
 				default:
 				}
-			} else if told.Text, err = s.mcp(*u.Ask); err != nil {
+			} else if told.Text, err = s.mcp(*u.Ask, from); err != nil {
 				told.Error = err.Error()
 			}
 			k.Call(Call{Do: "mcp-told", Told: told})
@@ -393,7 +442,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		k.Close()
 		return
 	}
-	if _, err := k.Call(Call{Do: "list-main", Text: hostName()}); err != nil {
+	if _, err := k.Call(Call{Do: "list-main", Text: hostName(), Work: r.Work}); err != nil {
 		slog.Warn("a computer doesn't take its to-do list from here", "name", r.Name, "error", err)
 		h.rest(claimAgain)
 		k.Close()
@@ -408,6 +457,9 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		if _, err := k.Call(Call{Do: "claude"}); err != nil {
 			slog.Warn("no news of Claude Code from a computer", "name", r.Name, "error", err)
 		}
+	}
+	if !r.Work {
+		return
 	}
 	go s.sharer.hold(k, r.Fingerprint, 5*every, lost)
 	s.shareVaults(k, every, lost)

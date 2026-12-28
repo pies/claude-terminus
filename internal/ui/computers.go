@@ -68,6 +68,9 @@ func (a *App) takeComputers(all []server.Known) {
 		}
 		now = append(now, c)
 	}
+	for i, c := range now {
+		c.Work, c.Trust = all[i].Work, all[i].Trust
+	}
 	for _, c := range a.computers {
 		if !slices.Contains(now, c) {
 			l := &c.link
@@ -357,6 +360,7 @@ func (g *computersGroup) fill() {
 			r = adw.NewActionRow()
 			r.SetTitle(escape(c.Name))
 			if c.Via == "" {
+				r.AddSuffix(iconButton("emblem-system-symbolic", "What it is for", func() { g.showKind(c) }))
 				r.AddSuffix(iconButton("user-trash-symbolic", "Remove this computer", func() { g.remove(c) }))
 			}
 			g.rows[c] = r
@@ -365,6 +369,8 @@ func (g *computersGroup) fill() {
 		text := escape(c.link.state())
 		if c.Via != "" {
 			text += ". Through " + escape(c.Via)
+		} else {
+			text = useText(c.Known) + ". " + text
 		}
 		if r.Subtitle() != text {
 			r.SetSubtitle(text)
@@ -426,7 +432,11 @@ func (g *computersGroup) add(problem string) {
 	entry.SetPlaceholderText("terminus://pair?…")
 	entry.SetActivatesDefault(true)
 	d := adw.NewAlertDialog("Add a Computer", text)
-	d.SetExtraChild(entry)
+	kind := newKindChoice(server.Known{})
+	box := vbox(12)
+	box.Append(entry)
+	box.Append(kind)
+	d.SetExtraChild(box)
 	d.AddResponse("cancel", "Cancel")
 	d.AddResponse("add", "Add")
 	d.SetResponseAppearance("add", adw.ResponseSuggested)
@@ -443,7 +453,7 @@ func (g *computersGroup) add(problem string) {
 			return
 		}
 		g.SetDescription("Connecting to " + escape(l.Name) + "…")
-		g.a.askComputers(server.Call{Do: "add-computer", Text: link}, true, func(err error) {
+		g.a.askComputers(server.Call{Do: "add-computer", Text: link, Work: kind.work.Active()}, true, func(err error) {
 			if g.gone {
 				return
 			}

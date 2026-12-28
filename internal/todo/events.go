@@ -233,7 +233,11 @@ func (t *Compiler) NextEventCheck(now time.Time) (Question, bool) {
 	}
 	items := Parse(t.Text())
 	var next *Event
+	foreign := t.store.foreign()
 	for _, e := range t.store.events() {
+		if foreign[e.Item] != "" {
+			continue
+		}
 		if !e.Waiting() || !e.ToCheck() || !e.ready(now) || now.Sub(cmp.Or(e.Checked, e.Since)) < eventAgain && !e.Checked.IsZero() {
 			continue
 		}

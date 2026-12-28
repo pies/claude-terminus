@@ -33,6 +33,7 @@ type computers struct {
 	all   []*Remote
 	asked time.Time // what is behind them
 	keys  *keyStore
+	dir   string // its certificate's
 }
 
 const askAgain = 10 * time.Second
@@ -42,7 +43,7 @@ func computersFile() string {
 }
 
 func newComputers() *computers {
-	c := &computers{keys: newKeyStore()}
+	c := &computers{keys: newKeyStore(), dir: networkDir()}
 	claude.ReadJSON(computersFile(), &c.all)
 	c.all = slices.DeleteFunc(c.all, func(r *Remote) bool { return r == nil })
 	return c
@@ -68,7 +69,7 @@ func (c *computers) known(direct bool) []Known {
 	names := map[string]bool{}
 	for _, r := range c.all {
 		seen[r.Fingerprint], names[r.Name] = true, true
-		out = append(out, Known{ID: r.Fingerprint, Name: r.Name, Way: []string{r.Fingerprint}})
+		out = append(out, Known{ID: r.Fingerprint, Name: r.Name, Way: []string{r.Fingerprint}, Work: r.Work, Trust: r.Trust})
 	}
 	if direct {
 		return out
@@ -83,6 +84,7 @@ func (c *computers) known(direct bool) []Known {
 				b.Name += " (" + r.Name + ")"
 			}
 			names[b.Name] = true
+			b.Work, b.Trust = false, false
 			b.Way, b.Via = []string{r.Fingerprint, b.ID}, r.Name
 			out = append(out, b)
 		}
@@ -99,7 +101,7 @@ func (c *computers) list(device bool) []Known {
 	if !device && time.Since(c.asked) > askAgain {
 		c.asked = time.Now()
 		for _, r := range c.all {
-			go c.look(*r)
+			go c.look(*c.asSelf(r))
 		}
 	}
 	return c.known(device)
@@ -112,7 +114,9 @@ func (c *computers) look(r Remote) {
 		return // what was known stays
 	}
 	defer k.Close()
-	c.keys.compare(k)
+	if r.Work {
+		c.keys.compare(k)
+	}
 	answer, err := k.Call(Call{Do: "computers"})
 	if err != nil {
 		return
@@ -131,8 +135,8 @@ func (c *computers) look(r Remote) {
 
 func (c *computers) save() error { return writeJSON(computersFile(), c.all) }
 
-// add pairs with the computer of a pairing link, in the place of an earlier pairing.
-func (c *computers) add(link string) error {
+// add pairs with the computer of a pairing link, in the place of an earlier pairing. work: as in Remote.
+func (c *computers) add(link string, work bool) error {
 	l, err := ParseLink(strings.TrimSpace(link))
 	if err != nil {
 		return err
@@ -140,18 +144,43 @@ func (c *computers) add(link string) error {
 	if same(l.Fingerprint, ownID()) {
 		return errors.New("This is the link of this computer itself: paste it on the other one, or make one there")
 	}
-	r, err := Pair(l, hostName())
+	as, err := certificate(c.dir)
+	if err != nil {
+		return err
+	}
+	r, err := pairAs(l, hostName(), as)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	r.Work = work
 	r.Name = c.freeName(orElse(r.Name, "Computer"), r.Fingerprint)
 	c.all = slices.DeleteFunc(c.all, func(o *Remote) bool { return o.Fingerprint == r.Fingerprint })
 	c.all = append(c.all, r)
 	c.asked = time.Time{}
 	slog.Info("paired with another computer", "name", r.Name)
 	return c.save()
+}
+
+// setKind changes what a computer is for.
+func (c *computers) setKind(id string, work, trust bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range c.all {
+		if r.Fingerprint == id {
+			r.Work, r.Trust = work, work && trust
+			slog.Info("what a computer is for was set", "name", r.Name, "work", r.Work, "trust", r.Trust)
+			return c.save()
+		}
+	}
+	return errors.New("This server is not paired with that computer")
+}
+
+// onlyRuns is whether this is the key of a computer that only runs Claude for this server.
+func (c *computers) onlyRuns(key string) bool {
+	r := c.find(key)
+	return key != "" && r != nil && !r.Work
 }
 
 func (c *computers) freeName(name, id string) string {
@@ -173,7 +202,7 @@ func (c *computers) forget(id string) error {
 	if i < 0 {
 		return errors.New("This server is not paired with that computer")
 	}
-	r := *c.all[i]
+	r := c.asSelf(c.all[i])
 	c.all = slices.Delete(c.all, i, i+1)
 	go func() {
 		if k, err := r.Connect(func(*Update, *Overview) {}, func() {}); err == nil {
@@ -189,11 +218,21 @@ func (c *computers) find(id string) *Remote {
 	defer c.mu.Unlock()
 	for _, r := range c.all {
 		if r.Fingerprint == id {
-			copied := *r
-			return &copied
+			return c.asSelf(r)
 		}
 	}
 	return nil
+}
+
+// asSelf is a copy that shows this server's certificate when it connects.
+func (c *computers) asSelf(r *Remote) *Remote {
+	copied := *r
+	as, err := certificate(c.dir)
+	if err != nil {
+		slog.Error("this server can't show who it is", "error", err)
+	}
+	copied.as = as
+	return &copied
 }
 
 func hostName() string { return HostName() }

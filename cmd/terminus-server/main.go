@@ -30,11 +30,15 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
 
   terminus-server install      start it now and with the computer, and pair the first device
   terminus-server pair         a link to pair another device with
+  terminus-server join         look for a main server on the network, and connect to it
+  terminus-server allow        on the main server: let the computer in that asks to join
   terminus-server devices      the paired devices
   terminus-server remove NAME  a device can't connect any more
   terminus-server add LINK     use the sessions of another computer through this one
   terminus-server computers    those computers
   terminus-server forget NAME  not that one any more
+  terminus-server use NAME FOR what for: claude (it only runs Claude, and gets nothing from
+                               here) or work (it gets the to-do list, AWS Vault and skills)
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
                                add one to set it: vault 'aws-vault exec work', or off
   terminus-server claude       the version of Claude Code here and on those computers;
@@ -80,7 +84,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault", "claude"}, words[0]) {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "use", "vault", "claude"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -90,6 +94,10 @@ func run(words []string, out io.Writer) error {
 		return uninstall(out)
 	case "pair":
 		return pair(out)
+	case "join":
+		return join(out)
+	case "allow":
+		return allow(out)
 	case "devices":
 		return devices(out)
 	case "remove":
@@ -100,6 +108,8 @@ func run(words []string, out io.Writer) error {
 		return computers(out)
 	case "forget":
 		return forget(out, name)
+	case "use":
+		return use(out, name)
 	case "vault":
 		return setVault(out, name)
 	case "claude":
@@ -283,7 +293,8 @@ func add(out io.Writer, link string) error {
 	}
 	for _, c := range r.Computers {
 		if c.ID == l.Fingerprint {
-			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n", c.Name)
+			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n"+
+				"It only runs Claude, and gets nothing from here. If you work on it too: terminus-server use %q work\n", c.Name, c.Name)
 		}
 	}
 	return nil
@@ -315,10 +326,42 @@ func computers(out io.Writer) error {
 		via := ""
 		if c.Via != "" {
 			via = ", through " + c.Via
+		} else if c.Work {
+			via = ", for work"
+		} else {
+			via = ", only runs Claude"
 		}
 		fmt.Fprintf(out, "%s  (%s%s)\n", c.Name, states[i], via)
 	}
 	return nil
+}
+
+// use says what a computer is for.
+func use(out io.Writer, words string) error {
+	i := strings.LastIndex(words, " ")
+	if i < 0 || words[i+1:] != "claude" && words[i+1:] != "work" {
+		return errors.New("which computer, and for what? For example: terminus-server use laptop work")
+	}
+	name, work := strings.TrimSpace(words[:i]), words[i+1:] == "work"
+	r, err := ask(server.Call{Do: "computers"})
+	if err != nil {
+		return err
+	}
+	for _, c := range r.Computers {
+		if !strings.EqualFold(c.Name, name) || c.Via != "" {
+			continue
+		}
+		if _, err := ask(server.Call{Do: "computer-kind", Text: c.ID, Work: work}); err != nil {
+			return err
+		}
+		if work {
+			fmt.Fprintf(out, "%s gets the to-do list and AWS Vault from here now. What skills it shares is chosen in the desktop app.\n", c.Name)
+		} else {
+			fmt.Fprintf(out, "%s only runs Claude now.\n", c.Name)
+		}
+		return nil
+	}
+	return fmt.Errorf("no computer is called %q here. See terminus-server computers", name)
 }
 
 func forget(out io.Writer, name string) error {
@@ -357,6 +400,9 @@ func status(out io.Writer) error {
 	}
 	if name := server.ListKeeper(); name != "" {
 		fmt.Fprintf(out, "The to-do list is on %s, the main server.\n", name)
+	}
+	if name := server.OnlyRunsFor(); name != "" {
+		fmt.Fprintf(out, "It runs Claude for %s, the main server.\n", name)
 	}
 	if !service.On() {
 		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")

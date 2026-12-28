@@ -242,6 +242,14 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	if row := a.installRow(); row != nil {
 		kept.Add(row)
 	}
+	var d *adw.PreferencesDialog
+	mainServer, showMain := a.mainRow(func() gtk.Widgetter {
+		if devices.gone {
+			return nil
+		}
+		return d
+	})
+	kept.Add(mainServer)
 	serving.Add(kept)
 	serving.Add(devices.PreferencesGroup)
 	serving.Add(computers.PreferencesGroup)
@@ -255,7 +263,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	links.Add(browserRow("Default browser", a.browser, func(id string) { a.browser = id; a.Save() }))
 	page.Add(links)
 	page.Add(aws)
-	d := adw.NewPreferencesDialog()
+	d = adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
 	for _, p := range []struct {
@@ -286,6 +294,12 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	devices.follow()
 	computers.follow()
 	sharing.follow()
+	after(2000, func() bool {
+		if !devices.gone {
+			showMain()
+		}
+		return !devices.gone
+	})
 	return d, keys
 }
 

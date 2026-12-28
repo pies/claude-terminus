@@ -40,7 +40,9 @@ func TestSharing(t *testing.T) {
 	links := []string{attic.link(t), laptop.link(t)}
 	k := desk.enter(t)
 	for _, l := range links {
-		ask(t, k, Call{Do: "add-computer", Text: l})
+		for _, c := range ask(t, k, Call{Do: "add-computer", Text: l, Work: true}).Computers {
+			ask(t, k, Call{Do: "computer-kind", Text: c.ID, Work: true, Trust: true})
+		}
 	}
 	done, ended := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(done); <-ended }) // it writes to the folders

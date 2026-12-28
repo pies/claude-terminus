@@ -32,7 +32,7 @@ import (
 // Other devices on the local network can use the sessions here, once the user turned that on and
 // paired them. What they send and get is encrypted (TLS 1.3). A device knows the server by its
 // certificate, which the pairing link has the fingerprint of; the server knows a device by a token
-// that it got when it was paired. A paired device can do what the user can: Claude, and ! commands,
+// that it got when it was paired, and another server by its certificate too. A paired device can do what the user can: Claude, and ! commands,
 // run here for it.
 
 const (
@@ -48,6 +48,7 @@ type Device struct {
 	ID    string    `json:"id"`
 	Name  string    `json:"name"`
 	Hash  string    `json:"hash,omitempty"` // of its token, which only the device has
+	Key   string    `json:"key,omitempty"`  // the fingerprint of its certificate, if it is a server: it must prove that it has that
 	Added time.Time `json:"added"`
 	Seen  time.Time `json:"seen"`
 	Here  bool      `json:"here,omitempty"` // connected now; not kept
@@ -59,6 +60,7 @@ type Network struct {
 	Port    int      `json:"port"`
 	Devices []Device `json:"devices,omitempty"`
 	Error   string   `json:"error,omitempty"` // why it can't be reached; not kept
+	Own     bool     `json:"own,omitempty"`   // the user wants no main server for it (join.go)
 }
 
 // Auth is what a device says of itself with its hello: its token, or the code of a pairing link
@@ -83,6 +85,12 @@ type network struct {
 	until   time.Time // the code's end
 	conns   map[*conn]string
 	strange chan struct{}
+
+	radio     net.PacketConn // to be found by other servers, and to find them (discover.go)
+	findPort  int
+	everybody func(port int) []net.Addr
+	finding   map[string]chan heard
+	found     []Found // the last time
 }
 
 func networkDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "network") }
@@ -104,7 +112,8 @@ func TurnLater(on bool) error {
 }
 
 func newNetwork(s *Server, dir string) *network {
-	n := &network{s: s, dir: dir, conns: map[*conn]string{}, strange: make(chan struct{}, maxStrange)}
+	n := &network{s: s, dir: dir, conns: map[*conn]string{}, strange: make(chan struct{}, maxStrange),
+		findPort: defaultPort, everybody: everybody, finding: map[string]chan heard{}}
 	claude.ReadJSON(n.file(), &n.set)
 	n.set.Error = ""
 	if n.set.Port == 0 {
@@ -194,8 +203,10 @@ func (n *network) listen(port int) error {
 		}
 	}
 	slog.Info("other devices can connect", "port", n.set.Port)
-	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{*n.cert}}
+	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{*n.cert},
+		ClientAuth: tls.RequestClientCert} // nobody signed it: admit and join.go see whose it is
 	go n.accept(l, config)
+	n.hear()
 	return nil
 }
 
@@ -231,6 +242,7 @@ func (n *network) close() {
 		n.l.Close()
 		n.l = nil
 	}
+	n.hush()
 	n.set.Error, n.code = "", ""
 	for k := range n.conns {
 		k.c.Close()
@@ -289,6 +301,9 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 	if a == nil || n.l == nil {
 		return nil, errStranger
 	}
+	if n.s.others.onlyRuns(peerKey(k.c)) {
+		return nil, errors.New("This computer only runs Claude for the other one, and can't use it")
+	}
 	now := time.Now()
 	if a.Code != "" {
 		if n.code == "" || now.After(n.until) || !same(a.Code, n.code) {
@@ -296,7 +311,7 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 		}
 		n.code = ""
 		token := secret(32)
-		d := Device{ID: secret(9), Name: deviceName(a.Name), Hash: hashOf(token), Added: now, Seen: now}
+		d := Device{ID: secret(9), Name: deviceName(a.Name), Hash: hashOf(token), Key: peerKey(k.c), Added: now, Seen: now}
 		n.set.Devices = append(n.set.Devices, d)
 		if err := n.save(); err != nil {
 			n.set.Devices = n.set.Devices[:len(n.set.Devices)-1]
@@ -309,6 +324,13 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 	for i := range n.set.Devices {
 		d := &n.set.Devices[i]
 		if d.ID == a.Device && same(hashOf(a.Token), d.Hash) {
+			switch key := peerKey(k.c); {
+			case d.Key == "":
+				d.Key = key // paired before servers had to show one
+			case !same(key, d.Key):
+				slog.Warn("a device came with another key than it was paired with", "name", d.Name, "from", k.c.RemoteAddr())
+				return nil, errStranger
+			}
 			d.Seen = now
 			n.conns[k] = d.ID
 			return nil, n.save()
@@ -388,6 +410,19 @@ func deviceName(name string) string {
 	return orElse(name, "Unnamed device")
 }
 
+// peerKey is the fingerprint of the certificate at the other end, whose key TLS made it prove; "":
+// it has none.
+func peerKey(c net.Conn) string {
+	t, ok := c.(*tls.Conn)
+	if !ok {
+		return ""
+	}
+	if certs := t.ConnectionState().PeerCertificates; len(certs) > 0 {
+		return fingerprint(certs[0].Raw)
+	}
+	return ""
+}
+
 func fingerprint(cert []byte) string {
 	h := sha256.Sum256(cert)
 	return base64.RawURLEncoding.EncodeToString(h[:])
@@ -439,7 +474,7 @@ func certificate(dir string) (*tls.Certificate, error) {
 
 // nearby is whether an address is of the local network, or of a VPN that this computer is in.
 func nearby(a net.Addr) bool {
-	t, ok := a.(*net.TCPAddr)
+	t, ok := a.(interface{ AddrPort() netip.AddrPort }) // of TCP and UDP
 	if !ok {
 		return false
 	}
