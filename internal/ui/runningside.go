@@ -332,7 +332,7 @@ func groupText(all []*running.Session) string {
 }
 
 func (v *runningView) newRow() *runningRow {
-	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("", "caption", "running-aws"), uses: label("", "dim-label", "caption")}
+	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("AWS", "caption", "running-aws"), uses: label("", "dim-label", "caption")}
 	line := hbox(8)
 	r.arrow = iconButton("pan-end-symbolic", "Show its processes", func() {
 		r.open = !r.open
@@ -453,12 +453,7 @@ func (v *runningView) show(r *runningRow) {
 		}
 	}
 	setText(r.title, title)
-	aws := ""
-	if s.AWS {
-		aws = strings.TrimSpace("AWS " + s.Profile)
-	}
-	setText(r.aws, aws)
-	r.aws.SetVisible(aws != "")
+	r.aws.SetVisible(s.AWS) // the tooltip says of which profile
 	setText(r.uses, usesText(s))
 	if _, paused := v.turn(r); paused {
 		setText(r.uses, "Paused · "+usesText(s))
