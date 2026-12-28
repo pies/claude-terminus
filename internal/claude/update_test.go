@@ -54,3 +54,14 @@ func TestProgramNow(t *testing.T) {
 		t.Error("the update isn't seen", two)
 	}
 }
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"1.10.0", "1.9.2", true}, {"1.9.2", "1.10.0", false}, {"1.1.1", "1.1.1", false}, {"1.2", "1.1.9", true}, {"", "1.0.0", false}} {
+		if Newer(c.a, c.b) != c.want {
+			t.Errorf("Newer(%s, %s) != %v", c.a, c.b, c.want)
+		}
+	}
+}

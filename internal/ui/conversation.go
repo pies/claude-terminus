@@ -48,7 +48,6 @@ type Conversation struct {
 	login        *gtk.ListBoxRow // the card that asks for it
 	vault        vaulter         // that claude was started with
 	stale        bool            // start claude again once it is idle
-	program      string          // the claude that runs (claude.ProgramNow)
 	opened       bool
 	closed       bool
 	endClicks    func()
@@ -634,7 +633,6 @@ func (c *Conversation) startUnless(h *claude.Holder) {
 		return
 	}
 	c.proc = proc
-	c.program = claude.ProgramNow(theApp.claude.path)
 	c.S.Started(proc)
 	if c.S.NoThinking { // as it was before a restart
 		c.S.SetThinking(false)

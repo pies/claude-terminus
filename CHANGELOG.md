@@ -12,6 +12,7 @@
 - **To-do checks run in auto mode.** They no longer wait for hours for a permission. None starts by itself while the server waits to restart.
 - **The server keeps your projects.** With their tabs and unsent prompts, so that every app you connect shows the same.
 - **Notifications come with the app closed too.** Click one to open the session, or press Allow. It goes away once you answer elsewhere.
+- **Update Claude Code on all computers at once.** One button for them all, also those without a screen. Or `terminus-server claude update` in a terminal.
 - **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.
 - **Choose your own shortcuts.** They are in the new tabs of Preferences, and the same on all your paired computers.

@@ -64,6 +64,7 @@ func Run() int {
 	over, cleared := make(chan struct{}), make(chan struct{})
 	go s.serveLists(2*time.Second, over)
 	go s.watchNotices(over)
+	go s.code.watch(over)
 	go func() { s.showNotices(over); close(cleared) }()
 	go s.Tidy(time.Minute, 10)
 	renewed := make(chan bool, 1)
@@ -92,8 +93,8 @@ func Run() int {
 }
 
 // updated waits until there is a new version of the server's program and no session has been in use
-// for a while, that is times checks in a row. Meanwhile no check of a task starts by itself. Then the server takes nothing on any more. It is false
-// if done is closed first.
+// for a while, that is times checks in a row. Meanwhile no check of a task starts by
+// itself. Then the server takes nothing on any more. It is false if done is closed first.
 func (s *Server) updated(build func() string, every time.Duration, times int, done <-chan struct{}) bool {
 	tick := time.NewTicker(every)
 	defer tick.Stop()

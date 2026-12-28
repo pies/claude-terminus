@@ -45,44 +45,45 @@ type Session struct {
 
 	now atomic.Value // the ID it has now: /clear changes it
 
-	mu        sync.Mutex
-	s         *claude.Session
-	run       Runner
-	resume    bool
-	fork, at  string
-	setup     Setup
-	check     bool // see State.Check
-	vaults    *vault.Server
-	main      *mainServer
-	usesVault string // when claude started: its ID
-	lent      bool   // it is the main server's
-	stale     bool   // claude starts again once it is idle
-	closed    bool
-	shell     *shell.Command // the ! command that runs
-	shellRow  *Row
-	program   string  // Setup.Program when claude started
-	idle      int     // how often in a row the server found it idle, with nobody there
-	starting  bool    // the claude before is still ending
-	held      []*Call // prompts that came meanwhile
-	epoch     int64
-	seq       int64
-	rows      []*Row
-	texts     map[string]*Row // by message
-	tools     map[string]*Row // by call
-	requests  map[string]*Row
-	prompts   map[string]bool // the keys of those that came
-	stateSeq  int64
-	pickSeq   int64 // of the choices
-	picks     [2]int
-	ended     int
-	icon      *Icon
-	mcp       func(session string) string // its --mcp-config, if the to-do list is elsewhere
-	onTurn    func(session string)        // one ended
-	renamed   func(old, id string)        // it goes on with another ID
-	notices   *notices
-	last      *Notice // how its last turn ended, if the user should know
-	noticed   bool    // the notices have one of it
-	watchers  map[chan struct{}]bool
+	mu         sync.Mutex
+	s          *claude.Session
+	run        Runner
+	resume     bool
+	fork, at   string
+	setup      Setup
+	check      bool // see State.Check
+	vaults     *vault.Server
+	main       *mainServer
+	usesVault  string // when claude started: its ID
+	lent       bool   // it is the main server's
+	stale      bool   // claude starts again once it is idle
+	closed     bool
+	shell      *shell.Command // the ! command that runs
+	shellRow   *Row
+	program    string  // which Claude Code runs (claude.ProgramNow)
+	idle       int     // how often in a row the server found it idle, with nobody there
+	starting   bool    // the claude before is still ending
+	held       []*Call // prompts that came meanwhile
+	epoch      int64
+	seq        int64
+	rows       []*Row
+	texts      map[string]*Row // by message
+	tools      map[string]*Row // by call
+	requests   map[string]*Row
+	prompts    map[string]bool // the keys of those that came
+	stateSeq   int64
+	pickSeq    int64 // of the choices
+	picks      [2]int
+	ended      int
+	icon       *Icon
+	mcp        func(session string) string // its --mcp-config, if the to-do list is elsewhere
+	onTurn     func(session string)        // one ended
+	renamed    func(old, id string)        // it goes on with another ID
+	notices    *notices
+	programNow func() string // which Claude Code is installed
+	last       *Notice       // how its last turn ended, if the user should know
+	noticed    bool          // the notices have one of it
+	watchers   map[chan struct{}]bool
 }
 
 func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
@@ -142,7 +143,7 @@ func (h *Session) Changed() {
 func (h *Session) state() *State {
 	s := h.s
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
-		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Program: h.program, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
+		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
 		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon, Check: h.check}
 }
@@ -305,6 +306,10 @@ func (h *Session) launch() error {
 		o.MCP = cmp.Or(h.mcp(h.s.ID), o.MCP)
 	}
 	claude.PrepareAccount(o.Account)
+	program := ""
+	if h.programNow != nil {
+		program = h.programNow()
+	}
 	var run Runner
 	run, err := h.start(claude.Options{SessionID: h.s.ID, Resume: h.resume, Cwd: o.Cwd, Model: o.Model, Mode: h.s.Mode,
 		Env: h.env(), Effort: o.Effort, Dirs: o.Dirs, Fork: h.fork, At: h.at, MCP: o.MCP, Allow: o.Allow},
@@ -325,7 +330,7 @@ func (h *Session) launch() error {
 	if err != nil {
 		return err
 	}
-	h.run, h.stale, h.program = run, false, o.Program
+	h.run, h.stale, h.program = run, false, program
 	h.usesVault = h.vaultID()
 	_, h.lent = h.lentVault()
 	h.s.Started(run)
@@ -365,7 +370,7 @@ func (h *Session) reload(setup *Setup, now bool) error {
 			return err
 		}
 		if old := h.setup; setup.part {
-			setup.Allow, setup.Env, setup.Vault, setup.MCP, setup.Program, setup.part = old.Allow, old.Env, old.Vault, old.MCP, old.Program, false
+			setup.Allow, setup.Env, setup.Vault, setup.MCP, setup.part = old.Allow, old.Env, old.Vault, old.MCP, false
 		}
 		h.setup = *setup
 		h.s.Cwd = setup.Cwd

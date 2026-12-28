@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,8 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server forget NAME  not that one any more
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
                                add one to set it: vault 'aws-vault exec work', or off
+  terminus-server claude       the version of Claude Code here and on those computers;
+                               claude update installs the newest, and sessions go on with it
   terminus-server todo         the to-do list that it keeps: see terminus-server todo --help
   terminus-server status       whether it runs, and on what port
   terminus-server uninstall    stop it, and don't start it any more
@@ -77,7 +80,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault"}, words[0]) {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault", "claude"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -99,6 +102,8 @@ func run(words []string, out io.Writer) error {
 		return forget(out, name)
 	case "vault":
 		return setVault(out, name)
+	case "claude":
+		return claudeCode(out, name)
 	case "status":
 		return status(out)
 	case "version", "--version":
@@ -392,6 +397,58 @@ func setVault(out io.Writer, command string) error {
 	}
 	fmt.Fprintf(out, "New sessions get access to AWS from: %s\nWhat it asks shows in the apps that are connected.\n", now.Command)
 	return nil
+}
+
+// claudeCode says which Claude Code this computer and those behind it have, or updates them.
+func claudeCode(out io.Writer, what string) error {
+	if what != "" && what != "update" {
+		return fmt.Errorf("claude takes no %q, only: claude update", what)
+	}
+	c, err := net.Dial("unix", server.Socket())
+	if err != nil {
+		return errNone
+	}
+	news := make(chan *server.ClaudeCodes, 100)
+	k, err := server.Connect(c, func(u *server.Update, _ *server.Overview) {
+		if u != nil && u.Claude != nil {
+			news <- u.Claude
+		}
+	}, func() { close(news) })
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if !k.Updates {
+		return errors.New("the server that runs is too old: update it")
+	}
+	if _, err := k.Call(server.Call{Do: "claude"}); err != nil {
+		return err
+	}
+	now, ok := <-news
+	if !ok {
+		return server.ErrLost
+	}
+	var failed error
+	for _, c := range now.All {
+		name := cmp.Or(c.Computer, "This computer")
+		switch {
+		case c.Have == "":
+			fmt.Fprintf(out, "%s: no Claude Code is known. A server that just started looks for it first.\n", name)
+		case c.Out == "":
+			fmt.Fprintf(out, "%s: Claude Code %s. No newer one is known.\n", name, c.Have)
+		case what == "":
+			fmt.Fprintf(out, "%s: Claude Code %s. %s is out: terminus-server claude update\n", name, c.Have, c.Out)
+		default:
+			fmt.Fprintf(out, "%s: updating Claude Code %s to %s…\n", name, c.Have, c.Out)
+			if r, err := k.Call(server.Call{Do: "claude-update", Text: c.Computer}); err != nil {
+				failed = errors.New("not every computer was updated")
+				fmt.Fprintf(out, "%s: %s\n", name, err)
+			} else {
+				fmt.Fprintf(out, "%s: %s.\n", name, r.Text)
+			}
+		}
+	}
+	return failed
 }
 
 func appHere() bool {

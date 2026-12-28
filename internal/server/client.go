@@ -23,6 +23,7 @@ type Client struct {
 	Moves    bool   // sessions can be moved from and to it
 	Projects bool   // it keeps the projects
 	Notices  bool   // it says what the user should know
+	Updates  bool   // it updates Claude Code
 }
 
 // ErrLost: what was asked for may have been done or not.
@@ -73,6 +74,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(&Update{Notices: r.Notices}, nil)
 				continue
 			}
+			if r.Claude != nil {
+				onNews(&Update{Claude: r.Claude}, nil)
+				continue
+			}
 			if r.Ask != nil {
 				onNews(&Update{Ask: r.Ask}, nil)
 				continue
@@ -104,7 +109,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes
+	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices, k.Updates = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes, r.Updates
 	return k, r, nil
 }
 

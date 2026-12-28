@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -100,4 +101,34 @@ func Update() (out string, err error) {
 	defer cancel()
 	data, err := exec.CommandContext(ctx, Shell(), "-lc", "claude update </dev/null").CombinedOutput()
 	return strings.TrimSpace(string(data)), err
+}
+
+func semver(v string) []int {
+	var n []int
+	for _, p := range strings.Split(v, ".") {
+		i, err := strconv.Atoi(p)
+		if err != nil {
+			return nil
+		}
+		n = append(n, i)
+	}
+	return n
+}
+
+// Newer says whether version a comes after b.
+func Newer(a, b string) bool {
+	x, y := semver(a), semver(b)
+	for i := range max(len(x), len(y)) {
+		var p, q int
+		if i < len(x) {
+			p = x[i]
+		}
+		if i < len(y) {
+			q = y[i]
+		}
+		if p != q {
+			return p > q
+		}
+	}
+	return false
 }

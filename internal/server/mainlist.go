@@ -346,6 +346,11 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 			s.notices.from(h, r.Name, u.Notices)
 			return
 		}
+		if u != nil && u.Claude != nil {
+			<-ready
+			s.code.from(h, k, r.Name, u.Claude)
+			return
+		}
 		if u == nil || u.Ask == nil {
 			return
 		}
@@ -373,6 +378,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		h.rest(0)
 		s.presentFrom(h, false)
 		s.notices.from(h, r.Name, nil)
+		s.code.from(h, nil, "", nil)
 	})
 	if err != nil {
 		h.rest(findAgain)
@@ -396,6 +402,11 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 	if k.Notices {
 		if _, err := k.Call(Call{Do: "notices"}); err != nil {
 			slog.Warn("no notices from a computer", "name", r.Name, "error", err)
+		}
+	}
+	if k.Updates {
+		if _, err := k.Call(Call{Do: "claude"}); err != nil {
+			slog.Warn("no news of Claude Code from a computer", "name", r.Name, "error", err)
 		}
 	}
 	go s.sharer.hold(k, r.Fingerprint, 5*every, lost)

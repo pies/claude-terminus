@@ -13,14 +13,6 @@ func TestReleases(t *testing.T) {
 	if len(r) != 3 || r[0].version != "1.10.0" || r[1].notes != "- Fix\n\n### Get it\n\n- More" || AppVersion() != "1.10.0" {
 		t.Fatalf("%q", r)
 	}
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{{"1.10.0", "1.9.2", true}, {"1.9.2", "1.10.0", false}, {"1.1.1", "1.1.1", false}, {"1.2", "1.1.9", true}} {
-		if newer(c.a, c.b) != c.want {
-			t.Errorf("newer(%s, %s) != %v", c.a, c.b, c.want)
-		}
-	}
 }
 
 func TestCapital(t *testing.T) {

@@ -217,7 +217,6 @@ func (a *App) Show() *Window {
 		}
 		a.readUsage()
 		a.watchProgram()
-		a.watchClaude()
 		a.showProblems()
 		a.offerWhatsNew(w)
 		a.checkSetup(false)

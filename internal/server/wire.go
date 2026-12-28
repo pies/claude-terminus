@@ -89,7 +89,6 @@ type State struct {
 	Busy        bool                     `json:"busy,omitempty"`
 	Interrupted bool                     `json:"interrupted,omitempty"` // the last turn, by the user
 	Starting    bool                     `json:"starting,omitempty"`    // claude is being started again
-	Program     string                   `json:"program,omitempty"`     // Setup.Program of the claude that runs
 	Compacting  bool                     `json:"compacting,omitempty"`
 	Retry       string                   `json:"retry,omitempty"`
 	Error       string                   `json:"error,omitempty"`
@@ -128,10 +127,11 @@ type Update struct {
 	Choices *Choices `json:"choices,omitempty"`
 
 	// Or one of these is set, and nothing else:
-	List    *ListNews  `json:"-"` // news of a to-do list
-	Spaces  *Workspace `json:"-"` // of the projects
-	Notices *Notices   `json:"-"` // all there are now
-	Ask     *MCPCall   `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
+	List    *ListNews    `json:"-"` // news of a to-do list
+	Spaces  *Workspace   `json:"-"` // of the projects
+	Notices *Notices     `json:"-"` // all there are now
+	Claude  *ClaudeCodes `json:"-"`
+	Ask     *MCPCall     `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
 }
 
 // Overview is the open sessions, and the accounts' usage limits as far as they are known.
@@ -207,11 +207,10 @@ type Setup struct {
 	Dirs    []string `json:"dirs,omitempty"`  // Claude can use these too
 	Allow   []string `json:"allow,omitempty"` // tools it may use without asking
 	Env     []string `json:"env,omitempty"`
-	Vault   string   `json:"vault,omitempty"`   // the aws-vault command that gives it access to AWS
-	MCP     string   `json:"mcp,omitempty"`     // an --mcp-config
-	Program string   `json:"program,omitempty"` // which Claude Code it is, for the client to compare
+	Vault   string   `json:"vault,omitempty"` // the aws-vault command that gives it access to AWS
+	MCP     string   `json:"mcp,omitempty"`   // an --mcp-config
 
-	part bool // from another device: Allow, Env, Vault, MCP and Program stay as they are
+	part bool // from another device: Allow, Env, Vault and MCP stay as they are
 }
 
 // Earlier is a session of this computer, open or not.
@@ -261,6 +260,8 @@ type Reply struct {
 	Spaces    *Workspace         `json:"spaces,omitempty"`   // news, after "spaces"; space-put: the one that was put
 	Notes     bool               `json:"notes,omitempty"`    // hello: it has notices
 	Notices   *Notices           `json:"notices,omitempty"`  // news, after "notices"
+	Updates   bool               `json:"updates,omitempty"`  // hello: it updates Claude Code
+	Claude    *ClaudeCodes       `json:"claude,omitempty"`   // news, after "claude"
 	Hops      int                `json:"hops,omitempty"`     // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"`   // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`
@@ -282,7 +283,7 @@ type Reply struct {
 	Preview   *SharePreview      `json:"preview,omitempty"` // share
 	Shared    *SharedReply       `json:"shared,omitempty"`
 	Ask       *MCPCall           `json:"ask,omitempty"`  // news, after "list-main"
-	Text      string             `json:"text,omitempty"` // mcp
+	Text      string             `json:"text,omitempty"` // mcp, claude-update, claude-renew
 	Folder    *Folder            `json:"folder,omitempty"`
 	Moving    *Moving            `json:"moving,omitempty"`  // move-files
 	Part      *Part              `json:"part,omitempty"`    // move-read

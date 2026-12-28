@@ -1,11 +1,12 @@
 package ui
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"claude-terminus/internal/claude"
 )
 
 // Changelog is CHANGELOG.md, built into the app (main sets it). Its first "## 1.2.3" heading
@@ -19,7 +20,7 @@ func releases() []release {
 	var out []release
 	for _, part := range strings.Split("\n"+Changelog, "\n## ")[1:] {
 		head, body, _ := strings.Cut(part, "\n")
-		if v := strings.TrimSpace(head); semver(v) != nil {
+		if v := strings.TrimSpace(head); claude.Newer(v, "0") {
 			out = append(out, release{v, strings.TrimSpace(body)})
 		}
 	}
@@ -32,36 +33,6 @@ func AppVersion() string {
 		return r[0].version
 	}
 	return ""
-}
-
-func semver(v string) []int {
-	var n []int
-	for _, p := range strings.Split(v, ".") {
-		i, err := strconv.Atoi(p)
-		if err != nil {
-			return nil
-		}
-		n = append(n, i)
-	}
-	return n
-}
-
-// newer says whether version a comes after b.
-func newer(a, b string) bool {
-	x, y := semver(a), semver(b)
-	for i := range max(len(x), len(y)) {
-		var p, q int
-		if i < len(x) {
-			p = x[i]
-		}
-		if i < len(y) {
-			q = y[i]
-		}
-		if p != q {
-			return p > q
-		}
-	}
-	return false
 }
 
 // offerWhatsNew says, at the first start of a new version, what it brings, with a button for
@@ -139,7 +110,7 @@ func (a *App) showWhatsNew(since string) {
 	box.SetMarginEnd(24)
 	all := releases()
 	for i, r := range all {
-		if since != "" && !newer(r.version, since) && i > 0 {
+		if since != "" && !claude.Newer(r.version, since) && i > 0 {
 			all = all[:i]
 			break
 		}

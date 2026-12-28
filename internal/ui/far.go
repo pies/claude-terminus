@@ -110,6 +110,7 @@ func (l *link) arrived() {
 	l.getNotices()
 	if l.way == nil {
 		l.getSpaces()
+		l.getClaude()
 		idle(theApp.listsMoved)
 	}
 	l.openLists()
@@ -140,6 +141,10 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 	}
 	if u != nil && u.Notices != nil {
 		idle(func() { theApp.takeNotices(l, u.Notices.All) })
+		return
+	}
+	if u != nil && u.Claude != nil {
+		idle(func() { theApp.takeClaude(u.Claude.All) })
 		return
 	}
 	if u != nil && u.Spaces != nil {
@@ -259,7 +264,7 @@ func (f *far) setup() server.Setup {
 		return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs}
 	}
 	return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs, Allow: c.allow,
-		Env: c.vaultEnv(), Vault: c.vaultCommand(), MCP: c.terminusMCP(), Program: claude.ProgramNow(theApp.claude.path)}
+		Env: c.vaultEnv(), Vault: c.vaultCommand(), MCP: c.terminusMCP()}
 }
 
 // call asks the server for something. done, if any, is called in the main loop when it went well;
@@ -426,7 +431,6 @@ func (f *far) apply(u *server.Update) {
 		}
 	}
 	c.takeIcon(st.Icon)
-	c.program = st.Program
 	switch {
 	case st.State != "" && c.proc == nil && f.card != nil: // a prompt started it, maybe one from another device
 		c.proc = f

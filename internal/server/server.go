@@ -44,6 +44,7 @@ type Server struct {
 	shows   atomic.Int32 // apps on this computer that show the notices
 	main    *mainServer
 	sharer  *sharer
+	code    *claudeCode
 
 	moves sync.Map // sessions that this server moves now, from and to wherever
 	moved sync.Map // that came here, and were not opened yet
@@ -66,6 +67,7 @@ func New() *Server {
 	s.notices = newNotices()
 	s.main = newMainServer(s)
 	s.sharer = newSharer(s)
+	s.code = newClaudeCode(s)
 	return s
 }
 
@@ -184,7 +186,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
-	h.notices = s.notices
+	h.notices, h.programNow = s.notices, s.code.current
 	h.renamed = func(old, id string) {
 		s.spaces.renamed(old, id)
 		s.notices.renamed(old, id)
@@ -249,7 +251,7 @@ func (s *Server) inUse(watched bool) bool {
 func (s *Server) used(watched bool) bool {
 	moving := false
 	s.moves.Range(func(_, _ any) bool { moving = true; return false })
-	return moving || slices.ContainsFunc(s.sessions, func(h *Session) bool {
+	return moving || s.code.updating() || slices.ContainsFunc(s.sessions, func(h *Session) bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return h.inUse() || h.starting || len(h.watchers) > 0 && !watched
@@ -360,6 +362,7 @@ type conn struct {
 	follows chan struct{} // ends following the overview; nil if it doesn't
 	spaces  chan struct{} // the same for the projects
 	notices chan struct{} // and the notices
+	code    chan struct{} // and Claude Code's updates
 	device  bool          // another one, not an app on this computer
 
 	listMu sync.Mutex
@@ -422,6 +425,9 @@ func (k *conn) serve(greeted func()) {
 				s.shows.Add(-1)
 			}
 		}
+		if k.code != nil {
+			close(k.code)
+		}
 		s.notices.look(k, "")
 		c.Close()
 		s.present(k, false)
@@ -447,7 +453,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true, Notes: true}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true, Notes: true, Updates: true}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -501,7 +507,7 @@ func (c *Call) fromDevice() error {
 		}
 	case "open":
 		if o := c.Open; o != nil {
-			o.Allow, o.Env, o.MCP, o.Program, o.Vault, o.part = nil, nil, "", "", "", true
+			o.Allow, o.Env, o.MCP, o.Vault, o.part = nil, nil, "", "", true
 		}
 	case "list":
 		c.For = nil
@@ -558,6 +564,11 @@ func (k *conn) slow(c *Call) bool {
 		}()
 	case "vault": // it can be the main server's
 		go func() { k.answer(c, Reply{}, k.s.vaultCall(c.Vault)) }()
+	case "claude-update", "claude-renew":
+		go func() {
+			text, err := k.s.code.call(c)
+			k.answer(c, Reply{Text: text}, err)
+		}()
 	case "mcp":
 		go func() {
 			if c.MCP == nil {
@@ -639,6 +650,12 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 				k.s.shows.Add(1)
 			}
 			go k.s.notices.follow(k.notices, func(n Notices) error { return k.send(Reply{Notices: &n}) })
+		}
+		return nil
+	case "claude":
+		if k.code == nil {
+			k.code = make(chan struct{})
+			go k.s.code.follow(k.code, func(a ClaudeCodes) error { return k.send(Reply{Claude: &a}) })
 		}
 		return nil
 	case "notice-shown":
