@@ -278,8 +278,9 @@ func (w *Window) newTodoView() *todoView {
 
 	v.add = v.addButton()
 	// The search: a field in the header, in the room that is left; narrow, a button.
-	v.searchSw = newSearchSwitch(v.search, "Search (Ctrl+F)", 260, nil)
-	v.search.SetTooltipText("Search (Ctrl+F); Esc ends it")
+	v.searchSw = newSearchSwitch(v.search, "Search", 260, nil)
+	keyTip(v.searchSw.btn, "Search", "win.search")
+	keyTip(v.search, "Search; Esc ends it", "win.search")
 	v.search.ConnectSearchChanged(func() { v.scroll.VAdjustment().SetValue(0); v.render() })
 	v.search.ConnectStopSearch(func() { v.search.SetText(""); v.searchSw.btn.Popdown(); v.Focus() })
 

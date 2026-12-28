@@ -120,7 +120,7 @@ func (s *promptSearch) fill() {
 	}
 	s.title.SetMarkup(fmt.Sprintf("<b>Search prompts</b> <span foreground='#d97757'>· %s</span>%s  <span alpha='55%%'>%d</span>",
 		scopes[s.scope], more, len(items)))
-	s.title.SetTooltipText("Ctrl+S: this session, this project or everywhere")
+	s.title.SetTooltipText(theApp.withKey("This session, this project or everywhere", "prompt.stash"))
 	s.list.clear()
 	for _, p := range s.matches {
 		when := label(claude.ShortAgo(p.Time), "dim-label")
@@ -152,16 +152,17 @@ func (s *promptSearch) show() {
 	s.preview.SetText(cutLines(strings.TrimSpace(clean(text)), 20))
 }
 
-// key: Up, Down and Ctrl+R choose, Ctrl+S changes the scope, Enter sends the prompt, Tab or
-// Esc puts it in the field to edit, Ctrl+C puts back what was there.
+// key: Up, Down and the key that opened it choose, the one that puts the prompt aside changes the
+// scope, Enter sends the prompt, Tab or Esc puts it in the field to edit, Ctrl+C puts back what was
+// there.
 func (s *promptSearch) key(key uint, mods gdk.ModifierType) bool {
 	ctrl := mods == gdk.ControlMask
 	switch {
-	case ctrl && key == gdk.KEY_r, key == gdk.KEY_Down && mods == 0:
+	case isKey("prompt.search", key, mods), key == gdk.KEY_Down && mods == 0:
 		s.list.move(1)
 	case key == gdk.KEY_Up && mods == 0:
 		s.list.move(-1)
-	case ctrl && key == gdk.KEY_s:
+	case isKey("prompt.stash", key, mods):
 		s.scope = (s.scope + 1) % len(scopes)
 		s.fill()
 	case (key == gdk.KEY_Return || key == gdk.KEY_KP_Enter) && mods == 0:

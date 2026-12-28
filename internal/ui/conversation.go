@@ -243,7 +243,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.toBack = gtk.NewButtonWithLabel("Run in Background")
 	c.toBack.SetCSSClasses([]string{"flat", "caption"})
 	c.toBack.SetFocusOnClick(false)
-	c.toBack.SetTooltipText("Claude goes on without waiting for it (Ctrl+B)")
+	keyTip(c.toBack, "Claude goes on without waiting for it", "prompt.background")
 	c.toBack.ConnectClicked(c.S.ToBackground)
 	line := hbox(6)
 	line.SetMarginStart(12)
@@ -1171,12 +1171,28 @@ var debugKeys = os.Getenv("TERMINUS_DEBUG_KEYS") != ""
 
 // key handles the keys of Claude Code's prompt; those that edit the line are in promptEntry.
 func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
-	ctrl := mods == gdk.ControlMask
-	cmd := mac && mods == gdk.MetaMask // ⌘ on a Mac
-	enter := key == gdk.KEY_Return || key == gdk.KEY_KP_Enter
 	if c.suggest.key(key, mods) {
 		return true
 	}
+	if n := len(c.cards); n > 0 && mods == 0 && c.entry.empty() {
+		open := c.cards[n-1]
+		switch {
+		case key >= gdk.KEY_1 && key <= gdk.KEY_9 && open.choose(int(key-gdk.KEY_0)),
+			(key == gdk.KEY_Return || key == gdk.KEY_KP_Enter) && !open.p.IsQuestion() && open.choose(1),
+			key == gdk.KEY_Escape && open.choose(len(open.options)):
+			c.escAt = time.Time{}
+			return true
+		}
+	}
+	typed := pressed(key, mods)
+	key, mods, does := promptKey(key, mods)
+	if does == "" {
+		c.escAt = time.Time{}
+		return true
+	}
+	ctrl := mods == gdk.ControlMask
+	cmd := mac && mods == gdk.MetaMask // ⌘ on a Mac
+	enter := key == gdk.KEY_Return || key == gdk.KEY_KP_Enter
 	if key == gdk.KEY_ISO_Left_Tab || key == gdk.KEY_Tab && mods == gdk.ShiftMask {
 		c.S.CycleMode()
 		return true
@@ -1184,16 +1200,12 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 	if key != gdk.KEY_Escape {
 		defer func() { c.escAt = time.Time{} }()
 	}
-	if n := len(c.cards); n > 0 && mods == 0 && c.entry.empty() {
-		open := c.cards[n-1]
-		switch {
-		case key >= gdk.KEY_1 && key <= gdk.KEY_9 && open.choose(int(key-gdk.KEY_0)),
-			enter && !open.p.IsQuestion() && open.choose(1),
-			key == gdk.KEY_Escape && open.choose(len(open.options)):
-			return true
-		}
-	}
 	switch {
+	case does == "prompt.new-line":
+		if c.entry.Buffer().HasSelection() {
+			c.entry.Buffer().DeleteSelection(true, true)
+		}
+		c.entry.insert("\n")
 	case !c.shell && key == gdk.KEY_exclam && c.entry.empty():
 		c.setShell(true)
 	case c.shell && key == gdk.KEY_BackSpace && mods == 0 && c.entry.cursor().IsStart() && !c.entry.Buffer().HasSelection():
@@ -1224,7 +1236,7 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		default:
 			c.escAt = time.Now()
 			if !c.entry.empty() {
-				c.hint("Esc again to clear", 800)
+				c.hint(theApp.keyLabel("prompt.stop")+" again to clear", 800)
 			}
 		}
 	case key == gdk.KEY_Up && mods == 0, ctrl && key == gdk.KEY_p:
@@ -1256,6 +1268,7 @@ func (c *Conversation) key(key uint, mods gdk.ModifierType) bool {
 		c.hint(map[bool]string{true: "Thinking off", false: "Thinking on"}[c.S.NoThinking], 2000)
 	case ctrl && key == gdk.KEY_b && c.S.Waits():
 		c.S.ToBackground()
+	case does == "prompt.background" && typed != comboOf("<Ctrl>b"): // there is no command; Ctrl+B goes back a character
 	case cmd && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():
 		return c.copySelected()
 	case ctrl && key == gdk.KEY_c && !c.entry.Buffer().HasSelection():

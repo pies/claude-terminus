@@ -137,7 +137,7 @@ func (c *Conversation) liveShell(command string) *shellRow {
 		switch {
 		case r.cmd == nil:
 			return false
-		case ctrl && key == gdk.KEY_c && !selected && !c.copySelected(), key == gdk.KEY_Escape:
+		case ctrl && key == gdk.KEY_c && !selected && !c.copySelected(), isKey("prompt.stop", key, state):
 			r.cmd.Interrupt()
 		case ctrl && key == gdk.KEY_c:
 			return !selected

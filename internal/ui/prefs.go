@@ -18,8 +18,8 @@ type shortcut struct {
 	accels        []string
 }
 
-// shortcuts are the app's keys, and for the list also those that the conversation handles
-// itself (they have no action).
+// shortcuts are the app's usual keys. Those of prompt.… are no actions of GTK: the prompt handles
+// them itself (keys.go).
 var shortcuts = []struct {
 	title string
 	keys  []shortcut
@@ -35,23 +35,47 @@ var shortcuts = []struct {
 		{"New window", "app.new-window", []string{"<Ctrl><Shift>n"}},
 	}},
 	{"Conversation", []shortcut{
-		{"New line in the prompt", "", []string{"<Shift>Return"}},
-		{"Stop Claude", "", []string{"Escape"}},
-		{"Go back to an earlier prompt (twice, with nothing typed)", "", []string{"Escape"}},
-		{"Run Claude's command in the background", "", []string{"<Ctrl>b"}},
-		{"Permission mode", "", []string{"<Shift>Tab"}},
-		{"Switch model", "", []string{"<Alt>p"}},
-		{"Thinking on or off", "", []string{"<Alt>t"}},
-		{"Put the prompt aside, or take it back", "", []string{"<Ctrl>s"}},
-		{"Search earlier prompts", "", []string{"<Ctrl>r"}},
-		{"Paste all of a long text, not a [Pasted text] in its place", "", []string{"<Ctrl><Shift>v"}},
+		{"New line in the prompt", "prompt.new-line", []string{"<Shift>Return", "<Alt>Return", "<Ctrl>j"}},
+		{"Stop Claude. Twice, with nothing typed: go back to an earlier prompt", "prompt.stop", []string{"Escape"}},
+		{"Run Claude's command in the background", "prompt.background", []string{"<Ctrl>b"}},
+		{"Permission mode", "prompt.mode", []string{"<Shift>Tab"}},
+		{"Switch model", "prompt.model", []string{"<Alt>p"}},
+		{"Thinking on or off", "prompt.thinking", []string{"<Alt>t"}},
+		{"Put the prompt aside, or take it back", "prompt.stash", []string{"<Ctrl>s"}},
+		{"Search earlier prompts", "prompt.search", []string{"<Ctrl>r"}},
+		{"Paste all of a long text, not a [Pasted text] in its place", "prompt.paste-all", []string{"<Ctrl><Shift>v"}},
 		{"Search in a conversation, a file or the to-do list", "win.search", []string{"<Ctrl>f", "<Ctrl><Shift>f"}},
+	}},
+	{"Editing the Prompt", []shortcut{
+		{"Earlier prompt, or up a line", "prompt.earlier", []string{"<Ctrl>p"}},
+		{"Later prompt, or down a line", "prompt.later", []string{"<Ctrl>n"}},
+		{"Start of the line", "prompt.line-start", []string{"<Ctrl>a"}},
+		{"End of the line", "prompt.line-end", []string{"<Ctrl>e"}},
+		{"Back a word", "prompt.word-back", []string{"<Alt>b"}},
+		{"Forward a word", "prompt.word-forward", []string{"<Alt>f"}},
+		{"Delete the character before", "prompt.delete-back", []string{"<Ctrl>h"}},
+		{"Delete the character after", "prompt.delete", []string{"<Ctrl>d"}},
+		{"Cut the word before", "prompt.cut-word-back", []string{"<Alt>BackSpace"}},
+		{"Cut the word after", "prompt.cut-word", []string{"<Alt>d"}},
+		{"Cut to the start of the line", "prompt.cut-to-start", []string{"<Ctrl>u"}},
+		{"Cut to the end of the line", "prompt.cut-to-end", []string{"<Ctrl>k"}},
+		{"Put back what was cut", "prompt.put-back", []string{"<Ctrl>y"}},
+		{"Then: what was cut before that", "prompt.put-back-earlier", []string{"<Alt>y"}},
+		{"Clear the prompt", "prompt.clear", []string{"<Ctrl>l"}},
 	}},
 	{"Tabs", []shortcut{
 		{"Close", "win.close-tab", []string{"<Ctrl>w", "<Ctrl><Shift>w"}},
 		{"Next", "win.next-tab", []string{"<Ctrl>Page_Down"}},
 		{"Previous", "win.prev-tab", []string{"<Ctrl>Page_Up"}},
-		{"First (to ninth)", "", []string{"<Alt>1"}},
+		{"Go to tab 1", "win.tab-1", []string{"<Alt>1"}},
+		{"Go to tab 2", "win.tab-2", []string{"<Alt>2"}},
+		{"Go to tab 3", "win.tab-3", []string{"<Alt>3"}},
+		{"Go to tab 4", "win.tab-4", []string{"<Alt>4"}},
+		{"Go to tab 5", "win.tab-5", []string{"<Alt>5"}},
+		{"Go to tab 6", "win.tab-6", []string{"<Alt>6"}},
+		{"Go to tab 7", "win.tab-7", []string{"<Alt>7"}},
+		{"Go to tab 8", "win.tab-8", []string{"<Alt>8"}},
+		{"Go to tab 9", "win.tab-9", []string{"<Alt>9"}},
 		{"Move left", "win.tab-left", []string{"<Ctrl><Shift>Page_Up"}},
 		{"Move right", "win.tab-right", []string{"<Ctrl><Shift>Page_Down"}},
 		{"Move to the other pane", "win.tab-to-other", []string{"<Ctrl><Shift>m"}},
@@ -92,11 +116,7 @@ func (a *App) showShortcuts() {
 	for _, group := range shortcuts {
 		s := adw.NewShortcutsSection(group.title)
 		for _, k := range group.keys {
-			keys := keysOf(k)
-			if k.action != "" {
-				keys = all[k.action]
-			}
-			if len(keys) > 0 {
+			if keys := all[k.action]; len(keys) > 0 {
 				s.Add(adw.NewShortcutsItem(k.title, keys[0]))
 			}
 		}
@@ -199,7 +219,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	}))
 	sessions := adw.NewPreferencesGroup()
 	sessions.SetTitle("Sessions")
-	sessions.SetDescription("Shift+Tab changes the mode in a tab, and tabs that are opened again keep theirs.")
+	sessions.SetDescription(cmp.Or(a.keyLabel("prompt.mode"), "A click on it") + " changes the mode in a tab, and tabs that are opened again keep theirs.")
 	sessions.Add(modeRow())
 	icons := adw.NewSwitchRow()
 	icons.SetTitle("Icons for tabs")

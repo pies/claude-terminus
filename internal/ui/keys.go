@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -15,7 +14,7 @@ import (
 
 // The keys of the app's actions, which the user can change in the Preferences. a.keys has only
 // those they changed, by action. The server keeps them (internal/server/keys.go): the clients of all
-// the paired computers have the same. The prompt's own keys are as in a terminal, and stay.
+// the paired computers have the same.
 
 // combo is one key with its modifiers, to compare: "<Ctrl>t" and "<Control>t" are the same.
 type combo struct {
@@ -38,6 +37,9 @@ func pressed(key uint, mods gdk.ModifierType) combo {
 	if key == gdk.KEY_ISO_Left_Tab {
 		key = gdk.KEY_Tab
 	}
+	if key == gdk.KEY_KP_Enter {
+		key = gdk.KEY_Return
+	}
 	key = gdk.KeyvalToLower(key)
 	if r := rune(gdk.KeyvalToUnicode(key)); r > ' ' && r != 127 && !unicode.IsLetter(r) {
 		mods &^= gdk.ShiftMask
@@ -50,34 +52,74 @@ func (k combo) usable() bool {
 	if !gtk.AcceleratorValid(k.key, k.mods) {
 		return false
 	}
-	return k.mods&^gdk.ShiftMask != 0 || k.key >= gdk.KEY_F1 && k.key <= gdk.KEY_F35
+	return k.mods&^gdk.ShiftMask != 0 || k.mods != 0 && (k.key == gdk.KEY_Return || k.key == gdk.KEY_Tab) || k.key >= gdk.KEY_F1 && k.key <= gdk.KEY_F35
 }
 
-// promptKeys are what the prompt itself uses, besides those in the list of shortcuts. (Ctrl+F and
-// Ctrl+W too, but there the app comes first.)
-var promptKeys = []string{"<Ctrl>a", "<Ctrl>c", "<Ctrl>d", "<Ctrl>e", "<Ctrl>h", "<Ctrl>j", "<Ctrl>k", "<Ctrl>l", "<Ctrl>n",
-	"<Ctrl>p", "<Ctrl>u", "<Ctrl>v", "<Ctrl>x", "<Ctrl>y", "<Ctrl>z", "<Ctrl><Shift>z", "<Alt>b", "<Alt>d", "<Alt>f", "<Alt>y"}
-
-// fixedUse says what a key does that can't be given to an action; "" if it can.
+// fixedUse says what a key does that can't be given to anything else; "" if it can.
 func fixedUse(k combo) string {
-	for _, group := range shortcuts {
-		for _, s := range group.keys {
-			if s.action == "" && slices.ContainsFunc(keysOf(s), func(a string) bool { return comboOf(a) == k }) {
-				return s.title
-			}
-		}
-	}
-	for n := 1; n <= 9; n++ {
-		if comboOf(tabKey(n)) == k {
-			return fmt.Sprintf("Go to tab %d", n)
-		}
-	}
-	for _, a := range promptKeys {
+	for a, use := range map[string]string{"<Ctrl>c": "Copy, or stop", "<Ctrl>v": "Paste", "<Ctrl>x": "Cut", "<Ctrl>z": "Undo", "<Ctrl><Shift>z": "Redo"} {
 		if comboOf(a) == k || mac && comboOf(strings.Replace(a, "<Ctrl>", "<Meta>", 1)) == k {
-			return "Editing in the prompt"
+			return use
 		}
 	}
 	return ""
+}
+
+// --- the prompt's keys --------------------------------------------------------------------
+
+func isPrompt(action string) bool { return strings.HasPrefix(action, "prompt.") }
+
+// The code of the prompt knows only its usual keys. Another key that the user chose is turned into
+// the usual one before it gets there, and a usual one that is not used any more does nothing.
+var (
+	promptUse  map[combo]string // what the keys do now
+	promptFree map[combo]string // the usual ones that don't do that now
+	promptAs   map[string]combo // the first usual one of each
+)
+
+func setPromptKeys(own map[string][]string) {
+	promptUse, promptFree, promptAs = map[combo]string{}, map[combo]string{}, map[string]combo{}
+	all := actionKeys(own)
+	for _, group := range shortcuts {
+		for _, s := range group.keys {
+			if !isPrompt(s.action) {
+				continue
+			}
+			promptAs[s.action] = comboOf(s.accels[0])
+			for _, a := range s.accels {
+				promptFree[comboOf(a)] = s.action
+			}
+			for _, a := range all[s.action] {
+				promptUse[comboOf(a)] = s.action
+			}
+		}
+	}
+	for k := range promptUse {
+		delete(promptFree, k)
+	}
+}
+
+// promptKey turns a key into the usual one for what it does, and says what that is: "other" for a
+// key that is none of these, and "" for one that is to do nothing.
+func promptKey(key uint, mods gdk.ModifierType) (uint, gdk.ModifierType, string) {
+	if promptUse == nil {
+		setPromptKeys(nil)
+	}
+	k := pressed(key, mods)
+	if does := promptUse[k]; does != "" {
+		as := promptAs[does]
+		return as.key, as.mods, does
+	}
+	if was := promptFree[k]; was != "" && was != "prompt.background" { // (Ctrl+B then only goes back a character)
+		return key, mods, ""
+	}
+	return key, mods, "other"
+}
+
+// isKey is whether a key is for something of the prompt now.
+func isKey(action string, key uint, mods gdk.ModifierType) bool {
+	_, _, does := promptKey(key, mods)
+	return does == action
 }
 
 // actionKeys are the keys of each action: the user's, and the usual ones of the others, unless the
@@ -94,9 +136,6 @@ func actionKeys(own map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	for _, group := range shortcuts {
 		for _, s := range group.keys {
-			if s.action == "" {
-				continue
-			}
 			keys, mine := own[s.action]
 			if !mine {
 				keys = slices.DeleteFunc(slices.Clone(keysOf(s)), func(a string) bool { return taken[comboOf(a)] })
@@ -109,18 +148,15 @@ func actionKeys(own map[string][]string) map[string][]string {
 
 // useKeys makes the keys work, or with off, none of the app's: for when the user presses new ones.
 func (a *App) useKeys(off bool) {
+	setPromptKeys(a.keys)
 	for action, keys := range actionKeys(a.keys) {
+		if isPrompt(action) {
+			continue
+		}
 		if off {
 			keys = nil
 		}
 		a.SetAccelsForAction(action, keys)
-	}
-	for n := 1; n <= 9; n++ {
-		keys := []string{tabKey(n)}
-		if off {
-			keys = nil
-		}
-		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), keys)
 	}
 	if !off {
 		for _, w := range a.windows {
@@ -142,7 +178,10 @@ func onThisSystem(own map[string][]string) map[string][]string {
 	for action, keys := range own {
 		out[action] = []string{}
 		for _, k := range keys {
-			out[action] = append(out[action], swap.Replace(k))
+			if !isPrompt(action) { // those are as in a terminal there too
+				k = swap.Replace(k)
+			}
+			out[action] = append(out[action], k)
 		}
 	}
 	return out
@@ -192,13 +231,25 @@ func (a *App) keepKeys(own map[string][]string) {
 
 // setKey gives an action one key, which another one may lose; nil: none.
 func setKey(own map[string][]string, action string, k *combo) map[string][]string {
+	if k == nil {
+		own = without(own, action, nil)
+		own[action] = []string{}
+		return own
+	}
+	own = without(own, action, []combo{*k})
+	own[action] = []string{gtk.AcceleratorName(k.key, k.mods)}
+	return own
+}
+
+// without gives an action its usual keys again, and takes some keys from the others: one that has
+// none left then gets its usual ones too.
+func without(own map[string][]string, action string, lost []combo) map[string][]string {
 	out := map[string][]string{}
 	for other, keys := range own {
-		out[other] = slices.DeleteFunc(slices.Clone(keys), func(a string) bool { return k != nil && comboOf(a) == *k })
-	}
-	out[action] = []string{}
-	if k != nil {
-		out[action] = []string{gtk.AcceleratorName(k.key, k.mods)}
+		left := slices.DeleteFunc(slices.Clone(keys), func(a string) bool { return slices.Contains(lost, comboOf(a)) })
+		if other != action && (len(left) > 0 || len(keys) == 0) {
+			out[other] = left
+		}
 	}
 	return out
 }
@@ -208,7 +259,7 @@ func (a *App) userOf(k combo, not string) string {
 	all := actionKeys(a.keys)
 	for _, group := range shortcuts {
 		for _, s := range group.keys {
-			if s.action != "" && s.action != not && slices.ContainsFunc(all[s.action], func(x string) bool { return comboOf(x) == k }) {
+			if s.action != not && slices.ContainsFunc(all[s.action], func(x string) bool { return comboOf(x) == k }) {
 				return s.title
 			}
 		}
@@ -248,8 +299,8 @@ func (p *keysPage) build() {
 			g.SetDescription("Click one to change its keys.")
 			g.SetHeaderSuffix(p.reset)
 		}
-		if group.title == "Conversation" {
-			g.SetDescription("The gray ones are as in Claude Code in a terminal, and stay as they are.")
+		if group.title == "Conversation" || group.title == "Editing the Prompt" {
+			g.SetDescription("As in Claude Code in a terminal, unless you change them.")
 		}
 		for _, s := range group.keys {
 			g.Add(p.row(s))
@@ -267,17 +318,7 @@ func (p *keysPage) row(s shortcut) *adw.ActionRow {
 	r.SetTitleLines(0)
 	line := hbox(12)
 	line.SetVAlign(gtk.AlignCenter)
-	if s.action == "" {
-		r.AddCSSClass("dim-label")
-		line.Append(adw.NewShortcutLabel(keysOf(s)[0]))
-		r.AddSuffix(line)
-		return r
-	}
-	back := iconButton("edit-undo-symbolic", "Its usual keys again", func() {
-		own := setKey(p.a.keys, s.action, nil)
-		delete(own, s.action)
-		p.set(own)
-	})
+	back := iconButton("edit-undo-symbolic", "Reset", func() { p.usual(s) })
 	r.AddSuffix(back)
 	r.AddSuffix(line)
 	r.SetActivatable(true)
@@ -313,15 +354,29 @@ func (p *keysPage) set(own map[string][]string) {
 
 // ask waits for the new keys. Those of the app don't work until then.
 func (p *keysPage) ask(s shortcut) {
-	const how = "Press the new keys. Backspace leaves it without any, Esc changes nothing."
+	var usual []string
+	for _, k := range keysOf(s) {
+		usual = append(usual, comboOf(k).label())
+	}
+	how := "Press the new keys. Backspace leaves it without any, Esc changes nothing.\n\nDefault: " + strings.Join(usual, ", ")
 	d := adw.NewAlertDialog(s.title, how)
 	d.AddResponse("cancel", "Cancel")
+	d.AddResponse("reset", "Reset")
+	_, mine := p.a.keys[s.action]
+	d.SetResponseEnabled("reset", mine)
+	d.ConnectResponse(func(r string) {
+		if r == "reset" {
+			p.usual(s)
+		}
+	})
 	d.SetCloseResponse("cancel")
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(key, _ uint, mods gdk.ModifierType) bool {
 		k := pressed(key, mods)
 		switch {
+		case k.mods == 0 && (k.key == gdk.KEY_Tab || k.key == gdk.KEY_Return || k.key == gdk.KEY_space):
+			return false // for the buttons
 		case k == combo{key: gdk.KEY_Escape}:
 			d.Close()
 		case k == combo{key: gdk.KEY_BackSpace}:
@@ -335,7 +390,7 @@ func (p *keysPage) ask(s shortcut) {
 		default:
 			d.Close()
 			if other := p.a.userOf(k, s.action); other != "" {
-				p.confirm(s, k, other)
+				p.confirm(s, k, other, func() { p.set(setKey(p.a.keys, s.action, &k)) })
 				return true
 			}
 			p.set(setKey(p.a.keys, s.action, &k))
@@ -352,7 +407,23 @@ func (p *keysPage) ask(s shortcut) {
 	d.Present(p.over)
 }
 
-func (p *keysPage) confirm(s shortcut, k combo, other string) {
+// usual gives it its usual keys again, also if another one has them now.
+func (p *keysPage) usual(s shortcut) {
+	var keys []combo
+	for _, a := range keysOf(s) {
+		keys = append(keys, comboOf(a))
+	}
+	do := func() { p.set(without(p.a.keys, s.action, keys)) }
+	for _, k := range keys {
+		if other := p.a.userOf(k, s.action); other != "" {
+			p.confirm(s, k, other, do)
+			return
+		}
+	}
+	do()
+}
+
+func (p *keysPage) confirm(s shortcut, k combo, other string, do func()) {
 	d := adw.NewAlertDialog("Use "+k.label()+" for This?", "Now it is for “"+other+"”, which then loses it.\n\nNew: “"+s.title+"”.")
 	d.AddResponse("cancel", "Cancel")
 	d.AddResponse("use", "Use It")
@@ -361,7 +432,7 @@ func (p *keysPage) confirm(s shortcut, k combo, other string) {
 	d.SetCloseResponse("cancel")
 	d.ConnectResponse(func(r string) {
 		if r == "use" {
-			p.set(setKey(p.a.keys, s.action, &k))
+			do()
 		}
 	})
 	d.Present(p.over)

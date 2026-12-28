@@ -9,6 +9,7 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
 )
@@ -37,8 +38,11 @@ func keysOf(k shortcut) []string {
 	if !mac {
 		return k.accels
 	}
-	if k.action == "" && k.title != "First (to ninth)" { // the prompt's own keys
+	if isPrompt(k.action) {
 		return k.accels
+	}
+	if n, ok := strings.CutPrefix(k.action, "win.tab-"); ok && len(n) == 1 {
+		return []string{"<Meta>" + n}
 	}
 	out := slices.Clone(macKeys[k.action])
 	for _, a := range k.accels {
@@ -47,9 +51,6 @@ func keysOf(k shortcut) []string {
 			a = strings.ReplaceAll(a, "<Ctrl>", "<Meta>")
 		case strings.Contains(a, "<Alt>"):
 			a = "<Meta>" + a
-		}
-		if a == "<Meta><Alt>1" { // "First (to ninth)"
-			a = "<Meta>1"
 		}
 		if !slices.Contains(out, a) {
 			out = append(out, a)
@@ -61,7 +62,7 @@ func keysOf(k shortcut) []string {
 // keyLabel is how the first key of an action reads on this system, such as Ctrl+Shift+K, or
 // ⇧⌘K on a Mac; "" if it has none.
 func (a *App) keyLabel(action string) string {
-	keys := a.AccelsForAction(action)
+	keys := actionKeys(a.keys)[action]
 	if len(keys) == 0 {
 		return ""
 	}
@@ -76,12 +77,14 @@ func (a *App) withKey(text, action string) string {
 	return text
 }
 
-// tabKey is the key that goes to the n-th tab.
-func tabKey(n int) string {
-	if mac {
-		return "<Meta>" + string(rune('0'+n))
-	}
-	return "<Alt>" + string(rune('0'+n))
+// keyTip is a tooltip with an action's key, as it is when it shows.
+func keyTip(w gtk.Widgetter, text, action string) {
+	b := gtk.BaseWidget(w)
+	b.SetHasTooltip(true)
+	b.ConnectQueryTooltip(func(_, _ int, _ bool, tip *gtk.Tooltip) bool {
+		tip.SetText(theApp.withKey(text, action))
+		return true
+	})
 }
 
 // terminal runs a shell command line in a new terminal window, in a folder.

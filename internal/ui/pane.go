@@ -278,11 +278,7 @@ func (p *pane) buttons() gtk.Widgetter {
 	plus := adw.NewSplitButton()
 	plus.SetIconName("ct-add-symbolic")
 	plus.AddCSSClass("flat")
-	plus.SetHasTooltip(true)
-	plus.ConnectQueryTooltip(func(_, _ int, _ bool, tip *gtk.Tooltip) bool {
-		tip.SetText(theApp.withKey("New tab: new or earlier session", "win.launch"))
-		return true
-	})
+	keyTip(plus, "New tab: new or earlier session", "win.launch")
 	plus.ConnectClicked(func() { w.activate(p); w.launchTab() })
 	items := []any{item("ct-add-symbolic", "New Session Here", "win.new-here", w.newHere),
 		item("document-open-recent-symbolic", "Open a Session…", "win.launch", w.launchTab)}

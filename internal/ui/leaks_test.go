@@ -202,7 +202,7 @@ func TestLeaks(t *testing.T) {
 				for end := time.Now().Add(d); time.Now().Before(end); times++ {
 					test.step()
 				}
-				spin(1200 * time.Millisecond) // closed tabs are taken apart after a second
+				spin(1200 * time.Millisecond)   // closed tabs are taken apart after a second
 				if test.name == "preferences" { // many widgets in each other, which go one by one
 					spin(4 * time.Second)
 					for range 20 {

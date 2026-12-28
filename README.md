@@ -21,7 +21,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 
 ![Project settings, Preferences, a permission request, usage limits and the project menu](docs/features.png)
 
-All shortcuts are in the main menu (Ctrl+?). Change those of the app in Preferences, under Shortcuts. The server keeps them, so paired computers have the same ones.
+All shortcuts are in the main menu (Ctrl+?). Change any of them in Preferences, under Shortcuts. The server keeps them, so paired computers have the same ones.
 
 ## Install
 
