@@ -68,6 +68,7 @@ func (t *Compiler) Priorities() map[string]int {
 
 // SetPriority gives an item a priority, 1 to 5; 0 takes it away.
 func (t *Compiler) SetPriority(id string, p int) error {
+	defer t.tell("SetPriority", id, p)()
 	if t.store == nil {
 		return errors.New("no list")
 	}

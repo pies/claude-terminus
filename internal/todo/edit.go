@@ -111,6 +111,7 @@ func Places(text, without string) (out []string) {
 // another theme (by its name; "" for none) when theme isn't the one it is under, and says where
 // it came from.
 func (t *Compiler) EditItem(id, text, from, theme string, o Origin) error {
+	defer t.tell("EditItem", id, text, from, theme, o)()
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		return errors.New("the task has no text")
@@ -162,6 +163,7 @@ func addUnder(text, id, task string) (string, bool) {
 // AddUnder puts a subtask, the user's own, under a task; Claude keeps it there. It gives the
 // subtask's ID.
 func (t *Compiler) AddUnder(parent *Item, text string) (string, error) {
+	defer t.tell("AddUnder", parent, text)()
 	if text = strings.Join(strings.Fields(text), " "); text == "" {
 		return "", errors.New("the subtask has no text")
 	}

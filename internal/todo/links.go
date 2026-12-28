@@ -14,6 +14,7 @@ import (
 
 // LinkSession makes session the one that works on the item with the ID.
 func (t *Compiler) LinkSession(id, session string) {
+	defer t.tell("LinkSession", id, session)()
 	if t.store == nil || id == "" {
 		return
 	}
@@ -56,7 +57,7 @@ type taskTalk struct {
 
 // TaskSessionIdle is called when a session has finished a turn.
 func (t *Compiler) TaskSessionIdle(session string) {
-	if t.store == nil || t.check() {
+	if t.IsCopy() || t.store == nil || t.check() {
 		return
 	}
 	id := t.store.taskOf(session)

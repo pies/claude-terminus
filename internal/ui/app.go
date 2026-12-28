@@ -32,7 +32,8 @@ import (
 // App has the windows and remembers their tabs for the next start.
 type App struct {
 	todoConfig  *todo.Config              // the app's list; nil: to be read
-	todos       map[string]*todo.Compiler // by Claude's file
+	todos       map[string]*todo.Compiler // by Claude's file; another computer's: see listThere
+	lists       []*farList
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
 	imported    bool
@@ -115,6 +116,7 @@ type windowState struct {
 	FeedHeight int              `json:"feed_height,omitempty"` // of the To Do sidebar's feed
 	FeedHidden bool             `json:"feed_hidden,omitempty"` // the feed is hidden
 	FeedAlone  bool             `json:"feed_alone,omitempty"`  // the sidebar shows the feed without the list
+	TodoOn     string           `json:"todo_on,omitempty"`     // the to-do list of another computer: listThere
 	Tools      *toolsState      `json:"tools,omitempty"`       // the tool windows: these take the place of the To Do fields
 	// Before there were splits:
 	Selected int        `json:"selected,omitempty"`

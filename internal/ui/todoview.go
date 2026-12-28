@@ -21,6 +21,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/project"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 )
 
@@ -52,12 +53,14 @@ type todoView struct {
 	themesBtn         *gtk.Button
 	bar               *gtk.Box // its buttons: in the tool window's header
 	more              *gtk.MenuButton
-	searchSw          *searchSwitch                     // the search field, or narrow, its button
-	feed              *feedView                         // under the list: what is new in the sources
-	current           string                            // the ID of the task whose session the window's tab shows
-	marks             map[string]gtk.Widgetter          // the rows (or frames) of the tasks, by ID
-	dots              map[string][]*gtk.Button          // the buttons of their sessions, by the session's ID
-	seek              string                            // the ID of a task to scroll to, while the list is drawn
+	searchSw          *searchSwitch            // the search field, or narrow, its button
+	feed              *feedView                // under the list: what is new in the sources
+	current           string                   // the ID of the task whose session the window's tab shows
+	marks             map[string]gtk.Widgetter // the rows (or frames) of the tasks, by ID
+	dots              map[string][]*gtk.Button // the buttons of their sessions, by the session's ID
+	seek              string                   // the ID of a task to scroll to, while the list is drawn
+	showNav           func()                   // as the list says; also from another computer
+	showSort          func()
 	seekRow           gtk.Widgetter                     // its row, once drawn
 	asks              map[string][]func() gtk.Widgetter // by task ID: what Claude asks or checks about it
 	placed            map[string]bool                   // the tasks whose asks are in their frame
@@ -75,7 +78,6 @@ type todoView struct {
 	composer    *gtk.Entry
 	openClosed  bool
 	shown       string // what is on the screen, to draw it again only when that changed
-	dating      bool   // the items' times are read from the history
 	headClicked string // the theme whose heading was clicked last, and when: two clicks soon are a double click
 	headAt      time.Time
 }
@@ -102,12 +104,32 @@ func (a *App) todoOf(p *project.Project) *todo.Compiler {
 		}
 		return t
 	}
-	t := a.newTodo(cfg)
+	var t *todo.Compiler
+	if keepRunning && a.link.serverLists() {
+		want := &server.ListFor{Account: a.account}
+		if p != nil {
+			want.Account = p.Account
+		}
+		if cfg.Project != "" {
+			want.Project, want.Folder, want.File = p.Name, p.Folder, cfg.Source
+		}
+		t = a.newFarList(&a.link, nil, server.ListID(cfg.Target), want, cfg)
+	}
+	if t == nil {
+		t = a.newTodo(cfg)
+	}
 	a.todos[cfg.Target] = t
 	return t
 }
 
-func (w *Window) todoList() *todo.Compiler { return w.app.todoOf(w.project) }
+func (w *Window) todoList() *todo.Compiler {
+	if w.todoOn != "" {
+		if t := w.app.listThere(w.todoOn); t != nil {
+			return t
+		}
+	}
+	return w.app.todoOf(w.project)
+}
 
 // todoChanged is called after another file was chosen: open tabs show the new list.
 func (a *App) todoChanged() {
@@ -164,14 +186,7 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 	t.After = func(d time.Duration, f func()) {
 		after(uint(d.Milliseconds()), func() bool { f(); return false })
 	}
-	t.Changed = func() {
-		for _, v := range a.todoViews() {
-			if v.list == t {
-				v.render()
-			}
-		}
-		a.showTaskBars(t)
-	}
+	t.Changed = func() { a.listChanged(t) }
 	t.OnEvent = func(e todo.Event) { a.eventHappened(t, e) }
 	t.Scope = func() todo.Scope {
 		s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
@@ -223,6 +238,16 @@ func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
 		t.Other = func() bool { return a.onBus(cfg.PausedBy) && cfg.ShownThere() }
 	}
 	return t
+}
+
+// listChanged shows a list as it is now.
+func (a *App) listChanged(t *todo.Compiler) {
+	for _, v := range a.todoViews() {
+		if v.list == t {
+			v.render()
+		}
+	}
+	a.showTaskBars(t)
 }
 
 // onBus says whether an app runs.
@@ -339,7 +364,7 @@ func (w *Window) newTodoView() *todoView {
 	bin.SetVExpand(true)
 	bin.SetChild(over)
 	// The navigation, when the user wants it.
-	showNav := func() {
+	v.showNav = func() {
 		on := list.State.ShowNav
 		nav.SetVisible(on)
 		setClass(v.themesBtn, "todo-shown", on)
@@ -348,12 +373,12 @@ func (w *Window) newTodoView() *todoView {
 			clamp.SetMarginStart(navWidth)
 		}
 	}
-	showNav()
+	v.showNav()
 	v.themesBtn.ConnectClicked(func() {
 		stopHover()
 		themesPop.Popdown()
 		list.State.ShowNav = !list.State.ShowNav
-		showNav()
+		v.showNav()
 		idle(list.SaveView)
 	})
 	bin.AddBreakpoint(v.searchSw.breakpoint(searchField))
@@ -407,6 +432,9 @@ func (v *todoView) Label() string {
 func (v *todoView) showStatus() {
 	t := v.list
 	var parts []string
+	if place := v.placeText(); place != "" {
+		parts = append(parts, place)
+	}
 	items := todo.Parse(t.Text())
 	later := laterCount(items, t.Kinds())
 	if n := todo.OpenCount(items) - later; n > 0 {
@@ -422,6 +450,7 @@ func (v *todoView) showStatus() {
 		parts = append(parts, "updating…")
 	case t.State.Compiled > 0:
 		parts = append(parts, "updated "+claude.Ago(at))
+	case v.waitText() != "":
 	default:
 		parts = append(parts, "not updated yet")
 	}
@@ -495,6 +524,10 @@ func (v *todoView) render() {
 	t := v.list
 	text := t.Text()
 	v.showStatus()
+	if t.IsCopy() && v.showNav != nil {
+		v.showNav()
+		v.showSort()
+	}
 	if v.win != nil { // the header's button says what waits for the user
 		v.win.todoBtn.SetTooltipText(v.win.app.withKey(v.Label(), "win.todo"))
 	}
@@ -521,7 +554,7 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms, t.Origins())
 	}
-	v.stamp(text)
+	v.stamp()
 	if t.State.HideDone {
 		items = openOnly(items)
 	}
@@ -543,7 +576,7 @@ func (v *todoView) render() {
 	if v.byNext() {
 		back = t.NotNow(time.Now())
 	}
-	shown := fmt.Sprint(len(stale), v.kinds, back, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
+	shown := v.waitText() + fmt.Sprint(len(stale), v.kinds, back, sortOf(t.State.Sort)) + v.signature(text, items, checks, questions, closed, terms)
 	if shown == v.shown {
 		if v.current != was {
 			v.markCurrent(was)
@@ -628,7 +661,7 @@ func (v *todoView) render() {
 		v.addNav(box, "Closed", len(closed))
 	}
 	if len(items) == 0 && len(closed) == 0 {
-		l := gtk.NewLabel(emptyText(len(terms) > 0, all > 0))
+		l := gtk.NewLabel(cmp.Or(v.waitText(), emptyText(len(terms) > 0, all > 0)))
 		l.AddCSSClass("dim-label")
 		l.SetMarginTop(40)
 		v.body.Append(l)

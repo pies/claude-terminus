@@ -83,7 +83,17 @@ func (a *App) takeComputers(all []server.Known) {
 			}()
 		}
 	}
+	for _, c := range a.computers {
+		if !slices.Contains(now, c) {
+			a.dropLists(c)
+		}
+	}
 	a.computers = now
+	for _, w := range a.windows {
+		if w.todoOn != "" {
+			w.refreshTodo()
+		}
+	}
 }
 
 // readComputers asks the server for its list; done, if any, comes after that. Unless start, only a

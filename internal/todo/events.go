@@ -183,6 +183,7 @@ func (t *Compiler) Events() map[string]Event {
 // SetEvent makes a task wait for a time, or for something a check finds out, or both (what is
 // checked from that time on). Neither: it waits for nothing.
 func (t *Compiler) SetEvent(id string, at time.Time, what, after, email string) error {
+	defer t.tell("SetEvent", id, at, what, after, email)()
 	if t.store == nil {
 		return errors.New("no list")
 	}

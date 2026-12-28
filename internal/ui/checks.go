@@ -35,6 +35,10 @@ const checkModel = "sonnet"
 
 func (v *todoView) startCheck(q todo.Question) {
 	a, list := v.app, v.list
+	if list.IsCopy() {
+		list.RunCheck(q)
+		return
+	}
 	w := a.workWindow(list)
 	if w == nil {
 		w = v.win
@@ -60,13 +64,7 @@ func (v *todoView) startCheck(q todo.Question) {
 // watchCheck is called when something changed in a check's session.
 func (a *App) watchCheck(list *todo.Compiler, c *Conversation) {
 	id, s := c.S.ID, c.S
-	mark := func() {
-		for _, v := range a.todoViews() {
-			if w := v.win; v.list == list && w != nil && !w.todoSeen() {
-				w.todoBtn.AddCSSClass("todo-attention")
-			}
-		}
-	}
+	mark := func() { a.markTodo(list) }
 	end := func(state, result string) {
 		c.watch = nil
 		list.SetCheck(id, state, result)
@@ -111,6 +109,15 @@ func (a *App) watchCheck(list *todo.Compiler, c *Conversation) {
 	}
 }
 
+// markTodo is for news in a list that isn't in sight.
+func (a *App) markTodo(list *todo.Compiler) {
+	for _, v := range a.todoViews() {
+		if w := v.win; v.list == list && w != nil && !w.todoSeen() {
+			w.todoBtn.AddCSSClass("todo-attention")
+		}
+	}
+}
+
 func (a *App) checkSession(id string) *Conversation {
 	for c := range a.conversations() {
 		if c.S.ID == id {
@@ -127,6 +134,10 @@ func (v *todoView) showCheck(k todo.Check) {
 		w = v.win
 	}
 	if w == nil {
+		return
+	}
+	if on := v.app.listComputer(v.list); on != nil {
+		w.showCheckThere(on, v.list, k)
 		return
 	}
 	if c := v.app.checkSession(k.Session); c != nil {
@@ -158,7 +169,7 @@ func (v *todoView) check(k todo.Check, framed bool) *gtk.Box {
 	}
 	dismiss := iconButton("window-close-symbolic", tip, func() {
 		v.later(func() {
-			if c := v.app.checkSession(k.Session); c != nil && !k.Over() {
+			if c := v.app.checkSession(k.Session); c != nil && !k.Over() && !v.list.IsCopy() {
 				c.watch = nil
 				if c.pane == nil {
 					v.app.endHidden(c)
@@ -188,7 +199,11 @@ func (v *todoView) check(k todo.Check, framed bool) *gtk.Box {
 		line.Append(label("Claude is looking into it…", "todo-quiet"))
 	case "waiting":
 		line.Append(wrapped(k.Result))
-		if c := v.app.checkSession(k.Session); c != nil && len(c.S.Pending) > 0 && c.S.Pending[0].CanAllow() {
+		if v.list.IsCopy() {
+			if k.Asks {
+				button("Allow", "todo-run", func() { v.list.AllowCheck(k.Session) })
+			}
+		} else if c := v.app.checkSession(k.Session); c != nil && len(c.S.Pending) > 0 && c.S.Pending[0].CanAllow() {
 			p := c.S.Pending[0]
 			button("Allow", "todo-run", func() {
 				if p.Open {
@@ -205,7 +220,7 @@ func (v *todoView) check(k todo.Check, framed bool) *gtk.Box {
 		button("Run Again", "todo-run", func() { v.startCheck(k.Question) })
 	}
 	box.Append(line)
-	if v.app.checkSession(k.Session) != nil || claude.FindTranscript(k.Session) != "" {
+	if v.list.IsCopy() || v.app.checkSession(k.Session) != nil || claude.FindTranscript(k.Session) != "" {
 		button("Show Session", "todo-option", func() { v.showCheck(k) })
 	}
 	box.Append(buttons)

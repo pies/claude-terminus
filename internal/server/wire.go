@@ -14,6 +14,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/running"
+	"claude-terminus/internal/todo"
 )
 
 // Protocol is the version of what is sent. A client and a server of different ones don't talk.
@@ -123,6 +124,8 @@ type Update struct {
 	Rows    []*Row   `json:"rows,omitempty"`
 	State   *State   `json:"state,omitempty"`
 	Choices *Choices `json:"choices,omitempty"`
+
+	List *ListNews `json:"-"` // or it is news of a to-do list, and nothing else is set
 }
 
 // Overview is the open sessions, and the accounts' usage limits as far as they are known.
@@ -154,8 +157,10 @@ type Call struct {
 	Keys     *Keys             `json:"keys,omitempty"`   // keys: those of who asks, which are kept if they are newer
 	Vault    *VaultCall        `json:"vault,omitempty"`
 	Icon     *Icon             `json:"icon,omitempty"`
-	Pid      int               `json:"pid,omitempty"` // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"` // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
+	For      *ListFor          `json:"for,omitempty"`    // list: which one, from the app here; else its ID is in Key
+	Action   *todo.Action      `json:"action,omitempty"` // list-do
+	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -169,6 +174,7 @@ type Open struct {
 	Color      string `json:"color,omitempty"`
 	Mode       string `json:"mode,omitempty"`
 	NoThinking bool   `json:"noThinking,omitempty"`
+	List       string `json:"list,omitempty"` // from another device: the to-do list whose tools it gets
 	Icon       *Icon  `json:"icon,omitempty"` // if the server knows none
 	Setup
 }
@@ -230,6 +236,7 @@ type Reply struct {
 	Build     string             `json:"build,omitempty"`  // hello: the server's program
 	Vaults    bool               `json:"vaults,omitempty"` // hello: it has AWS Vault for its sessions
 	Icons     bool               `json:"icons,omitempty"`  // hello: it chooses and keeps their icons
+	Keeps     bool               `json:"keeps,omitempty"`  // hello: it keeps the to-do lists
 	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`
@@ -245,4 +252,7 @@ type Reply struct {
 	Stays     bool               `json:"stays,omitempty"`   // end: it was told to, and runs on
 	Result    json.RawMessage    `json:"result,omitempty"`  // of a query
 	Update    json.RawMessage    `json:"update,omitempty"`
+	List      *ListNews          `json:"list,omitempty"` // news, after "list"
+	Lists     []ListInfo         `json:"lists,omitempty"`
+	History   []todo.Change      `json:"history,omitempty"` // of a task
 }

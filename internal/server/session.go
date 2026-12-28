@@ -72,6 +72,7 @@ type Session struct {
 	picks    [2]int
 	ended    int
 	icon     *Icon
+	onTurn   func(session string) // one ended
 	watchers map[chan struct{}]bool
 }
 
@@ -238,6 +239,9 @@ func (v view) Failed()   { v.end() }
 
 func (h *Session) end() {
 	h.ended++
+	if h.onTurn != nil {
+		go h.onTurn(h.s.ID)
+	}
 	h.Changed()
 }
 

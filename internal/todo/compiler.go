@@ -144,6 +144,18 @@ type Compiler struct {
 	topics                                                   map[string]FeedTopic // the feed's, read with it
 	feeding, serving                                         bool                 // the feed reads its sources; finds out which there are
 	feedVersion                                              int
+
+	// What a list's server does for its checks.
+	Run   func(q Question)     // has a session look into it
+	Allow func(session string) // gives that session what it asks for
+	End   func(session string) // stops it
+
+	dating, retired bool
+
+	// Of a copy (copy.go):
+	send                 func(Action)
+	telling              int // a method that was sent calls others
+	changedHere, canUndo bool
 }
 
 func NewCompiler(c *Config) *Compiler {
@@ -231,6 +243,9 @@ func (t *Compiler) takeOver() {
 }
 
 func (t *Compiler) save() {
+	if t.IsCopy() || t.retired {
+		return
+	}
 	s, old := &t.State, stamp(time.Now().AddDate(0, 0, -rememberDays))
 	if s.Closed != nil {
 		recent := stamp(time.Now().AddDate(0, 0, -closedDays-7))
@@ -257,7 +272,11 @@ func (t *Compiler) save() {
 	}
 }
 
-func (t *Compiler) SaveView() { t.save(); t.Changed() }
+func (t *Compiler) SaveView() {
+	defer t.tell("SetView", View{t.State.Collapsed, t.State.HideDone, t.State.ShowNav, t.State.Sort})()
+	t.save()
+	t.Changed()
+}
 
 // Text is the list as it is now, also when another process changed it.
 func (t *Compiler) Text() string {
@@ -295,6 +314,9 @@ func (c *Config) ShownThere() bool {
 
 // check sees whether the other app keeps the list now: nothing is compiled then.
 func (t *Compiler) check() bool {
+	if t.IsCopy() || t.retired {
+		return t.paused || t.retired
+	}
 	if on := t.Other != nil && t.Other(); on != t.paused {
 		t.paused = on
 		if !on {
@@ -349,6 +371,9 @@ func (t *Compiler) readJira() {
 
 // Look compiles if a source changed, not too often. Called every half minute while it shows.
 func (t *Compiler) Look() {
+	if t.IsCopy() || t.retired {
+		return
+	}
 	now := time.Now()
 	t.readFeed(false)
 	if now.Sub(t.jiraAt) > jiraEvery {
@@ -404,6 +429,10 @@ func (t *Compiler) poke() {
 
 // Refresh reads Jira, then compiles.
 func (t *Compiler) Refresh() {
+	if t.IsCopy() {
+		t.tell("Refresh")()
+		return
+	}
 	if t.check() {
 		return
 	}
@@ -422,6 +451,7 @@ func (t *Compiler) write(text string) {
 
 // Toggle ticks an item, or unticks it.
 func (t *Compiler) Toggle(it *Item, theme string) {
+	defer t.tell("Toggle", it, theme)()
 	text, ok := toggle(t.Text(), it)
 	if !ok {
 		t.Changed()
@@ -462,12 +492,16 @@ func (t *Compiler) Closed() []Entry {
 
 // Reopen puts a closed thing back on the list.
 func (t *Compiler) Reopen(e Entry) {
+	defer t.tell("Reopen", e)()
 	t.forget(e.Text)
 	t.add(e.Text, e.Theme) // Claude puts it back under its theme
 }
 
 // Add puts a task at the top; Claude then puts it where it belongs.
-func (t *Compiler) Add(text string) { t.add(text, "") }
+func (t *Compiler) Add(text string) {
+	defer t.tell("Add", text)()
+	t.add(text, "")
+}
 
 func (t *Compiler) add(text, theme string) {
 	if text = strings.Join(strings.Fields(text), " "); text == "" {
@@ -481,6 +515,7 @@ func (t *Compiler) add(text, theme string) {
 
 // Settle is for a question that was answered, approved or dismissed.
 func (t *Compiler) Settle(q Question, how, said string) {
+	defer t.tell("Settle", q, how, said)()
 	t.State.Questions = slices.DeleteFunc(t.State.Questions, func(o Question) bool { return o.ID == q.ID })
 	t.State.Answers = append(t.State.Answers, answer{q.ID, q.Kind, q.About, q.Text, how, said, stamp(time.Now()), how != "answered"})
 	t.save()
@@ -490,11 +525,20 @@ func (t *Compiler) Settle(q Question, how, said string) {
 	}
 }
 
-func (t *Compiler) CanUndo() bool { return !t.busy && !t.paused && len(t.history()) > 0 }
+func (t *Compiler) CanUndo() bool {
+	if t.IsCopy() {
+		return t.canUndo
+	}
+	return !t.busy && !t.paused && len(t.history()) > 0
+}
 
 // Undo goes back to the list before the last update.
 func (t *Compiler) Undo() {
 	if !t.CanUndo() {
+		return
+	}
+	if t.IsCopy() {
+		t.tell("Undo")()
 		return
 	}
 	files := t.history()
@@ -509,7 +553,7 @@ func (t *Compiler) Undo() {
 }
 
 func (t *Compiler) backup(text string) {
-	if text == "" {
+	if text == "" || t.IsCopy() {
 		return
 	}
 	claude.WriteFile(filepath.Join(t.dir(), "history", time.Now().Format("2006-01-02 15.04.05.000.md")), []byte(text), 0o600)

@@ -58,7 +58,7 @@ func (c *Conversation) taskList() *todo.Compiler {
 		lists = append(lists, t)
 	}
 	for _, t := range lists {
-		if t != nil && t.TaskOf(c.S.ID) != "" {
+		if t != nil && theApp.listComputer(t) == c.computer && t.TaskOf(c.S.ID) != "" {
 			return t
 		}
 	}
@@ -191,7 +191,11 @@ func (w *Window) revealTask(list *todo.Compiler, id string) {
 	if list == nil {
 		return
 	}
-	if w.todoList() != list {
+	if f := w.app.farList(list); f != nil && f.on != nil {
+		if w.todoList() != list {
+			w.showListOf(w.app.listKey(list))
+		}
+	} else if w.todoList() != list {
 		if w = w.app.listWindow(list); w == nil {
 			return
 		}

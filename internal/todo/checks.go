@@ -15,6 +15,7 @@ type Check struct {
 	State   string  `json:"state"`  // running, waiting (for the user), done or failed
 	Result  string  `json:"result"` // what was found, what it waits for, or why it failed
 	At      float64 `json:"at"`
+	Asks    bool    `json:"asks,omitempty"` // it waits for a permission
 }
 
 func (c *Check) Over() bool { return c.State == "done" || c.State == "failed" }
@@ -65,6 +66,10 @@ func (t *Compiler) SetCheck(session, state, result string) {
 }
 
 func (t *Compiler) DropCheck(session string) {
+	defer t.tell("DropCheck", session)()
+	if c := t.Check(session); c != nil && !c.Over() && t.End != nil {
+		t.End(session)
+	}
 	t.State.Checks = slices.DeleteFunc(t.State.Checks, func(c Check) bool { return c.Session == session })
 	t.save()
 	t.Changed()

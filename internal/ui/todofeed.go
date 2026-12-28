@@ -116,6 +116,9 @@ func (f *feedView) update() {
 	items := list.Feed()
 	f.spinner.SetVisible(looking)
 	status := feedStatus(at, looking, failed)
+	if place := f.v.placeText(); place != "" {
+		status = place + " · " + status
+	}
 	f.status.SetText(status)
 	why := failed
 	if failed == todo.FeedNoSources || failed == todo.FeedAllOff {

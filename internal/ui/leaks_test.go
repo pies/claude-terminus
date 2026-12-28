@@ -175,6 +175,7 @@ func TestLeaks(t *testing.T) {
 		{"todo", func() {
 			if list == nil {
 				todo.SetFile(filepath.Join(home, "todo.md"))
+				a.todoConfig = nil // it knew of none
 				for i := range 30 {
 					text := fmt.Sprintf("Task %d | Its details, https://example.com/%d", i, i)
 					if todo.CLI([]string{"add", text}, home, io.Discard, os.Stderr) != 0 {

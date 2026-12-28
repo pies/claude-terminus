@@ -37,8 +37,10 @@ type link struct {
 
 	follows *server.Client // the one that tells us of all its sessions
 	over    atomic.Pointer[server.Overview]
-	vaults  sync.Map   // ID -> *farVault
-	saying  sync.Mutex // present
+	vaults  sync.Map    // ID -> *farVault
+	lists   sync.Map    // ID -> *farList
+	listing atomic.Bool // it connects again for them
+	saying  sync.Mutex  // present
 
 	// Of another computer's server (computers.go):
 	way    []string // to it, by this computer's server; nil: that one itself
@@ -102,6 +104,10 @@ func (l *link) to() (*server.Client, error) {
 func (l *link) arrived() {
 	l.overview()
 	l.present()
+	if l.way == nil {
+		idle(theApp.listsMoved)
+	}
+	l.openLists()
 }
 
 // renew has an older server make way for this version's as soon as no session works. The
@@ -123,6 +129,10 @@ func (l *link) renew(k *server.Client) {
 }
 
 func (l *link) news(u *server.Update, o *server.Overview) {
+	if u != nil && u.List != nil {
+		idle(func() { l.listNews(u.List) })
+		return
+	}
 	if o != nil {
 		l.vaultsIn(l.over.Swap(o), o)
 		return
@@ -146,6 +156,9 @@ func (l *link) lost() {
 	l.client = nil
 	l.over.Store(nil)
 	l.mu.Unlock()
+	if l.hasLists() {
+		l.listsAgain()
+	}
 	if l.way != nil { // its sessions go on, and what shows stays until then
 		l.again()
 		return
@@ -197,7 +210,7 @@ func (c *Conversation) toServer() {
 func (f *far) open() {
 	c := f.c
 	o := &server.Open{ID: c.S.ID, Resume: c.computer == nil && (c.resume || c.Resumable()), Title: c.S.Title, Color: c.S.Color, Mode: c.S.Mode,
-		NoThinking: c.S.NoThinking, Icon: c.iconNow(), Setup: f.setup()}
+		NoThinking: c.S.NoThinking, Icon: c.iconNow(), List: c.listThere(), Setup: f.setup()}
 	if !o.Resume { // (another computer's server looks itself)
 		o.Fork, o.At = c.fork, c.at
 	}

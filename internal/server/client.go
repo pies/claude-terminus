@@ -19,6 +19,7 @@ type Client struct {
 	Build   string // the server's program
 	Vaults  bool   // it has AWS Vault for its sessions
 	Icons   bool   // it chooses and keeps their icons
+	Lists   bool   // it keeps the to-do lists
 }
 
 // ErrLost: what was asked for may have been done or not.
@@ -57,6 +58,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(nil, r.Overview)
 				continue
 			}
+			if r.List != nil {
+				onNews(&Update{List: r.List}, nil)
+				continue
+			}
 			k.mu.Lock()
 			w := k.waiting[r.ID]
 			delete(k.waiting, r.ID)
@@ -84,7 +89,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build, k.Vaults, k.Icons = r.Build, r.Vaults, r.Icons
+	k.Build, k.Vaults, k.Icons, k.Lists = r.Build, r.Vaults, r.Icons, r.Keeps
 	return k, r, nil
 }
 

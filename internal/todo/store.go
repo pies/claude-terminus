@@ -116,6 +116,7 @@ var storeMigrations = []string{
 type store struct {
 	db   *sql.DB
 	seen int64  // data_version when it was last read or written here
+	far  bool   // a copy of one elsewhere (copy.go)
 	who  string // who changes the list through it now, for the history
 }
 
@@ -422,7 +423,7 @@ func (s *store) activity(since time.Time) (a MCPActivity) {
 			var pid int
 			var session string
 			rows.Scan(&pid, &session)
-			if alive(pid) {
+			if s.far || alive(pid) {
 				a.Sessions = append(a.Sessions, session)
 			} else {
 				gone = append(gone, pid)

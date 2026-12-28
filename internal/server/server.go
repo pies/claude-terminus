@@ -36,6 +36,7 @@ type Server struct {
 	others *computers
 	vaults *vault.Server // nil: none
 	icons  *iconStore
+	lists  *lists // nil: none
 
 	presentMu sync.Mutex
 	here      map[*conn]bool // clients whose user is there
@@ -93,6 +94,7 @@ func (s *Server) Serve(l net.Listener) error {
 // Close stops all sessions and waits for their end.
 func (s *Server) Close() {
 	s.net.close()
+	s.lists.close()
 	if s.vaults != nil {
 		s.vaults.Stop()
 	}
@@ -160,10 +162,13 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	if o.part { // from another device
 		_, o.Vault = SavedVault(o.Cwd)
+		if l := s.lists.find(o.List); l != nil {
+			o.MCP = l.mcp(o.ID)
+		}
 		o.part = false
 	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
-	h.vaults = s.vaults
+	h.vaults, h.onTurn = s.vaults, s.lists.turnEnded
 	if h.icon = s.icons.of(o.ID); h.icon == nil && o.Icon.check() == nil {
 		h.icon = o.Icon
 	}
@@ -311,6 +316,10 @@ type conn struct {
 	watched map[string]chan struct{}
 	follows chan struct{} // ends following the overview; nil if it doesn't
 	device  bool          // another one, not an app on this computer
+
+	listMu sync.Mutex
+	lists  map[string]*listWatcher // by the list's ID
+	gone   bool
 }
 
 // serveDevice serves a connection from the network, once it has said who it is.
@@ -361,6 +370,7 @@ func (k *conn) serve(greeted func()) {
 		}
 		c.Close()
 		s.present(k, false)
+		k.leaveLists()
 	}()
 	in := bufio.NewReaderSize(c, 64<<10)
 	known, most := false, maxCall
@@ -381,7 +391,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Keeps: s.lists != nil}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -437,6 +447,8 @@ func (c *Call) fromDevice() error {
 		if o := c.Open; o != nil {
 			o.Allow, o.Env, o.MCP, o.Program, o.Vault, o.part = nil, nil, "", "", "", true
 		}
+	case "list":
+		c.For = nil
 	case "vault":
 		if c.Vault != nil {
 			c.Vault.Command = ""
@@ -463,6 +475,12 @@ func (k *conn) slow(c *Call) bool {
 				r.Earlier = append(r.Earlier, Earlier{i.ID, i.Cwd, i.DisplayTitle(), i.Color, i.Time})
 			}
 			k.answer(c, r, nil)
+		}()
+	case "lists", "list", "list-do", "list-history":
+		go func() {
+			var r Reply
+			err := k.listCall(c, &r)
+			k.answer(c, r, err)
 		}()
 	case "computers":
 		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
@@ -543,6 +561,9 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		return err
 	case "unwatch":
 		k.unwatch(c.Key)
+		return nil
+	case "unlist":
+		k.leaveList(c.Key)
 		return nil
 	case "ping": // is the connection still there?
 		return nil

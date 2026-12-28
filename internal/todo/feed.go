@@ -289,6 +289,7 @@ func (t *Compiler) FeedSeen() time.Time {
 
 // SeeFeed resets the count of new things: all there is now has been seen.
 func (t *Compiler) SeeFeed() {
+	defer t.tell("SeeFeed")()
 	if t.store == nil {
 		return
 	}
@@ -299,6 +300,7 @@ func (t *Compiler) SeeFeed() {
 
 // StarFeed marks it important, or not: it stays on top, and Archive All leaves it.
 func (t *Compiler) StarFeed(on bool, keys ...string) {
+	defer t.tell("StarFeed", on, keys)()
 	if t.store == nil {
 		return
 	}
@@ -311,13 +313,17 @@ func (t *Compiler) StarFeed(on bool, keys ...string) {
 }
 
 // DismissFeed archives them: kept in feed_archive, and no longer shown. An empty key: all but the starred.
-func (t *Compiler) DismissFeed(keys ...string) { t.dropFeed("archived", keys...) }
+func (t *Compiler) DismissFeed(keys ...string) {
+	defer t.tell("DismissFeed", keys)()
+	t.dropFeed("archived", keys...)
+}
 
 // AddFeedAll makes one task of several things: what they come to, with the link of the newest.
 func (t *Compiler) AddFeedAll(title, detail string, items []FeedItem) {
 	if len(items) == 0 {
 		return
 	}
+	defer t.tell("AddFeedAll", title, detail, items)()
 	text := title
 	if detail != "" {
 		text += " | " + detail
@@ -340,6 +346,7 @@ func (t *Compiler) AddFeedAll(title, detail string, items []FeedItem) {
 
 // AddFeed makes a task of it, with who it is from and through what.
 func (t *Compiler) AddFeed(f FeedItem) {
+	defer t.tell("AddFeed", f)()
 	text := f.Title
 	if f.Detail != "" {
 		text += " | " + f.Detail
@@ -366,11 +373,14 @@ func (t *Compiler) dropFeed(how string, keys ...string) {
 func (t *Compiler) FeedVersion() int { return t.feedVersion }
 
 // LookAtFeed looks now, unless it does already.
-func (t *Compiler) LookAtFeed() { t.readFeed(true) }
+func (t *Compiler) LookAtFeed() {
+	defer t.tell("LookAtFeed")()
+	t.readFeed(true)
+}
 
 // readFeed looks for new things when it is time (or now).
 func (t *Compiler) readFeed(now bool) {
-	if t.feeding || t.store == nil || t.Account == nil || t.Post == nil { // (tests have none)
+	if t.feeding || t.retired || t.store == nil || t.Account == nil || t.Post == nil { // (tests have none)
 		return
 	}
 	if off := os.Getenv("TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
@@ -649,6 +659,7 @@ func (t *Compiler) FeedOptions() FeedOptions {
 }
 
 func (t *Compiler) SetFeedOptions(o FeedOptions) {
+	defer t.tell("SetFeedOptions", o)()
 	if t.store == nil {
 		return
 	}
@@ -714,6 +725,10 @@ func (t *Compiler) FeedServers() ([]FeedServer, bool) {
 // LookAtServers finds out again which sources the account has (Claude Code's first line: no
 // model call), unless that was done in the last minutes.
 func (t *Compiler) LookAtServers() {
+	if t.IsCopy() {
+		t.tell("LookAtServers")()
+		return
+	}
 	if t.serving || t.store == nil || t.Account == nil || t.Post == nil {
 		return
 	}

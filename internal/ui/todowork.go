@@ -159,6 +159,10 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 		return
 	}
 	w.Present()
+	if on := a.listComputer(from.list); on != nil {
+		w.workThere(on, from, it, text, fresh)
+		return
+	}
 	place := workPlace(from, w)
 	if id := from.list.SessionOf(it.ID); id != "" && !fresh {
 		if c := a.session(id); c != nil {
@@ -168,7 +172,7 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 		if path := claude.FindTranscript(id); path != "" {
 			if i, err := claude.ReadInfo(path); err == nil && claude.IsDir(i.Cwd) {
 				w.openSession(i, w.Account(), "", func(c *Conversation) {
-					c.todoList = from.list.Target
+					c.todoList = a.listKey(from.list)
 					place(c)
 				})
 				return
@@ -176,7 +180,7 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 		}
 	}
 	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
-	c.todoList = from.list.Target
+	c.todoList = a.listKey(from.list)
 	from.list.LinkSession(it.ID, c.S.ID) // (its task bar looks when the tab shows)
 	c.first = text
 	c.entry.set(text, true)

@@ -49,6 +49,7 @@ type Window struct {
 	// To Do (todoside.go)
 	todo       *todoView  // nil until it is first shown
 	todoName   *gtk.Label // To Do's name in its header
+	todoOn     string     // the list of another computer it shows (listThere)
 	todoWanted bool       // a To Do tab came back from before it was a sidebar
 }
 
@@ -838,7 +839,7 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		Tools: w.tools.state()}
+		Tools: w.tools.state(), TodoOn: w.todoOn}
 	if v := w.agent; v != nil {
 		st.Tools.Agent = &agentRef{Session: v.c.S.ID, ID: v.a.ID, ToolUse: v.a.ToolUseID, Kind: v.a.Kind, Text: v.a.Text}
 	}
@@ -858,6 +859,7 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
+	w.todoOn = st.TodoOn
 	tools := st.Tools
 	if tools == nil {
 		tools = toolsFrom(st)
@@ -868,11 +870,6 @@ func (w *Window) restore(st windowState) {
 		w.stack.SetVisibleChildName("tabs")
 		w.mark()
 	}
-	for _, id := range tools.Shown {
-		if id != "agent" {
-			w.tools.show(id)
-		}
-	}
 	if r := tools.Agent; r != nil { // the agent it showed, if its session is still open
 		for _, c := range w.conversations() {
 			if c.S.ID == r.Session {
@@ -882,6 +879,11 @@ func (w *Window) restore(st windowState) {
 				}
 				break
 			}
+		}
+	}
+	for _, id := range tools.Shown { // after the agent, which would hide another in its place
+		if id != "agent" {
+			w.tools.show(id)
 		}
 	}
 	if w.todoWanted { // it was a tab

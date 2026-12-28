@@ -11,6 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 )
 
@@ -29,7 +30,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	if it.ID != "" {
 		item("Add Subtask…", func() { v.askSub(it) })
 	}
-	item("History…", func() { v.showHistory(it) })
+	item("History…", func() { v.showHistory(it, nil, false) })
 	item("Copy", func() { copyText(v, it.Text) })
 	item("Start a Session for This", compose)
 	e, waits := v.list.Events()[it.ID]
@@ -188,9 +189,23 @@ func (v *todoView) priorityRow(it *todo.Item, done func()) *gtk.Box {
 }
 
 // showHistory shows what happened to a task, and who did it, the newest first.
-func (v *todoView) showHistory(it *todo.Item) {
+func (v *todoView) showHistory(it *todo.Item, h []todo.Change, asked bool) {
 	title, _ := todo.Split(it.Text)
-	h := v.list.History(it.ID)
+	if f := v.app.farList(v.list); f != nil && !asked {
+		go func() {
+			r, err := f.link.ask(server.Call{Do: "list-history", Key: f.id, Text: it.ID})
+			idle(func() {
+				if err != nil {
+					r = &server.Reply{}
+				}
+				v.showHistory(it, r.History, true)
+			})
+		}()
+		return
+	}
+	if !asked {
+		h = v.list.History(it.ID)
+	}
 	box := vbox(6)
 	if len(h) == 0 {
 		box.Append(wrapped("Nothing yet: the history starts with the next change.", "dim-label"))

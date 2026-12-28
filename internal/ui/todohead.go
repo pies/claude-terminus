@@ -136,8 +136,11 @@ func (v *todoView) optionsButton() *gtk.MenuButton {
 		refresh := menuRow(pop, items, "Update Now", list.Refresh)
 		refresh.SetTooltipText("Read Jira, the notes and the sessions again")
 		refresh.SetSensitive(!list.Paused() && !list.Busy())
-		menuRow(pop, items, "Open My Notes", func() { openPath(list.Source, 0, v) })
+		if v.app.listComputer(list) == nil {
+			menuRow(pop, items, "Open My Notes", func() { openPath(list.Source, 0, v) })
+		}
 		menuRow(pop, items, "Undo Last Update", list.Undo).SetSensitive(list.CanUndo())
+		v.listRows(pop, items)
 		pop.SetChild(items)
 		b.SetPopover(pop)
 	})
@@ -161,7 +164,12 @@ func (v *todoView) tick() {
 			v.app.showTaskBars(list)
 		}
 		v.feed.update()
-		if ticks++; ticks%30 == 3 {
+		if ticks++; ticks%30 == 3 && list.IsCopy() { // its server does the rest
+			v.showStatus()
+			if v.byNext() {
+				v.render()
+			}
+		} else if ticks%30 == 3 {
 			list.Look()
 			v.showStatus()
 			if v.byNext() {

@@ -108,6 +108,7 @@ func (t *Compiler) Kinds() map[string]string {
 
 // SetKind makes a task one of a kind.
 func (t *Compiler) SetKind(id, kind string) error {
+	defer t.tell("SetKind", id, kind)()
 	if t.store == nil {
 		return errors.New("no list")
 	}
@@ -292,6 +293,7 @@ func (t *Compiler) Stale(now time.Time) []*Item {
 
 // SettleStale keeps some of the tasks that were asked about, and closes the others.
 func (t *Compiler) SettleStale(asked []*Item, keep map[string]bool) {
+	defer t.tell("SettleStale", asked, keep)()
 	drop, themes := []*Item{}, map[string]string{}
 	for _, theme := range Parse(t.Text()) {
 		for _, it := range asked {

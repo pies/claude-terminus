@@ -53,6 +53,7 @@ func (t *Compiler) NotNow(now time.Time) map[string]bool {
 
 // SetNotNow puts a task back until the next morning, or takes it up again.
 func (t *Compiler) SetNotNow(id string, on bool, now time.Time) error {
+	defer t.tell("SetNotNow", id, on, now)()
 	if t.store == nil || id == "" {
 		return errors.New("no such task")
 	}
