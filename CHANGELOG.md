@@ -5,6 +5,7 @@
 - **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences. Their server starts with the computer, and keeps their AWS access.
 - **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Or as a flat list. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are in Running and in Open a Session, and open in tabs. Pair with one main server to reach all behind it.
+- **Move a session to another computer.** In the tab's menu. The conversation goes on there, in the folder you choose. It tells you which changes are not committed or pushed.
 - **To Do and New go on with the app closed.** The main server keeps them up to date. Sessions on your other computers work with the same list.
 - **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.

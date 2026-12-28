@@ -51,7 +51,7 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
 		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
-		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
+		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Move Session to Computer…", "win.move-away"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()
@@ -472,7 +472,9 @@ func (p *pane) closePage(page *adw.TabPage) {
 	c, _ := t.(*Conversation)
 	finish := func(yes bool) {
 		if yes && t != nil {
-			p.win.app.closedTab(t, p.view.PagePosition(page))
+			if c == nil || !c.moved {
+				p.win.app.closedTab(t, p.view.PagePosition(page))
+			}
 			if f, ok := t.(*fileView); ok && page.Selected() && f.from != nil && f.from.pane == p {
 				p.view.SetSelectedPage(p.view.Page(f.from)) // back to where it was opened
 			}

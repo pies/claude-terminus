@@ -350,6 +350,7 @@ func (w *Window) actions() {
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)
+	withTab("move-away", w.moveAway)
 	only := gio.NewSimpleActionStateful("only-messages", nil, glibv2.NewVariantBoolean(false))
 	only.ConnectActivate(func(*glibv2.Variant) {
 		if c := w.current(); c != nil {

@@ -39,6 +39,9 @@ type Server struct {
 	lists  *lists // nil: none
 	main   *mainServer
 
+	moves sync.Map // sessions that this server moves now, from and to wherever
+	moved sync.Map // that came here, and were not opened yet
+
 	presentMu sync.Mutex
 	here      map[*conn]bool // clients whose user is there
 
@@ -167,6 +170,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 		o.MCP = s.mcpHere(o.List, o.ID)
 		o.part = false
 	}
+	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.onTurn = s.vaults, s.lists.turnEnded
 	h.mcp = func(session string) string {
@@ -225,10 +229,15 @@ func (s *Server) retire(watched bool) error {
 }
 
 func (s *Server) closeSession(h *Session) {
+	s.forgetSession(h)
+	h.close()
+	s.changed()
+}
+
+func (s *Server) forgetSession(h *Session) {
 	s.mu.Lock()
 	s.sessions = slices.DeleteFunc(s.sessions, func(o *Session) bool { return o == h })
 	s.mu.Unlock()
-	h.close()
 	s.changed()
 }
 
@@ -398,7 +407,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Keeps: s.lists != nil}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -487,6 +496,12 @@ func (k *conn) slow(c *Call) bool {
 		go func() {
 			var r Reply
 			err := k.listCall(c, &r)
+			k.answer(c, r, err)
+		}()
+	case "folder", "move", "move-files", "move-read", "move-begin", "move-write", "move-in", "move-out", "move-undo":
+		go func() {
+			var r Reply
+			err := k.s.moveCall(c, &r)
 			k.answer(c, r, err)
 		}()
 	case "mcp":

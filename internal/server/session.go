@@ -475,6 +475,20 @@ func (h *Session) query(c *Call, f func(json.RawMessage, error)) {
 func (h *Session) close() (wait func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.closeNow()
+}
+
+// closeIdle closes it unless that would stop something.
+func (h *Session) closeIdle() (wait func(), ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.inUse() || h.starting {
+		return nil, false
+	}
+	return h.closeNow(), true
+}
+
+func (h *Session) closeNow() (wait func()) {
 	h.closed = true
 	if h.shell != nil {
 		h.shell.Hangup()

@@ -79,6 +79,7 @@ type Conversation struct {
 	stick        bool      // stay at the bottom as messages come
 	far          *far      // its session runs in the server; nil: here
 	computer     *computer // it runs on this other one (computers.go); nil: here
+	moved        bool      // its session is on another computer now, and another tab has it
 	goesOn       bool      // its session goes on in the server when this closes
 	placeAgain   bool      // the view moved while its rows were placed
 	unseen       bool      // something came below what is in view

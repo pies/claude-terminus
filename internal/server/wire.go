@@ -164,8 +164,11 @@ type Call struct {
 	Action   *todo.Action      `json:"action,omitempty"` // list-do
 	MCP      *MCPCall          `json:"mcp,omitempty"`
 	Told     *MCPTold          `json:"told,omitempty"` // mcp-told: what came of a Reply.Ask
-	Pid      int               `json:"pid,omitempty"`  // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`  // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
+	Move     *Move             `json:"move,omitempty"`
+	Moving   *Moving           `json:"moving,omitempty"` // move-begin, move-in, move-out
+	Part     *Part             `json:"part,omitempty"`   // move-read, move-write
+	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -244,6 +247,7 @@ type Reply struct {
 	Vaults    bool               `json:"vaults,omitempty"` // hello: it has AWS Vault for its sessions
 	Icons     bool               `json:"icons,omitempty"`  // hello: it chooses and keeps their icons
 	Keeps     bool               `json:"keeps,omitempty"`  // hello: it keeps the to-do lists
+	Moves     bool               `json:"moves,omitempty"`  // hello: sessions can be moved from and to it
 	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`
@@ -261,7 +265,10 @@ type Reply struct {
 	Update    json.RawMessage    `json:"update,omitempty"`
 	List      *ListNews          `json:"list,omitempty"` // news, after "list"
 	Lists     []ListInfo         `json:"lists,omitempty"`
-	Ask       *MCPCall           `json:"ask,omitempty"`     // news, after "list-main"
-	Text      string             `json:"text,omitempty"`    // mcp
+	Ask       *MCPCall           `json:"ask,omitempty"`  // news, after "list-main"
+	Text      string             `json:"text,omitempty"` // mcp
+	Folder    *Folder            `json:"folder,omitempty"`
+	Moving    *Moving            `json:"moving,omitempty"`  // move-files
+	Part      *Part              `json:"part,omitempty"`    // move-read
 	History   []todo.Change      `json:"history,omitempty"` // of a task
 }
