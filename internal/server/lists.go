@@ -56,15 +56,13 @@ type ListInfo struct {
 
 // ListNews is what changed in a list, or something its user has to know.
 type ListNews struct {
-	ID    string      `json:"id"`
-	Parts todo.Parts  `json:"parts,omitempty"`
-	Event *todo.Event `json:"event,omitempty"` // it happened
+	ID    string     `json:"id"`
+	Parts todo.Parts `json:"parts,omitempty"`
 }
 
 const (
 	lookEvery  = 30 * time.Second
 	listUnused = 10 * time.Minute // then a list goes whose project was closed
-	eventFresh = 24 * time.Hour   // how long one waits for a client to tell the user
 )
 
 type lists struct {
@@ -87,7 +85,6 @@ type list struct {
 	changed   bool
 	version   int
 	unwatched time.Time
-	events    []todo.Event // that nobody was told of yet
 }
 
 // listWatcher is a client that has a copy.
@@ -98,7 +95,6 @@ type listWatcher struct {
 	stop chan struct{}
 	mu   sync.Mutex // one push at a time: the parts have to come in order
 	has  map[string][32]byte
-	told []todo.Event // for this client
 }
 
 // ListID names the list whose Claude's file is target.
@@ -380,16 +376,11 @@ func (l *list) look() {
 	}
 }
 
-// happened tells the clients, or the first that comes.
+// happened tells the user.
 func (l *list) happened(e todo.Event) {
-	if len(l.watchers) == 0 {
-		e.Happened = time.Now()
-		l.events = append(l.events, e)
-	}
-	for w := range l.watchers {
-		w.told = append(w.told, e)
-		w.wake()
-	}
+	id := "event/" + e.Item
+	l.of.s.notices.set(id, nil) // also the same once more is news
+	l.of.s.notices.set(id, eventNotice(l.t.Text(), e))
 }
 
 // scope are the sessions that count for the list.
@@ -461,7 +452,6 @@ func (w *listWatcher) push() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	news := ListNews{ID: w.l.id}
-	var told []todo.Event
 	var err error
 	if !w.l.ask(func() {
 		var parts todo.Parts
@@ -476,17 +466,11 @@ func (w *listWatcher) push() error {
 				w.has[name], news.Parts[name] = sum, bytes.Clone(data)
 			}
 		}
-		told, w.told = w.told, nil
 	}) {
 		return errors.New("The list is no longer kept here")
 	}
 	if err == nil && len(news.Parts) > 0 {
 		err = w.k.send(Reply{List: &news})
-	}
-	for _, e := range told {
-		if err == nil {
-			err = w.k.send(Reply{List: &ListNews{ID: w.l.id, Event: &e}})
-		}
 	}
 	return err
 }
@@ -591,12 +575,6 @@ func (k *conn) watchList(l *list) {
 	k.lists[l.id] = w
 	l.post(func() {
 		l.watchers[w] = true
-		for _, e := range l.events {
-			if time.Since(e.Happened) < eventFresh {
-				w.told = append(w.told, e)
-			}
-		}
-		l.events = nil
 		w.wake()
 	})
 	go w.run()

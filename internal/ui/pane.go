@@ -423,7 +423,7 @@ func (c *Conversation) enter(p *pane) {
 			c.pane.update(c)
 		}
 	}
-	c.OnAttention = func(what string) { p.win.app.attention(c, what) }
+	c.OnAttention = func() { p.win.app.attention(c) }
 	p.update(c)
 }
 

@@ -22,6 +22,7 @@ type Client struct {
 	Lists    bool   // it keeps the to-do lists
 	Moves    bool   // sessions can be moved from and to it
 	Projects bool   // it keeps the projects
+	Notices  bool   // it says what the user should know
 }
 
 // ErrLost: what was asked for may have been done or not.
@@ -68,6 +69,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(&Update{Spaces: r.Spaces}, nil)
 				continue
 			}
+			if r.Notices != nil {
+				onNews(&Update{Notices: r.Notices}, nil)
+				continue
+			}
 			if r.Ask != nil {
 				onNews(&Update{Ask: r.Ask}, nil)
 				continue
@@ -99,7 +104,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects
+	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes
 	return k, r, nil
 }
 

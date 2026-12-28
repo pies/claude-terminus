@@ -186,9 +186,6 @@ func (l *link) listNews(n *server.ListNews) {
 		return
 	}
 	f := v.(*farList)
-	if n.Event != nil {
-		theApp.eventHappened(f.t, *n.Event)
-	}
 	if len(n.Parts) > 0 {
 		maps.Copy(f.all, n.Parts)
 		maps.Copy(f.news, n.Parts)

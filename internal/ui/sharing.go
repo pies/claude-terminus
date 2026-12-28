@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/server"
@@ -356,25 +355,4 @@ func (g *sharingGroup) choose(s server.Sharing, c shared.Change) {
 		})
 		d.Present(g.over)
 	})
-}
-
-// differs tells the user, once, that there is something to choose.
-func (a *App) differs(before, now *server.Overview) {
-	had := 0
-	if before != nil {
-		had = before.Differ
-	}
-	switch {
-	case now.Differ > 0 && (had == 0 || before == nil):
-		n := gio.NewNotification("Your computers don't have the same")
-		what := "One item was"
-		if now.Differ > 1 {
-			what = fmt.Sprintf("%d items were", now.Differ)
-		}
-		n.SetBody(what + " changed on two computers. Choose which to keep, in Preferences > Server.")
-		n.SetDefaultAction("app.preferences")
-		a.SendNotification("sharing", n)
-	case now.Differ == 0 && had > 0:
-		a.WithdrawNotification("sharing")
-	}
 }

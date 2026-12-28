@@ -49,6 +49,9 @@ func main() {
 		os.Exit(0)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "serve" { // the sessions, without a window
+		if exe, err := os.Executable(); err == nil {
+			server.AppCommand = []string{exe}
+		}
 		os.Exit(server.Run())
 	}
 	if len(os.Args) > 1 && os.Args[1] == "debug" {
@@ -105,6 +108,7 @@ func run(app *ui.App, args []string, cwd string) int {
 		return 0
 	}
 	switch {
+	case *resume != "" && app.GoTo(*resume):
 	case *resume != "":
 		info, err := claude.ReadInfo(claude.FindTranscript(*resume))
 		if err != nil {

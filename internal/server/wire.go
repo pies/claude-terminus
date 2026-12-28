@@ -128,9 +128,10 @@ type Update struct {
 	Choices *Choices `json:"choices,omitempty"`
 
 	// Or one of these is set, and nothing else:
-	List   *ListNews  `json:"-"` // news of a to-do list
-	Spaces *Workspace `json:"-"` // of the projects
-	Ask    *MCPCall   `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
+	List    *ListNews  `json:"-"` // news of a to-do list
+	Spaces  *Workspace `json:"-"` // of the projects
+	Notices *Notices   `json:"-"` // all there are now
+	Ask     *MCPCall   `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
 }
 
 // Overview is the open sessions, and the accounts' usage limits as far as they are known.
@@ -176,7 +177,7 @@ type Call struct {
 	Space    *project.Space    `json:"space,omitempty"`    // space-put
 	Defaults *project.Defaults `json:"defaults,omitempty"` // space-defaults
 	Pid      int               `json:"pid,omitempty"`      // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
+	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there, and looks at the session in Text
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -258,6 +259,8 @@ type Reply struct {
 	Moves     bool               `json:"moves,omitempty"`    // hello: sessions can be moved from and to it
 	Projects  bool               `json:"projects,omitempty"` // hello: it keeps the projects
 	Spaces    *Workspace         `json:"spaces,omitempty"`   // news, after "spaces"; space-put: the one that was put
+	Notes     bool               `json:"notes,omitempty"`    // hello: it has notices
+	Notices   *Notices           `json:"notices,omitempty"`  // news, after "notices"
 	Hops      int                `json:"hops,omitempty"`     // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"`   // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`

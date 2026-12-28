@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/gio/v2"
-	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
@@ -134,64 +132,27 @@ func (a *App) present() {
 	})
 }
 
-// showVaults updates the windows and the notifications.
+// showVaults updates the windows.
 func (a *App) showVaults() {
 	if a.frozen || a.vault == nil {
 		return
 	}
-	here := slices.ContainsFunc(a.windows, func(w *Window) bool { return w.IsActive() })
-	asks := false
-	seen := map[vaulter]bool{}
 	for _, w := range a.windows {
 		w.vaultBar.show()
 		w.showVaultButton()
-		lent, isLent := w.lentVault()
-		for _, c := range w.conversations() {
-			if isLent && c.far != nil && c.computer == nil { // the server sees to the session
-				c.vault = lent
+		if lent, isLent := w.lentVault(); isLent {
+			for _, c := range w.conversations() {
+				if c.far != nil && c.computer == nil { // the server sees to the session
+					c.vault = lent
+				}
 			}
-			v := c.vault
-			if v == nil || c.proc == nil || seen[v] {
-				continue
-			}
-			seen[v] = true
-			st := v.Status()
-			asks = asks || needsUser(st)
-			a.warnVault(w, v, st)
 		}
 	}
-	for _, v := range a.askedFromAway() {
-		asks = asks || needsUser(v.Status())
-	}
-	if asks && !here && !a.vaultAsked {
-		n := gio.NewNotification("AWS Vault needs you")
-		n.SetBody("Claude needs access to AWS. It asks for your YubiKey or passphrase when you come to the window.")
-		n.SetPriority(gio.NotificationPriorityHigh)
-		a.SendNotification("aws-vault", n)
-	} else if a.vaultAsked && (!asks || here) {
-		a.WithdrawNotification("aws-vault")
-	}
-	a.vaultAsked = asks && !here
 	a.publish()
 }
 
 func needsUser(st vault.Status) bool {
 	return st.State == vault.Asking || st.State == vault.Locked && st.Wanted
-}
-
-// warnVault says once that a session ends soon.
-func (a *App) warnVault(w *Window, v vaulter, st vault.Status) {
-	left := time.Until(st.Until)
-	if soon := st.Ready && left > 0 && left < endsSoon; soon == a.vaultWarned[v] {
-		return
-	} else if a.vaultWarned[v] = soon; !soon {
-		a.WithdrawNotification("aws-vault-ends")
-		return
-	}
-	n := gio.NewNotification(fmt.Sprintf("AWS access ends in %d min", int(left.Minutes())))
-	n.SetBody("Renew it now, or Claude asks for it when it needs it. Sessions go on.")
-	n.AddButtonWithTarget("Renew", "app.renew-vault", glibv2.NewVariantString(w.id))
-	a.SendNotification("aws-vault-ends", n)
 }
 
 // --- the strip under the header --------------------------------------------------------

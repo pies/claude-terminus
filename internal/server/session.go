@@ -79,6 +79,9 @@ type Session struct {
 	mcp       func(session string) string // its --mcp-config, if the to-do list is elsewhere
 	onTurn    func(session string)        // one ended
 	renamed   func(old, id string)        // it goes on with another ID
+	notices   *notices
+	last      *Notice // how its last turn ended, if the user should know
+	noticed   bool    // the notices have one of it
 	watchers  map[chan struct{}]bool
 }
 
@@ -129,6 +132,7 @@ func (h *Session) Changed() {
 	if n := [2]int{len(h.s.Commands), len(h.s.Models)}; n != h.picks {
 		h.picks, h.pickSeq = n, h.seq
 	}
+	h.tell()
 	h.onChange()
 	if h.stale && h.run != nil && !h.inUse() {
 		go h.renew() // not now: the claude.Session is in the middle of something
@@ -242,11 +246,12 @@ func (v view) Reset() {
 	v.forget()
 }
 
-func (v view) Finished() { v.end() }
-func (v view) Failed()   { v.end() }
+func (v view) Finished() { v.end(v.endNotice(false)) }
+func (v view) Failed()   { v.end(v.endNotice(true)) }
 
-func (h *Session) end() {
+func (h *Session) end(news *Notice) {
 	h.ended++
+	h.last = news
 	if h.onTurn != nil {
 		go h.onTurn(h.s.ID)
 	}
@@ -438,7 +443,11 @@ func (h *Session) exited(code int, stderr string) {
 		text = "Claude Code isn't installed on this computer, or isn't on the login shell's PATH. Install it from https://claude.com/claude-code, then start again"
 	}
 	view{h}.Note(text, code != 0)
-	h.end()
+	var news *Notice
+	if code != 0 {
+		news = &Notice{Kind: "failed", Urgent: true, Body: text}
+	}
+	h.end(news)
 }
 
 // stop ends claude, and waits for that. The session stays.

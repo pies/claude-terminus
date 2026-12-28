@@ -194,10 +194,16 @@ func (l *link) vaultsIn(before, now *server.Overview) {
 	}
 }
 
-// sayPresent tells the servers whether the user is at the app: this computer's, and those of others
-// that have a tab here.
+// sayPresent tells the servers whether the user is at the app, and which session they look at: this
+// computer's server, and those of others that have a tab here.
 func (a *App) sayPresent(here bool) {
-	if a.here.Swap(here) == here {
+	at := ""
+	for _, w := range a.windows {
+		if c := w.current(); c != nil && w.IsActive() {
+			at = c.S.ID
+		}
+	}
+	if was := a.looksAt.Swap(&at); a.here.Swap(here) == here && was != nil && *was == at {
 		return
 	}
 	if a.vaults != nil {
@@ -212,16 +218,19 @@ func (a *App) sayPresent(here bool) {
 func (l *link) present() {
 	l.saying.Lock() // the last word is the newest
 	defer l.saying.Unlock()
-	here := theApp.here.Load()
+	here, at := theApp.here.Load(), ""
+	if p := theApp.looksAt.Load(); p != nil && here {
+		at = *p
+	}
 	l.mu.Lock()
 	k := l.client
 	l.mu.Unlock()
-	if k == nil || !k.Vaults {
+	if k == nil {
 		return
 	}
 	any := l.way == nil
 	l.tabs.Range(func(_, _ interface{}) bool { any = true; return false })
 	if any || !here {
-		k.Call(server.Call{Do: "present", Now: here})
+		k.Call(server.Call{Do: "present", Now: here, Text: at})
 	}
 }

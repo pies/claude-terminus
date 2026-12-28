@@ -22,7 +22,6 @@ import (
 
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
-	"claude-terminus/internal/markdown"
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
@@ -42,9 +41,8 @@ type App struct {
 	vaults      *vault.Server // for sessions that run in the app; made when needed
 	noVaults    bool
 	vaultQueued atomic.Bool
-	here        atomic.Bool // the user is at a window
-	vaultAsked  bool
-	vaultWarned map[vaulter]bool
+	here        atomic.Bool            // the user is at a window
+	looksAt     atomic.Pointer[string] // at the session in it, "" for none
 	publishing  bool
 	published   string
 	*adw.Application
@@ -124,7 +122,7 @@ func stateFile() string { return filepath.Join(claude.StateHome(), "claude-termi
 var theApp *App // for links, which are in no window while they are made
 
 func NewApp(application *adw.Application) *App {
-	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, vaultWarned: map[vaulter]bool{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, usage: map[string]*usage{}}
 	return theApp
 }
 
@@ -272,26 +270,34 @@ func (a *App) actions() {
 	add("zoom-reset", zoom(func(float64) float64 { return 1 }))
 	focus := gio.NewSimpleAction("focus-session", glibv2.NewVariantType("s"))
 	focus.ConnectActivate(func(v *glibv2.Variant) {
-		if c := a.session(v.String()); c != nil {
-			a.focus(c)
-		}
+		a.GoTo(v.String())
 	})
 	a.AddAction(focus)
 	// The request may have been answered meanwhile, and another one may wait: that isn't it.
 	allow := gio.NewSimpleAction("allow", glibv2.NewVariantType("s"))
 	allow.ConnectActivate(func(v *glibv2.Variant) {
-		id, request, _ := strings.Cut(v.String(), " ")
-		if c := a.session(id); c != nil && len(c.S.Pending) > 0 && c.S.Pending[0].ID == request {
-			a.allow(id)
+		words := strings.Fields(v.String() + " - -")
+		id, request, key := words[0], words[1], words[2]
+		if c := a.session(id); c != nil {
+			if len(c.S.Pending) > 0 && c.S.Pending[0].ID == request {
+				a.allow(id)
+			}
+			return
 		}
+		go a.link.ask(server.Call{Do: "allow", Key: key, Request: request}) // of a closed project
 	})
 	a.AddAction(allow)
 	renew := gio.NewSimpleAction("renew-vault", glibv2.NewVariantType("s"))
 	renew.ConnectActivate(func(id *glibv2.Variant) {
+		v, ok := a.link.vaults.Load(id.String())
+		if !ok {
+			return
+		}
+		v.(*farVault).Renew()
 		for _, w := range a.windows {
-			if v := w.usedVault(); v != nil && w.id == id.String() {
+			if w.usedVault() == vaulter(v.(*farVault)) {
 				w.Present()
-				v.Renew()
+				break
 			}
 		}
 	})
@@ -338,43 +344,11 @@ func (a *App) openIDs() []string {
 	return ids
 }
 
-// attention marks a tab nobody looks at, and notifies if its window is not in use: of a question,
-// a stop, and of an end only with a full answer, which it shows the start of.
-func (a *App) attention(c *Conversation, what string) {
-	p := c.pane
-	if p == nil || p.win.IsActive() && p.current() == c {
-		return
+// attention marks a tab nobody looks at: of a question, a stop or an end.
+func (a *App) attention(c *Conversation) {
+	if p := c.pane; p != nil && !(p.win.IsActive() && p.current() == c) {
+		p.view.Page(c).SetNeedsAttention(true)
 	}
-	w := p.win
-	p.view.Page(c).SetNeedsAttention(true)
-	if w.IsActive() {
-		return
-	}
-	n := gio.NewNotification(c.Label())
-	switch what {
-	case "waiting":
-		body := c.S.WaitingText()
-		if p := c.S.Pending; len(p) > 0 && !p[0].IsQuestion() {
-			body += "\n" + p[0].Detail()
-			if p[0].CanAllow() {
-				n.AddButtonWithTarget("Allow", "app.allow", glibv2.NewVariantString(c.S.ID+" "+p[0].ID))
-			}
-		}
-		n.SetBody(body)
-		n.SetPriority(gio.NotificationPriorityHigh)
-	case "failed":
-		n.SetBody("Stopped: " + c.S.Error)
-		n.SetPriority(gio.NotificationPriorityHigh)
-	default:
-		answer := c.fullAnswer()
-		if answer == "" {
-			return
-		}
-		n.SetBody(markdown.PlainStart(answer, 200))
-	}
-	n.SetDefaultActionAndTarget("app.focus-session", glibv2.NewVariantString(c.S.ID))
-	n.AddButtonWithTarget("Open", "app.focus-session", glibv2.NewVariantString(c.S.ID))
-	a.SendNotification(c.S.ID, n)
 }
 
 // --- state -----------------------------------------------------------------------------

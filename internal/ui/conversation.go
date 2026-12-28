@@ -38,9 +38,9 @@ type Conversation struct {
 	S       *claude.Session
 	Account string
 	// OnChange is called when the session's state may have changed, OnAttention when there is
-	// something to see: "waiting", "finished" or "failed".
+	// something to see: it waits, or a turn has ended.
 	OnChange    func()
-	OnAttention func(what string)
+	OnAttention func()
 
 	pane         *pane // whose tab it is in
 	proc         process
@@ -137,7 +137,7 @@ var newMode = ""
 // NewConversation opens a session: an earlier one if resume, else a new one with this id.
 func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
 	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, tabKey: newKey(), stick: true,
-		histI: -1, OnChange: func() {}, OnAttention: func(string) {}}
+		histI: -1, OnChange: func() {}, OnAttention: func() {}}
 	c.S = claude.NewSession(id, cwd, c)
 	c.S.OnLimits = func(limits []claude.Limit) {
 		idle(func() {
@@ -1022,7 +1022,7 @@ func (c *Conversation) Ask(p *claude.Permission) {
 	c.cards = append(c.cards, r)
 	c.stick = true
 	c.add(r)
-	c.OnAttention("waiting")
+	c.OnAttention()
 }
 
 func (c *Conversation) Settled(p *claude.Permission) {
@@ -1030,9 +1030,6 @@ func (c *Conversation) Settled(p *claude.Permission) {
 		if k.p == p && k.StateFlags()&gtk.StateFlagFocusWithin != 0 {
 			defer c.Focus() // it was in the card, which goes away
 		}
-	}
-	if c.pane != nil {
-		c.pane.win.app.WithdrawNotification(c.S.ID)
 	}
 	c.cards = slices.DeleteFunc(c.cards, func(r *card) bool {
 		if r.p != p {
@@ -1052,27 +1049,16 @@ func (c *Conversation) Reset() {
 	c.login = nil
 }
 
-// fullAnswer is the last full answer (the ones with an accent dot) since the last prompt; "" if
-// there is none.
-func (c *Conversation) fullAnswer() string {
-	for i := len(c.answers) - 1; i >= min(c.turnFrom, len(c.answers)); i-- {
-		if t := c.answers[i].text; markdown.IsFullAnswer(t) {
-			return t
-		}
-	}
-	return ""
-}
-
 func (c *Conversation) Finished() {
 	if !c.S.Interrupted {
-		c.OnAttention("finished")
+		c.OnAttention()
 	}
 }
 func (c *Conversation) Failed() {
 	if strings.Contains(c.S.Error, "/login") { // "Not logged in · Please run /login"
 		c.askLogin()
 	}
-	c.OnAttention("failed")
+	c.OnAttention()
 }
 
 func (c *Conversation) Changed() {

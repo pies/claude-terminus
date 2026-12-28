@@ -40,6 +40,8 @@ type Server struct {
 	icons   *iconStore
 	lists   *lists // nil: none
 	spaces  *spaces
+	notices *notices
+	shows   atomic.Int32 // apps on this computer that show the notices
 	main    *mainServer
 	sharer  *sharer
 
@@ -61,6 +63,7 @@ func New() *Server {
 	s.others = newComputers()
 	s.icons = newIconStore()
 	s.spaces = newSpaces()
+	s.notices = newNotices()
 	s.main = newMainServer(s)
 	s.sharer = newSharer(s)
 	return s
@@ -181,7 +184,11 @@ func (s *Server) open(o *Open) (key string, err error) {
 	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
-	h.renamed = s.spaces.renamed
+	h.notices = s.notices
+	h.renamed = func(old, id string) {
+		s.spaces.renamed(old, id)
+		s.notices.renamed(old, id)
+	}
 	h.mcp = func(session string) string {
 		if s.main.name() == "" {
 			return ""
@@ -352,6 +359,7 @@ type conn struct {
 	watched map[string]chan struct{}
 	follows chan struct{} // ends following the overview; nil if it doesn't
 	spaces  chan struct{} // the same for the projects
+	notices chan struct{} // and the notices
 	device  bool          // another one, not an app on this computer
 
 	listMu sync.Mutex
@@ -408,6 +416,13 @@ func (k *conn) serve(greeted func()) {
 		if k.spaces != nil {
 			close(k.spaces)
 		}
+		if k.notices != nil {
+			close(k.notices)
+			if !k.device {
+				s.shows.Add(-1)
+			}
+		}
+		s.notices.look(k, "")
 		c.Close()
 		s.present(k, false)
 		k.leaveLists()
@@ -432,7 +447,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true, Notes: true}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -478,7 +493,7 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop":
+	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop", "notice-shown":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -617,6 +632,18 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 			go k.s.spaces.follow(k.spaces, func(w *Workspace) error { return k.send(Reply{Spaces: w}) })
 		}
 		return nil
+	case "notices":
+		if k.notices == nil {
+			k.notices = make(chan struct{})
+			if !k.device {
+				k.s.shows.Add(1)
+			}
+			go k.s.notices.follow(k.notices, func(n Notices) error { return k.send(Reply{Notices: &n}) })
+		}
+		return nil
+	case "notice-shown":
+		k.s.notices.shown(c.Text)
+		return nil
 	case "space-put", "space-drop", "space-defaults":
 		return k.spaceCall(c, r)
 	case "open":
@@ -663,6 +690,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		k.s.icons.retry()
 	case "present":
 		k.s.present(k, c.Now)
+		k.s.notices.look(k, c.Text)
 		return nil
 	case "keys":
 		if c.Keys != nil {
@@ -702,6 +730,8 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		return nil
 	case "close":
 		k.s.closeSession(h)
+		id, _ := h.now.Load().(string)
+		k.s.notices.set("session/"+id, nil)
 		return nil
 	}
 	return h.do(c)

@@ -61,9 +61,10 @@ func Run() int {
 	go s.watchIcons()
 	s.startLists()
 	s.net.open()
-	over := make(chan struct{})
-	defer close(over)
+	over, cleared := make(chan struct{}), make(chan struct{})
 	go s.serveLists(2*time.Second, over)
+	go s.watchNotices(over)
+	go func() { s.showNotices(over); close(cleared) }()
 	go s.Tidy(time.Minute, 10)
 	renewed := make(chan bool, 1)
 	go func() {
@@ -76,7 +77,12 @@ func Run() int {
 	if err := s.Serve(l); err != nil {
 		slog.Error("the server stopped", "error", err)
 	}
+	close(over)
 	s.Close()
+	select { // the notifications go with it
+	case <-cleared:
+	case <-time.After(2 * time.Second):
+	}
 	select {
 	case <-renewed:
 		return again()

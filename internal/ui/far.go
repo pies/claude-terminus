@@ -42,6 +42,9 @@ type link struct {
 	listing atomic.Bool // it connects again for them
 	saying  sync.Mutex  // present
 
+	told   map[string]string // the notices shown, with their notification's name; for the main loop
+	toldAt map[string]int64  // and those that were not to be shown
+
 	// Of another computer's server (computers.go):
 	way    []string // to it, by this computer's server; nil: that one itself
 	name   string
@@ -104,6 +107,7 @@ func (l *link) to() (*server.Client, error) {
 func (l *link) arrived() {
 	l.overview()
 	l.present()
+	l.getNotices()
 	if l.way == nil {
 		l.getSpaces()
 		idle(theApp.listsMoved)
@@ -134,6 +138,10 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 		idle(func() { l.listNews(u.List) })
 		return
 	}
+	if u != nil && u.Notices != nil {
+		idle(func() { theApp.takeNotices(l, u.Notices.All) })
+		return
+	}
 	if u != nil && u.Spaces != nil {
 		if l.way == nil {
 			idle(func() { theApp.takeSpaces(u.Spaces) })
@@ -143,9 +151,6 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 	if o != nil {
 		before := l.over.Swap(o)
 		l.vaultsIn(before, o)
-		if l.way == nil && (before == nil && o.Differ > 0 || before != nil && before.Differ != o.Differ) {
-			idle(func() { theApp.differs(before, o) })
-		}
 		return
 	}
 	v, ok := l.far.Load(u.Key)

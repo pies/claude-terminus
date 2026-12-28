@@ -545,9 +545,9 @@ func (w *Window) seen() {
 	if w.todoSeen() {
 		w.todoBtn.RemoveCSSClass("todo-attention")
 	}
+	w.app.present()
 	if c := w.current(); c != nil && w.IsActive() {
 		w.active.view.SelectedPage().SetNeedsAttention(false)
-		w.app.WithdrawNotification(c.S.ID)
 		w.app.publish()
 	}
 }

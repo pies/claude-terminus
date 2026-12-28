@@ -20,7 +20,6 @@ type listHolder struct {
 	mu   sync.Mutex
 	copy *todo.Compiler
 	all  todo.Parts
-	told []todo.Event
 	out  []todo.Action
 }
 
@@ -40,9 +39,6 @@ func (h *listHolder) news(u *Update, _ *Overview) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if e := u.List.Event; e != nil {
-		h.told = append(h.told, *e)
-	}
 	for k, v := range u.List.Parts {
 		h.all[k] = v
 	}
@@ -166,7 +162,7 @@ func TestLists(t *testing.T) {
 	eventually(t, "it is done, and so is the task", func() bool { return phone.check().State == "done" && phone.has("+ Fix totals") })
 	eventually(t, "its session closes", func() bool { return s.find(id) == nil })
 
-	// Nobody is there when something happens: the first who comes is told.
+	// Nobody is there when something happens: it waits for somebody.
 	bank := ""
 	phone.with(t, func(c *todo.Compiler) {
 		bank = todo.Parse(c.Text())[1].Children[1].ID
@@ -187,11 +183,9 @@ func TestLists(t *testing.T) {
 	}
 	t.Cleanup(late.Close)
 	ask(t, late.Client, Call{Do: "list", Key: phone.id})
-	eventually(t, "it is told", func() bool {
-		late.mu.Lock()
-		defer late.mu.Unlock()
-		return len(late.told) == 1 && late.told[0].Item == bank
-	})
+	if all := s.notices.list().All; len(all) != 1 || all[0].ID != "event/"+bank || all[0].Title != "Call the bank" {
+		t.Errorf("%+v", all)
+	}
 	if h := ask(t, late.Client, Call{Do: "list-history", Key: phone.id, Text: bank}).History; len(h) == 0 {
 		t.Error("no history")
 	}

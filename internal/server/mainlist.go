@@ -342,6 +342,10 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 	ready, lost := make(chan struct{}), make(chan struct{})
 	var k *Client
 	k, err := r.Connect(func(u *Update, _ *Overview) {
+		if u != nil && u.Notices != nil {
+			s.notices.from(h, r.Name, u.Notices)
+			return
+		}
 		if u == nil || u.Ask == nil {
 			return
 		}
@@ -368,6 +372,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		close(lost)
 		h.rest(0)
 		s.presentFrom(h, false)
+		s.notices.from(h, r.Name, nil)
 	})
 	if err != nil {
 		h.rest(findAgain)
@@ -387,6 +392,11 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		h.rest(claimAgain)
 		k.Close()
 		return
+	}
+	if k.Notices {
+		if _, err := k.Call(Call{Do: "notices"}); err != nil {
+			slog.Warn("no notices from a computer", "name", r.Name, "error", err)
+		}
 	}
 	go s.sharer.hold(k, r.Fingerprint, 5*every, lost)
 	s.shareVaults(k, every, lost)
