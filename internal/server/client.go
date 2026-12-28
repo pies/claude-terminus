@@ -17,6 +17,7 @@ type Client struct {
 	waiting map[int64]chan *Reply
 	err     error
 	Build   string // the server's program
+	Vaults  bool   // it has AWS Vault for its sessions
 }
 
 // ErrLost: what was asked for may have been done or not.
@@ -82,7 +83,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build = r.Build
+	k.Build, k.Vaults = r.Build, r.Vaults
 	return k, r, nil
 }
 

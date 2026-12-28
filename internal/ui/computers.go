@@ -207,6 +207,7 @@ func (l *link) toRemote() (*server.Client, error) {
 	}
 	slog.Info("connected to another computer", "name", l.name)
 	l.client, l.err = k, nil
+	go l.arrived()
 	go l.made()
 	return k, nil
 }

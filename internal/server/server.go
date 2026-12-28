@@ -18,6 +18,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/running"
+	"claude-terminus/internal/vault"
 )
 
 // Server has the open sessions of this computer.
@@ -33,12 +34,17 @@ type Server struct {
 	newsMu sync.Mutex
 	runs   runs
 	others *computers
+	vaults *vault.Server // nil: none
+
+	presentMu sync.Mutex
+	here      map[*conn]bool // clients whose user is there
+
 	limits map[string][]claude.Limit // by account
 	news   map[chan struct{}]bool    // those who follow the overview
 }
 
 func New() *Server {
-	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}}
+	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}, here: map[*conn]bool{}}
 	s.net = newNetwork(s, networkDir())
 	s.others = newComputers()
 	return s
@@ -85,6 +91,9 @@ func (s *Server) Serve(l net.Listener) error {
 // Close stops all sessions and waits for their end.
 func (s *Server) Close() {
 	s.net.close()
+	if s.vaults != nil {
+		s.vaults.Stop()
+	}
 	s.mu.Lock()
 	all := s.sessions
 	s.sessions, s.closed = nil, true
@@ -143,7 +152,12 @@ func (s *Server) open(o *Open) (key string, err error) {
 	if !o.Resume && claude.FindTranscript(o.ID) != "" { // a client elsewhere can't know
 		o.Resume = true
 	}
+	if o.part { // from another device
+		_, o.Vault = SavedVault(o.Cwd)
+		o.part = false
+	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
+	h.vaults = s.vaults
 	h.mu.Lock() // a prompt waits until what came earlier is there
 	s.sessions = append(s.sessions, h)
 	s.mu.Unlock()
@@ -250,7 +264,7 @@ func (s *Server) Overview() *Overview {
 	s.newsMu.Lock()
 	limits := maps.Clone(s.limits)
 	s.newsMu.Unlock()
-	return &Overview{Sessions: s.states(), Limits: limits}
+	return &Overview{Sessions: s.states(), Limits: limits, Vaults: s.vaultStates()}
 }
 
 func (s *Server) states() []*State {
@@ -331,6 +345,7 @@ func (k *conn) serve(greeted func()) {
 			close(k.follows)
 		}
 		c.Close()
+		s.present(k, false)
 	}()
 	in := bufio.NewReaderSize(c, 64<<10)
 	known, most := false, maxCall
@@ -351,7 +366,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -405,7 +420,11 @@ func (c *Call) fromDevice() error {
 		}
 	case "open":
 		if o := c.Open; o != nil {
-			o.Allow, o.Env, o.MCP, o.Program = nil, nil, "", ""
+			o.Allow, o.Env, o.MCP, o.Program, o.Vault, o.part = nil, nil, "", "", "", true
+		}
+	case "vault":
+		if c.Vault != nil {
+			c.Vault.Command = ""
 		}
 	}
 	return nil
@@ -516,6 +535,11 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		if k.device {
 			return k.s.net.leave(k)
 		}
+		return nil
+	case "vault":
+		return k.s.vaultCall(c.Vault)
+	case "present":
+		k.s.present(k, c.Now)
 		return nil
 	case "keys":
 		if c.Keys != nil {

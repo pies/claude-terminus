@@ -103,6 +103,7 @@ type State struct {
 	Todos       map[string][]claude.Todo `json:"todos,omitempty"` // "": its own, else an agent's
 	Shell       bool                     `json:"shell,omitempty"` // a ! command runs
 	Stale       bool                     `json:"stale,omitempty"` // it starts again once it is idle
+	Vault       string                   `json:"vault,omitempty"` // the ID of the AWS Vault it uses
 	Ended       int                      `json:"ended"`           // turns that ended while the server ran: one more is news
 }
 
@@ -127,6 +128,7 @@ type Update struct {
 type Overview struct {
 	Sessions []*State                  `json:"sessions"`
 	Limits   map[string][]claude.Limit `json:"limits,omitempty"`
+	Vaults   []VaultState              `json:"vaults,omitempty"`
 }
 
 // Call is what a client asks for. The fields used depend on Do.
@@ -149,8 +151,9 @@ type Call struct {
 	Answers  map[string]string `json:"answers,omitempty"`
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
 	Keys     *Keys             `json:"keys,omitempty"`   // keys: those of who asks, which are kept if they are newer
-	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force
+	Vault    *VaultCall        `json:"vault,omitempty"`
+	Pid      int               `json:"pid,omitempty"` // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"` // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -173,13 +176,14 @@ type Setup struct {
 	Account string   `json:"account,omitempty"`
 	Model   string   `json:"model,omitempty"`
 	Effort  string   `json:"effort,omitempty"`
-	Dirs    []string `json:"dirs,omitempty"`    // Claude can use these too
-	Allow   []string `json:"allow,omitempty"`   // tools it may use without asking
-	Env     []string `json:"env,omitempty"`     // e.g. where to get AWS credentials
+	Dirs    []string `json:"dirs,omitempty"`  // Claude can use these too
+	Allow   []string `json:"allow,omitempty"` // tools it may use without asking
+	Env     []string `json:"env,omitempty"`
+	Vault   string   `json:"vault,omitempty"`   // the aws-vault command that gives it access to AWS
 	MCP     string   `json:"mcp,omitempty"`     // an --mcp-config
 	Program string   `json:"program,omitempty"` // which Claude Code it is, for the client to compare
 
-	part bool // from another device: Allow, Env, MCP and Program stay as they are
+	part bool // from another device: Allow, Env, Vault, MCP and Program stay as they are
 }
 
 // Earlier is a session of this computer, open or not.
@@ -221,6 +225,7 @@ type Reply struct {
 	Error     string             `json:"error,omitempty"`
 	Protocol  int                `json:"protocol,omitempty"`
 	Build     string             `json:"build,omitempty"`  // hello: the server's program
+	Vaults    bool               `json:"vaults,omitempty"` // hello: it has AWS Vault for its sessions
 	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
 	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`

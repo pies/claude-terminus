@@ -57,6 +57,7 @@ func Run() int {
 		<-stop
 		l.Close()
 	}()
+	s.startVaults()
 	s.net.open()
 	go s.Tidy(time.Minute, 10)
 	slog.Info("the server runs", "socket", Socket())

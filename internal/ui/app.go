@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
@@ -35,11 +36,14 @@ type App struct {
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
 	imported    bool
-	checked     bool   // the programs the app runs, at the first start
-	seen        string // the version whose news were offered last
-	vaults      *vault.Server
+	checked     bool          // the programs the app runs, at the first start
+	seen        string        // the version whose news were offered last
+	vaults      *vault.Server // for sessions that run in the app; made when needed
+	noVaults    bool
+	vaultQueued atomic.Bool
+	here        atomic.Bool // the user is at a window
 	vaultAsked  bool
-	vaultWarned map[*vault.Vault]bool
+	vaultWarned map[vaulter]bool
 	publishing  bool
 	published   string
 	*adw.Application
@@ -141,7 +145,7 @@ func stateFile() string { return filepath.Join(claude.StateHome(), "claude-termi
 var theApp *App // for links, which are in no window while they are made
 
 func NewApp(application *adw.Application) *App {
-	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, vaultWarned: map[*vault.Vault]bool{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, vaultWarned: map[vaulter]bool{}, usage: map[string]*usage{}}
 	return theApp
 }
 

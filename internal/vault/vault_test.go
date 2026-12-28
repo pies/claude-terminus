@@ -269,3 +269,26 @@ func TestSameAddress(t *testing.T) {
 		t.Error("others can read it", err)
 	}
 }
+
+// They come at any moment while it finds out that it needs them.
+func TestComesMeanwhile(t *testing.T) {
+	k := setup(t)
+	k.write("touched", "")
+	k.write("pass", "open sesame") // else no new session is needed
+	for i := range 12 {
+		k.v.update(func() { k.v.creds, k.v.st, k.v.pass = nil, Status{}, "" })
+		k.s.SetPresent(false)
+		k.v.Want()
+		time.Sleep(time.Duration(i) * 2 * time.Millisecond)
+		k.s.SetPresent(true)
+		k.until("asking", func(s Status) bool { return s.State == Asking })
+		k.v.Dismiss()
+		k.until("idle", func(s Status) bool { return s.State == Idle })
+		k.v.mu.Lock()
+		over := k.v.finished
+		k.v.mu.Unlock()
+		if over != nil {
+			<-over
+		}
+	}
+}

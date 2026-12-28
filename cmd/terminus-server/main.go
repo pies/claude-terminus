@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/service"
+	"claude-terminus/internal/vault"
 )
 
 const usage = `terminus-server runs Claude sessions on this computer for Claude Terminus on another one.
@@ -31,6 +33,8 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server add LINK     use the sessions of another computer through this one
   terminus-server computers    those computers
   terminus-server forget NAME  not that one any more
+  terminus-server vault        the aws-vault command that gives sessions access to AWS;
+                               add one to set it: vault 'aws-vault exec work', or off
   terminus-server status       whether it runs, and on what port
   terminus-server uninstall    stop it, and don't start it any more
   terminus-server serve        run it here, until Ctrl+C
@@ -57,7 +61,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && !slices.Contains([]string{"remove", "add", "forget"}, words[0]) {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -77,6 +81,8 @@ func run(words []string, out io.Writer) error {
 		return computers(out)
 	case "forget":
 		return forget(out, name)
+	case "vault":
+		return setVault(out, name)
 	case "status":
 		return status(out)
 	case "version", "--version":
@@ -332,4 +338,32 @@ func status(out io.Writer) error {
 		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")
 	}
 	return devices(out)
+}
+
+// setVault says or sets which aws-vault command new sessions get their access to AWS from.
+func setVault(out io.Writer, command string) error {
+	now, _ := server.SavedVault("")
+	switch {
+	case command == "off":
+		now.On = false
+	case command != "":
+		if _, ok := vault.Parse(command); !ok {
+			return fmt.Errorf("%q is no command for aws-vault, such as: aws-vault exec work", command)
+		}
+		now = server.VaultSettings{Command: command, On: true}
+	}
+	if command != "" {
+		if _, err := os.Stat(filepath.Join(claude.StateHome(), "claude-terminus", "state.json")); err == nil {
+			return errors.New("the desktop app is used here: set it in its Preferences")
+		}
+		if err := server.SetVault(now); err != nil {
+			return err
+		}
+	}
+	if !now.On {
+		fmt.Fprintln(out, "Sessions get no access to AWS.")
+		return nil
+	}
+	fmt.Fprintf(out, "New sessions get access to AWS from: %s\nWhat it asks shows in the apps that are connected.\n", now.Command)
+	return nil
 }

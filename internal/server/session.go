@@ -14,6 +14,7 @@ import (
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/service"
 	"claude-terminus/internal/shell"
+	"claude-terminus/internal/vault"
 )
 
 // Runner is a running claude.
@@ -50,6 +51,7 @@ type Session struct {
 	resume   bool
 	fork, at string
 	setup    Setup
+	vaults   *vault.Server
 	stale    bool // claude starts again once it is idle
 	closed   bool
 	shell    *shell.Command // the ! command that runs
@@ -128,7 +130,7 @@ func (h *Session) state() *State {
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
 		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Program: h.program, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID()}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if
@@ -310,13 +312,16 @@ func (h *Session) launch() error {
 	if !h.resume && h.fork != "" && h.s.Title != "" {
 		h.s.Rename(h.s.Title) // else it has the other one's name
 	}
+	if v := h.vault(); v != nil {
+		v.Want()
+	}
 	h.Changed()
 	return nil
 }
 
 // env is what its programs get besides the server's own variables.
 func (h *Session) env() []string {
-	return slices.Concat(service.Environment(), claude.AccountEnv(h.setup.Account), h.setup.Env)
+	return slices.Concat(service.Environment(), claude.AccountEnv(h.setup.Account), h.setup.Env, h.vaultEnv())
 }
 
 // inUse is whether starting claude again would cut something off.
@@ -339,7 +344,7 @@ func (h *Session) reload(setup *Setup, now bool) error {
 			return err
 		}
 		if old := h.setup; setup.part {
-			setup.Allow, setup.Env, setup.MCP, setup.Program, setup.part = old.Allow, old.Env, old.MCP, old.Program, false
+			setup.Allow, setup.Env, setup.Vault, setup.MCP, setup.Program, setup.part = old.Allow, old.Env, old.Vault, old.MCP, old.Program, false
 		}
 		h.setup = *setup
 		h.s.Cwd = setup.Cwd
@@ -368,7 +373,7 @@ func (h *Session) begin(setup *Setup) error {
 	if h.run == nil {
 		return h.reload(setup, true)
 	}
-	if setup == nil || setup.part || setup.Cwd == h.setup.Cwd && setup.Account == h.setup.Account && slices.Equal(setup.Env, h.setup.Env) {
+	if setup == nil || setup.part || setup.Cwd == h.setup.Cwd && setup.Account == h.setup.Account && slices.Equal(setup.Env, h.setup.Env) && setup.Vault == h.setup.Vault {
 		return nil
 	}
 	return h.reload(setup, false)

@@ -20,7 +20,7 @@ import (
 
 const patience = 2 * time.Minute // a request waits this long for the user
 
-// Server has the app's aws-vault commands, and the address where sessions ask for credentials.
+// Server has the aws-vault commands, and the address where sessions ask for credentials.
 type Server struct {
 	dir     string
 	changed func()
@@ -87,8 +87,31 @@ func (s *Server) Vault(text string) *Vault {
 	v := newVault(c, s.dir, s.changed)
 	v.present = s.here
 	s.vaults[text] = v
-	s.byPath[fmt.Sprintf("/%x", sha256.Sum256([]byte(text)))[:17]] = v // the same after a restart
+	s.byPath["/"+ID(text)] = v
 	return v
+}
+
+// ID names a command: the same after a restart, and it doesn't give the command away.
+func ID(text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(text))))[:16]
+}
+
+// ByID is one that Vault made before, or nil.
+func (s *Server) ByID(id string) *Vault {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.byPath["/"+id]
+}
+
+// All are the ones there are, by ID.
+func (s *Server) All() map[string]*Vault {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]*Vault{}
+	for path, v := range s.byPath {
+		out[path[1:]] = v
+	}
+	return out
 }
 
 // Env is for the sessions that use it.

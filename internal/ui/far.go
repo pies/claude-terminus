@@ -37,6 +37,8 @@ type link struct {
 
 	follows *server.Client // the one that tells us of all its sessions
 	over    atomic.Pointer[server.Overview]
+	vaults  sync.Map   // ID -> *farVault
+	saying  sync.Mutex // present
 
 	// Of another computer's server (computers.go):
 	way    []string // to it, by this computer's server; nil: that one itself
@@ -89,10 +91,17 @@ func (l *link) to() (*server.Client, error) {
 		return nil, err
 	}
 	l.client = k
+	go l.arrived()
 	if server.Older(k.Build, appBuild) {
 		go l.renew(k)
 	}
 	return k, nil
+}
+
+// arrived is for a new connection: what the server has to tell, and to be told, at once.
+func (l *link) arrived() {
+	l.overview()
+	l.present()
 }
 
 // renew has an older server make way for this version's as soon as no session works. The
@@ -115,7 +124,7 @@ func (l *link) renew(k *server.Client) {
 
 func (l *link) news(u *server.Update, o *server.Overview) {
 	if o != nil {
-		l.over.Store(o)
+		l.vaultsIn(l.over.Swap(o), o)
 		return
 	}
 	v, ok := l.far.Load(u.Key)
@@ -220,12 +229,8 @@ func (f *far) setup() server.Setup {
 	if c.computer != nil {
 		return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs}
 	}
-	var env []string
-	if c.vault != nil {
-		env = theApp.vaults.Env(c.vault)
-	}
 	return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs, Allow: c.allow,
-		Env: env, MCP: c.terminusMCP(), Program: claude.ProgramNow(theApp.claude.path)}
+		Env: c.vaultEnv(), Vault: c.vaultCommand(), MCP: c.terminusMCP(), Program: claude.ProgramNow(theApp.claude.path)}
 }
 
 // call asks the server for something. done, if any, is called in the main loop when it went well;
@@ -380,9 +385,15 @@ func (f *far) apply(u *server.Update) {
 			f.unstop()
 		} else if st.State != "" { // it ran before we came
 			c.vaultNow()
-			f.start() // with our AWS credentials: those of the app before are gone
+			f.start() // with the AWS Vault that the settings say now
 		} else if !st.Starting {
 			c.start()
+		}
+	}
+	if c.computer != nil {
+		c.vault = nil
+		if st.Vault != "" {
+			c.vault = f.link.vault(st.Vault, "")
 		}
 	}
 	c.program = st.Program

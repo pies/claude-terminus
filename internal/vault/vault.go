@@ -41,14 +41,16 @@ const (
 
 // Status is what to show.
 type Status struct {
-	State   State
-	Message string
-	Prompt  string // what aws-vault asks, while Asking
-	Hidden  bool   // the answer isn't shown
-	Wanted  bool   // somebody needs credentials now
-	Ready   bool   // there are credentials
+	State   State  `json:"state"`
+	Message string `json:"message,omitempty"`
+	Prompt  string `json:"prompt,omitempty"` // what aws-vault asks, while Asking
+	Hidden  bool   `json:"hidden,omitempty"` // the answer isn't shown
+	// Which question it is, for an answer that is on its way not to be asked for again.
+	Question int64 `json:"question,omitempty"`
+	Wanted   bool  `json:"wanted,omitempty"` // somebody needs credentials now
+	Ready    bool  `json:"ready,omitempty"`  // there are credentials
 	// When the session ends. Until then new credentials come without the user.
-	Until time.Time
+	Until time.Time `json:"until,omitzero"`
 }
 
 type credentials struct {
@@ -76,6 +78,7 @@ type Vault struct {
 	pass     string // the passphrase, only here in memory
 	run      *run
 	failed   time.Time
+	waits    bool          // what ran last left it to the user to come
 	finished chan struct{} // closed when what runs now has ended
 }
 
@@ -255,8 +258,19 @@ func (v *Vault) start(asked, renew bool) <-chan struct{} {
 			retry = v.attempt(asked, renew)
 			renew = false
 		}
-		v.update(func() { v.finished = nil })
+		came := false
+		v.update(func() {
+			v.finished = nil
+			if v.st.State == Busy { // it was wrong too often
+				v.st.State = Locked
+			}
+			came = v.waits && v.present && v.st.Wanted // meanwhile
+			v.waits = false
+		})
 		close(done)
+		if came {
+			v.start(false, false)
+		}
 	}()
 	return done
 }
@@ -269,7 +283,10 @@ func (v *Vault) attempt(asked, renew bool) (again bool) {
 	v.mu.Unlock()
 	if left <= 0 && alone {
 		// It would ask for the YubiKey, and give up before the user is back.
-		v.update(func() { v.st.State, v.st.Message, v.failed, v.st.Until = Locked, "", time.Time{}, time.Time{} })
+		v.update(func() {
+			v.st.State, v.st.Message, v.failed, v.st.Until = Locked, "", time.Time{}, time.Time{}
+			v.waits = true
+		})
 		return false
 	}
 	v.update(func() {
@@ -304,6 +321,8 @@ func (v *Vault) attempt(asked, renew bool) (again bool) {
 		v.st.State, v.st.Message, v.st.Prompt, v.failed = Locked, what, "", time.Now()
 		if !v.st.Wanted && !asked {
 			v.st.State = Idle // it was dismissed, or only got ahead of time
+		} else if again {
+			v.st.State = Busy
 		}
 	})
 	return again
@@ -344,11 +363,14 @@ func (v *Vault) line(words ...string) string {
 	return strings.Join(out, " ")
 }
 
+// Environ is what aws-vault is run with.
+var Environ = os.Environ
+
 func command(line string) *exec.Cmd {
 	// In the login shell, which knows where aws-vault and its settings are.
 	cmd := exec.Command(claude.Shell(), "-lc", line)
 	cmd.Dir = claude.Home
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { // it refuses to run inside another one
+	cmd.Env = slices.DeleteFunc(Environ(), func(e string) bool { // it refuses to run inside another one
 		return strings.HasPrefix(e, "AWS_VAULT=") || strings.HasPrefix(e, "AWS_CONTAINER_")
 	})
 	cmd.WaitDelay = time.Second
@@ -476,7 +498,7 @@ func (v *Vault) said(r *run, text string) {
 			return
 		}
 		r.asked = time.Now()
-		v.st.State, v.st.Prompt, v.st.Hidden = Asking, prompt, hidden
+		v.st.State, v.st.Prompt, v.st.Hidden, v.st.Question = Asking, prompt, hidden, time.Now().UnixNano()
 	})
 }
 

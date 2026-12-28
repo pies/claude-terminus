@@ -26,7 +26,6 @@ import (
 	"claude-terminus/internal/paths"
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
 )
 
 const maxImage = 8 << 20 // bytes of a dropped picture
@@ -47,7 +46,7 @@ type Conversation struct {
 	proc         process
 	resume       bool
 	login        *gtk.ListBoxRow // the card that asks for it
-	vault        *vault.Vault    // that claude was started with
+	vault        vaulter         // that claude was started with
 	stale        bool            // start claude again once it is idle
 	program      string          // the claude that runs (claude.ProgramNow)
 	opened       bool
@@ -584,10 +583,13 @@ func (c *Conversation) start() {
 
 func (c *Conversation) vaultNow() {
 	c.vault = nil
+	if c.computer != nil { // that one's settings hold: its state says which
+		return
+	}
 	if c.pane != nil {
-		c.vault = c.pane.win.usedVault()
+		c.vault = c.pane.win.vault(c.far != nil)
 	} else if c.home != nil {
-		c.vault = c.home.usedVault()
+		c.vault = c.home.vault(c.far != nil)
 	}
 }
 
@@ -777,6 +779,7 @@ func (c *Conversation) reload() {
 func (c *Conversation) restart() {
 	if c.far != nil {
 		c.stale = false
+		c.vaultNow() // its setting may have changed
 		c.far.restart()
 		return
 	}

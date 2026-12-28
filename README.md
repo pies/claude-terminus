@@ -73,7 +73,7 @@ Most settings are in Preferences (Ctrl+,) and in a project's settings.
 
     AWS_SESSION_TOKEN_TTL=12h aws-vault exec --prompt ykman my-profile
 
-The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. The app keeps your passphrase in memory until you quit.
+The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. Your passphrase is kept in memory only. With **Keep sessions running** on, all this runs in the server, so sessions keep their access while the app is closed, and any connected app or computer with a tab of such a session can answer what aws-vault asks (the YubiKey is touched where the session runs).
 
 **To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
@@ -136,12 +136,12 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
     chmod +x terminus-server-linux-x86_64
     ./terminus-server-linux-x86_64 install
 
-This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
+This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server vault 'aws-vault exec my-profile'` gives its sessions access to AWS. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
 
 **One main server**: make one computer the main one, best one that is always on, and add the others to it only: with **Add a Computer…** there, or `terminus-server add 'LINK'` with the link that `terminus-server pair` shows on each. Then pair every device with the main one: it reaches all the computers through it. The main server passes the connection on, and removing a device from it cuts the device off from all of them. While the main server is off, the sessions on the others go on, but can't be reached through it. `terminus-server computers` lists them, and `forget NAME` removes one.
 
 - Closing such a tab leaves the session as it is; **✕** in Running closes it. If the connection is lost, the session goes on there, and the tab catches up later.
-- The files stay there: names of files are no links here, and `/memory`, `/login` and what opens a terminal work only on the computer itself. A session you start from here has no AWS vault and no Terminus MCP.
+- The files stay there: names of files are no links here, and `/memory`, `/login` and what opens a terminal work only on the computer itself. A session you start from here gets the AWS vault that is set there, and no Terminus MCP.
 - A paired device can do what you can do there, commands too. The connection is encrypted (TLS), and each side knows the other by what they exchanged when they were paired. Only addresses of local networks and VPNs get an answer.
 - A firewall has to let the port in: 47821, or the one the Preferences show. With `ufw`: `sudo ufw allow from 192.168.0.0/16 to any port 47821 proto tcp`.
 

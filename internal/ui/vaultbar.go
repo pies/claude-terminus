@@ -14,6 +14,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 )
@@ -23,10 +24,7 @@ const endsSoon = 30 * time.Minute
 // --- which sessions use it -------------------------------------------------------------
 
 // vaultSettings are the app's; a project may have others.
-type vaultSettings struct {
-	Command string `json:"command"` // e.g. "aws-vault exec --prompt ykman work -- env X=1"
-	On      bool   `json:"on"`      // where a project doesn't say
-}
+type vaultSettings = server.VaultSettings
 
 // oldVaultSettings are Claude Terminal's.
 func oldVaultSettings() *vaultSettings {
@@ -35,7 +33,7 @@ func oldVaultSettings() *vaultSettings {
 		On      bool   `json:"launch_in_vault"`
 	}
 	claude.ReadJSON(filepath.Join(claude.ConfigHome(), "claude-terminal", "config.json"), &old)
-	return &vaultSettings{old.Command, old.On && old.Command != ""}
+	return &vaultSettings{Command: old.Command, On: old.On && old.Command != ""}
 }
 
 // setUpVaults runs once, at the start.
@@ -44,25 +42,14 @@ func (a *App) setUpVaults(s *vaultSettings) {
 		s = oldVaultSettings()
 	}
 	a.vault = s
-	queued := make(chan struct{}, 1)
-	server, err := vault.NewServer(filepath.Join(claude.StateHome(), "claude-terminus"), func() {
-		select {
-		case queued <- struct{}{}:
-			idle(func() { <-queued; a.showVaults() })
-		default:
-		}
-	})
-	if err != nil {
-		warn("no AWS Vault", err)
-		return
-	}
-	a.vaults = server
 	after(30_000, func() bool { a.showVaults(); return true })
 }
 
 // usedVault is the one that new sessions of this window use, or nil.
-func (w *Window) usedVault() *vault.Vault {
-	if w.app.vaults == nil {
+func (w *Window) usedVault() vaulter { return w.vault(keepRunning) }
+
+func (w *Window) vault(inServer bool) vaulter {
+	if w.app.vault == nil {
 		return nil
 	}
 	on, command := w.app.vault.On, w.app.vault.Command
@@ -77,13 +64,13 @@ func (w *Window) usedVault() *vault.Vault {
 	if !on {
 		return nil
 	}
-	return w.app.vaults.Vault(command)
+	return w.app.vaultFor(command, inServer)
 }
 
 // vaultChanged: sessions that use another one now start again once Claude is idle.
 func (a *App) vaultChanged() {
 	for c := range a.conversations() {
-		if c.pane != nil && c.proc != nil && c.vault != c.pane.win.usedVault() {
+		if c.pane != nil && c.proc != nil && c.computer == nil && c.vault != c.pane.win.vault(c.far != nil) {
 			c.relogin()
 		}
 	}
@@ -94,10 +81,23 @@ func (a *App) vaultChanged() {
 // env is for what runs in the conversation.
 func (c *Conversation) env() []string {
 	env := claude.AccountEnv(c.Account)
-	if c.vault != nil {
-		env = append(env, theApp.vaults.Env(c.vault)...)
+	return append(env, c.vaultEnv()...)
+}
+
+// vaultEnv is for a session whose vault is the app's own.
+func (c *Conversation) vaultEnv() []string {
+	if v, ok := c.vault.(*vault.Vault); ok {
+		return theApp.vaults.Env(v)
 	}
-	return env
+	return nil
+}
+
+// vaultCommand is for a session whose vault is the server's.
+func (c *Conversation) vaultCommand() string {
+	if v, ok := c.vault.(*farVault); ok {
+		return v.command
+	}
+	return ""
 }
 
 // terminusMCP is the Terminus MCP of the session: the To Do list of its project, and its task.
@@ -124,21 +124,19 @@ func (c *Conversation) terminusMCP() string {
 // it soon gives up.
 func (a *App) present() {
 	after(200, func() bool { // after the next window has become active
-		if a.vaults != nil {
-			a.vaults.SetPresent(slices.ContainsFunc(a.windows, func(w *Window) bool { return w.IsActive() }))
-		}
+		a.sayPresent(slices.ContainsFunc(a.windows, func(w *Window) bool { return w.IsActive() }))
 		return false
 	})
 }
 
 // showVaults updates the windows and the notifications.
 func (a *App) showVaults() {
-	if a.frozen || a.vaults == nil {
+	if a.frozen || a.vault == nil {
 		return
 	}
 	here := slices.ContainsFunc(a.windows, func(w *Window) bool { return w.IsActive() })
 	asks := false
-	seen := map[*vault.Vault]bool{}
+	seen := map[vaulter]bool{}
 	for _, w := range a.windows {
 		w.vaultBar.show()
 		w.showVaultButton()
@@ -170,7 +168,7 @@ func needsUser(st vault.Status) bool {
 }
 
 // warnVault says once that a session ends soon.
-func (a *App) warnVault(w *Window, v *vault.Vault, st vault.Status) {
+func (a *App) warnVault(w *Window, v vaulter, st vault.Status) {
 	left := time.Until(st.Until)
 	if soon := st.Ready && left > 0 && left < endsSoon; soon == a.vaultWarned[v] {
 		return
@@ -191,7 +189,7 @@ func (a *App) warnVault(w *Window, v *vault.Vault, st vault.Status) {
 type vaultBar struct {
 	*gtk.Revealer
 	win     *Window
-	v       *vault.Vault // the one it shows
+	v       vaulter // the one it shows
 	text    *gtk.Label
 	spinner *adw.Spinner
 	icon    *gtk.Image
@@ -268,7 +266,7 @@ func (b *vaultBar) unlock(f func()) {
 func (b *vaultBar) show() {
 	b.v = nil
 	var st vault.Status
-	look := func(v *vault.Vault) {
+	look := func(v vaulter) {
 		if v == nil || b.v != nil {
 			return
 		}
@@ -293,24 +291,27 @@ func (b *vaultBar) show() {
 		}
 		return
 	}
-	text, button := "", ""
+	text, button, on := "", "", ""
+	if place := vaultPlace(b.v); place != "" {
+		on = " on " + place
+	}
 	switch st.State {
 	case vault.Touch:
-		text = "Touch your YubiKey to give Claude access to AWS."
+		text = "Touch your YubiKey" + on + " to give Claude access to AWS."
 	case vault.Busy:
-		text = "Getting access to AWS…"
+		text = "Getting access to AWS" + on + "…"
 	case vault.Asking:
 		text, button = strings.TrimRight(st.Prompt, ": "), "Continue"
 		if strings.Contains(strings.ToLower(text), "passphrase") {
-			text, button = "Your AWS Vault passphrase. The app remembers it until you quit.", "Unlock"
+			text, button = "Your AWS Vault passphrase"+on+". It is kept in memory only, until Claude Terminus or its server ends.", "Unlock"
 			if st.Message != "" {
 				text = st.Message + ". Try again."
 			}
 		}
 	default:
-		text, button = "Claude needs access to AWS.", "Unlock"
+		text, button = "Claude needs access to AWS"+on+".", "Unlock"
 		if st.Message != "" {
-			text, button = "No access to AWS. "+strings.TrimRight(st.Message, ".")+".", "Try Again"
+			text, button = "No access to AWS"+on+". "+strings.TrimRight(st.Message, ".")+".", "Try Again"
 		}
 	}
 	b.text.SetText(text)
