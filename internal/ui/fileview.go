@@ -29,6 +29,7 @@ const maxMatches = 2000
 type fileView struct {
 	*gtk.Box
 	path, cwd string
+	key       string        // names the tab
 	from      *Conversation // whose tab it was opened from
 	pane      *pane
 	text      string
@@ -72,7 +73,7 @@ func newFileView(path, cwd string) *fileView {
 	if !code.Shown(path) {
 		return nil
 	}
-	f := &fileView{Box: vbox(0, "file-view"), path: path, cwd: cwd, match: -1, tags: map[string]*gtk.TextTag{},
+	f := &fileView{Box: vbox(0, "file-view"), path: path, cwd: cwd, key: newKey(), match: -1, tags: map[string]*gtk.TextTag{},
 		scroll: gtk.NewScrolledWindow(), view: newNumberedView(), page: adw.NewClamp(), doc: vbox(12, "file-document"),
 		status: label("", "dim-label", "caption"), search: gtk.NewSearchEntry(), source: gtk.NewToggleButtonWithLabel("Source")}
 
@@ -195,7 +196,7 @@ func (f *fileView) folder() string { return f.cwd }
 func (f *fileView) in() *pane      { return f.pane }
 func (f *fileView) leave()         { f.save(); f.pane = nil }
 func (f *fileView) state() tabState {
-	return tabState{File: f.path, Cwd: f.cwd}
+	return tabState{Key: f.key, File: f.path, Cwd: f.cwd}
 }
 
 func (f *fileView) enter(p *pane) {

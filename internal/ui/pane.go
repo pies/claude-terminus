@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -31,7 +32,7 @@ func (c *Conversation) state() tabState {
 	if c.computer != nil {
 		on = c.computer.id()
 	}
-	return tabState{Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
+	return tabState{Key: c.tabKey, Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
 		Color: c.S.Color, Effort: c.effort, NoThink: c.S.NoThinking, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
@@ -370,6 +371,7 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	}
 	if t.File != "" {
 		if f := newFileView(t.File, t.Cwd); f != nil {
+			f.key = cmp.Or(t.Key, f.key)
 			return p.put(f, at)
 		}
 		return nil
@@ -386,6 +388,7 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	}
 	c.icon, c.autoIcon, c.noIcon, c.iconSession = t.Icon, t.AutoIcon, t.NoIcon, t.IconFor
 	c.onlyMessages(t.Messages)
+	c.tabKey = cmp.Or(t.Key, c.tabKey)
 	c.S.Title, c.S.Color = t.Title, t.Color
 	c.effort, c.dirs, c.fork, c.at = t.Effort, t.Dirs, t.Fork, t.At
 	c.S.NoThinking = t.NoThink
@@ -472,7 +475,7 @@ func (p *pane) closePage(page *adw.TabPage) {
 	c, _ := t.(*Conversation)
 	finish := func(yes bool) {
 		if yes && t != nil {
-			if c == nil || !c.moved {
+			if c == nil || !c.moved && !c.replaced {
 				p.win.app.closedTab(t, p.view.PagePosition(page))
 			}
 			if f, ok := t.(*fileView); ok && page.Selected() && f.from != nil && f.from.pane == p {
@@ -482,7 +485,7 @@ func (p *pane) closePage(page *adw.TabPage) {
 		}
 		p.view.ClosePageFinish(page, yes)
 	}
-	if c != nil && c.Working() && c.computer == nil {
+	if c != nil && c.Working() && c.computer == nil && !p.win.app.sync.quiet {
 		p.win.confirm("Close this tab?", "Claude is still working here. You can open the session again later.", finish)
 		return
 	}

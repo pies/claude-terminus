@@ -105,6 +105,7 @@ func (l *link) arrived() {
 	l.overview()
 	l.present()
 	if l.way == nil {
+		l.getSpaces()
 		idle(theApp.listsMoved)
 	}
 	l.openLists()
@@ -131,6 +132,12 @@ func (l *link) renew(k *server.Client) {
 func (l *link) news(u *server.Update, o *server.Overview) {
 	if u != nil && u.List != nil {
 		idle(func() { l.listNews(u.List) })
+		return
+	}
+	if u != nil && u.Spaces != nil {
+		if l.way == nil {
+			idle(func() { theApp.takeSpaces(u.Spaces) })
+		}
 		return
 	}
 	if o != nil {

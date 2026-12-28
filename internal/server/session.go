@@ -78,6 +78,7 @@ type Session struct {
 	icon      *Icon
 	mcp       func(session string) string // its --mcp-config, if the to-do list is elsewhere
 	onTurn    func(session string)        // one ended
+	renamed   func(old, id string)        // it goes on with another ID
 	watchers  map[chan struct{}]bool
 }
 
@@ -122,7 +123,9 @@ func (h *Session) add(r *Row) *Row {
 // Changed is called by the claude.Session, too.
 func (h *Session) Changed() {
 	h.stateSeq = h.touch()
-	h.now.Store(h.s.ID)
+	if was, _ := h.now.Swap(h.s.ID).(string); was != "" && was != h.s.ID && h.renamed != nil {
+		go h.renamed(was, h.s.ID)
+	}
 	if n := [2]int{len(h.s.Commands), len(h.s.Models)}; n != h.picks {
 		h.picks, h.pickSeq = n, h.seq
 	}

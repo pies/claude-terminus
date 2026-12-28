@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/project"
 	"claude-terminus/internal/running"
 	"claude-terminus/internal/todo"
 )
@@ -127,8 +128,9 @@ type Update struct {
 	Choices *Choices `json:"choices,omitempty"`
 
 	// Or one of these is set, and nothing else:
-	List *ListNews `json:"-"` // news of a to-do list
-	Ask  *MCPCall  `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
+	List   *ListNews  `json:"-"` // news of a to-do list
+	Spaces *Workspace `json:"-"` // of the projects
+	Ask    *MCPCall   `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
 }
 
 // Overview is the open sessions, and the accounts' usage limits as far as they are known.
@@ -169,10 +171,12 @@ type Call struct {
 	Move     *Move             `json:"move,omitempty"`
 	Share    *ShareCall        `json:"share,omitempty"`
 	Shared   *SharedCall       `json:"shared,omitempty"`
-	Moving   *Moving           `json:"moving,omitempty"` // move-begin, move-in, move-out
-	Part     *Part             `json:"part,omitempty"`   // move-read, move-write
-	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
+	Moving   *Moving           `json:"moving,omitempty"`   // move-begin, move-in, move-out
+	Part     *Part             `json:"part,omitempty"`     // move-read, move-write
+	Space    *project.Space    `json:"space,omitempty"`    // space-put
+	Defaults *project.Defaults `json:"defaults,omitempty"` // space-defaults
+	Pid      int               `json:"pid,omitempty"`      // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -247,13 +251,15 @@ type Reply struct {
 	ID        int64              `json:"id,omitempty"`
 	Error     string             `json:"error,omitempty"`
 	Protocol  int                `json:"protocol,omitempty"`
-	Build     string             `json:"build,omitempty"`  // hello: the server's program
-	Vaults    bool               `json:"vaults,omitempty"` // hello: it has AWS Vault for its sessions
-	Icons     bool               `json:"icons,omitempty"`  // hello: it chooses and keeps their icons
-	Keeps     bool               `json:"keeps,omitempty"`  // hello: it keeps the to-do lists
-	Moves     bool               `json:"moves,omitempty"`  // hello: sessions can be moved from and to it
-	Hops      int                `json:"hops,omitempty"`   // hello: how many servers passed it on
-	Paired    *Paired            `json:"paired,omitempty"` // hello: with a pairing code
+	Build     string             `json:"build,omitempty"`    // hello: the server's program
+	Vaults    bool               `json:"vaults,omitempty"`   // hello: it has AWS Vault for its sessions
+	Icons     bool               `json:"icons,omitempty"`    // hello: it chooses and keeps their icons
+	Keeps     bool               `json:"keeps,omitempty"`    // hello: it keeps the to-do lists
+	Moves     bool               `json:"moves,omitempty"`    // hello: sessions can be moved from and to it
+	Projects  bool               `json:"projects,omitempty"` // hello: it keeps the projects
+	Spaces    *Workspace         `json:"spaces,omitempty"`   // news, after "spaces"; space-put: the one that was put
+	Hops      int                `json:"hops,omitempty"`     // hello: how many servers passed it on
+	Paired    *Paired            `json:"paired,omitempty"`   // hello: with a pairing code
 	Network   *Network           `json:"network,omitempty"`
 	Link      string             `json:"link,omitempty"` // to pair with
 	Key       string             `json:"key,omitempty"`  // open: names the session from now on

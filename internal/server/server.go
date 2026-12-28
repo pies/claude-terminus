@@ -39,6 +39,7 @@ type Server struct {
 	sharing vaultShare
 	icons   *iconStore
 	lists   *lists // nil: none
+	spaces  *spaces
 	main    *mainServer
 	sharer  *sharer
 
@@ -59,6 +60,7 @@ func New() *Server {
 	s.net = newNetwork(s, networkDir())
 	s.others = newComputers()
 	s.icons = newIconStore()
+	s.spaces = newSpaces()
 	s.main = newMainServer(s)
 	s.sharer = newSharer(s)
 	return s
@@ -179,6 +181,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
+	h.renamed = s.spaces.renamed
 	h.mcp = func(session string) string {
 		if s.main.name() == "" {
 			return ""
@@ -348,6 +351,7 @@ type conn struct {
 	// watched has, for each session the client watches, what ends that.
 	watched map[string]chan struct{}
 	follows chan struct{} // ends following the overview; nil if it doesn't
+	spaces  chan struct{} // the same for the projects
 	device  bool          // another one, not an app on this computer
 
 	listMu sync.Mutex
@@ -401,6 +405,9 @@ func (k *conn) serve(greeted func()) {
 		if k.follows != nil {
 			close(k.follows)
 		}
+		if k.spaces != nil {
+			close(k.spaces)
+		}
 		c.Close()
 		s.present(k, false)
 		k.leaveLists()
@@ -425,7 +432,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})
@@ -471,7 +478,7 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share":
+	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share", "space-drop":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -604,6 +611,14 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 			go k.s.follow(k.follows, func(o *Overview) error { return k.send(Reply{Overview: o}) })
 		}
 		return nil
+	case "spaces":
+		if k.spaces == nil {
+			k.spaces = make(chan struct{})
+			go k.s.spaces.follow(k.spaces, func(w *Workspace) error { return k.send(Reply{Spaces: w}) })
+		}
+		return nil
+	case "space-put", "space-drop", "space-defaults":
+		return k.spaceCall(c, r)
 	case "open":
 		r.Key, err = k.s.open(c.Open)
 		return err

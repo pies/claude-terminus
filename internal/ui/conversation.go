@@ -81,6 +81,8 @@ type Conversation struct {
 	computer     *computer // it runs on this other one (computers.go); nil: here
 	moved        bool      // its session is on another computer now, and another tab has it
 	goesOn       bool      // its session goes on in the server when this closes
+	replaced     bool      // its tab is made anew: another one takes its place
+	tabKey       string    // names its tab, also after /clear
 	placeAgain   bool      // the view moved while its rows were placed
 	unseen       bool      // something came below what is in view
 	down         *gtk.Button
@@ -134,7 +136,7 @@ var newMode = ""
 
 // NewConversation opens a session: an earlier one if resume, else a new one with this id.
 func NewConversation(id, cwd, account, model string, resume bool) *Conversation {
-	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, stick: true,
+	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, tabKey: newKey(), stick: true,
 		histI: -1, OnChange: func() {}, OnAttention: func(string) {}}
 	c.S = claude.NewSession(id, cwd, c)
 	c.S.OnLimits = func(limits []claude.Limit) {

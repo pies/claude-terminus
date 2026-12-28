@@ -10,6 +10,7 @@
 - **The same skills and settings on all computers.** CLAUDE.md, skills, hooks, plugins, MCP servers, settings and memory: turn it on in Preferences > Server. You choose where two differ.
 - **To Do and New go on with the app closed.** The main server keeps them up to date. Sessions on your other computers work with the same list.
 - **To-do checks run in auto mode.** They no longer wait for hours for a permission. None starts by itself while the server waits to restart.
+- **The server keeps your projects.** With their tabs and unsent prompts, so that every app you connect shows the same.
 - **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.
 - **Choose your own shortcuts.** They are in the new tabs of Preferences, and the same on all your paired computers.

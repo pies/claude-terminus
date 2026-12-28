@@ -74,33 +74,10 @@ type App struct {
 	link           link                // to the server
 	computers      []*computer         // others, whose sessions can be used here
 	icons          tabIcons            // Claude chooses tabs' icons
+	sync           spaceSync           // the projects, with the server
 }
 
-// tabState is a conversation, or a file if that is set.
-type tabState struct {
-	Todo     bool     `json:"todo,omitempty"`
-	Icon     string   `json:"icon,omitempty"`
-	AutoIcon bool     `json:"autoIcon,omitempty"` // Claude chooses it
-	NoIcon   bool     `json:"noIcon,omitempty"`   // the user wants none
-	IconFor  string   `json:"iconFor,omitempty"`  // the conversation Claude chose it for
-	Messages bool     `json:"messages,omitempty"` // only the messages: the tool calls are hidden
-	Draft    string   `json:"draft,omitempty"`    // in the prompt
-	Pictures []string `json:"pictures,omitempty"` // of the prompt: files in drafts/
-	ID       string   `json:"id,omitempty"`
-	Computer string   `json:"computer,omitempty"` // another one that it runs on
-	File     string   `json:"file,omitempty"`
-	Cwd      string   `json:"cwd"`
-	Account  string   `json:"account,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Mode     string   `json:"mode,omitempty"`
-	Title    string   `json:"title,omitempty"`
-	Color    string   `json:"color,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
-	NoThink  bool     `json:"noThinking,omitempty"`
-	Dirs     []string `json:"dirs,omitempty"`
-	Fork     string   `json:"fork,omitempty"` // until the session has a transcript of its own
-	At       string   `json:"at,omitempty"`
-}
+type tabState = project.Tab
 
 type windowState struct {
 	ID         string           `json:"id,omitempty"`
@@ -139,6 +116,7 @@ type state struct {
 	Active    string         `json:"active,omitempty"`     // the window in use last, by its ID
 	Closed    []windowState  `json:"closed,omitempty"`     // projects
 	Tabs      []closedTab    `json:"closedTabs,omitempty"` // closed tabs, for Ctrl+Shift+T
+	Sync      *syncState     `json:"sync,omitempty"`
 }
 
 func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
@@ -185,6 +163,10 @@ func (a *App) Show() *Window {
 		a.setUpVaults(st.Vault)
 		a.closedTabs = st.Tabs
 		a.closed = slices.DeleteFunc(st.Closed, func(ws windowState) bool { return ws.Project == nil })
+		for i := range a.closed {
+			a.closed[i].named()
+		}
+		a.sync.load(st.Sync)
 		a.style.Family = st.Font
 		if st.FontSize > 0 {
 			a.style.Size = st.FontSize
@@ -213,6 +195,9 @@ func (a *App) Show() *Window {
 			for _, ws := range open {
 				a.newWindow().restore(ws)
 			}
+			for i := range closed {
+				closed[i].named()
+			}
 			a.closed = append(a.closed, closed...)
 			a.imported = true
 			a.Save()
@@ -229,6 +214,9 @@ func (a *App) Show() *Window {
 	}
 	w.Present()
 	if first {
+		if keepRunning {
+			go a.link.to() // also without a tab: the projects can have changed
+		}
 		a.readUsage()
 		a.watchProgram()
 		a.watchClaude()
@@ -407,13 +395,8 @@ func (a *App) saveNow() {
 		a.Save()
 		return
 	}
-	st := state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Keep: keepSetting, Imported: a.imported, Checked: a.checked, Seen: a.seen}
-	for _, w := range a.windows {
-		st.Windows = append(st.Windows, w.state())
-	}
-	if w := a.active(); w != nil {
-		st.Active = w.id
-	}
+	st := a.state()
+	defer a.sendSpaces(st)
 	data, err := json.MarshalIndent(st, "", " ")
 	if err != nil || string(data) == string(a.saved) {
 		return
@@ -431,6 +414,18 @@ func (a *App) saveNow() {
 			os.Remove(filepath.Join(dir, f.Name()))
 		}
 	}
+}
+
+// state is all that is kept for the next start.
+func (a *App) state() *state {
+	st := &state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Keep: keepSetting, Imported: a.imported, Checked: a.checked, Seen: a.seen, Sync: a.sync.state()}
+	for _, w := range a.windows {
+		st.Windows = append(st.Windows, w.state())
+	}
+	if w := a.active(); w != nil {
+		st.Active = w.id
+	}
+	return st
 }
 
 func draftsDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "drafts") }

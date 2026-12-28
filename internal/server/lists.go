@@ -129,7 +129,7 @@ func (s *Server) startLists() {
 		saved = []ListFor{{}}
 	}
 	for _, f := range saved {
-		if c := f.config(); c.Target != "" && f.wanted(c.Target) {
+		if c := f.config(); c.Target != "" && s.wanted(f, c.Target) {
 			if _, err := ls.open(f); err != nil {
 				slog.Warn("a to-do list was not opened", "error", err)
 			}
@@ -138,24 +138,45 @@ func (s *Server) startLists() {
 }
 
 // wanted: the list is still one of the app's, or of an open project's.
-func (f ListFor) wanted(target string) bool {
+func (s *Server) wanted(f ListFor, target string) bool {
 	if f.File == "" {
 		return todo.LoadConfig().Target == target
 	}
-	var st struct {
-		Windows []struct {
-			Project *project.Project `json:"project"`
-		} `json:"windows"`
-	}
-	appState(&st)
-	for _, w := range st.Windows {
-		if p := w.Project; p != nil && p.Todo != "" {
+	open, _ := s.projects()
+	for _, p := range open {
+		if p.Todo != "" {
 			if _, t := todo.Files(p.Todo); t == target {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// projects are those that are open in the app, and the closed ones. Before an app has said which
+// there are (spaces.go), they are as it saved them.
+func (s *Server) projects() (open, closed []*project.Project) {
+	if open, closed, known := s.spaces.projects(); known {
+		return open, closed
+	}
+	type window struct {
+		Project *project.Project `json:"project"`
+	}
+	var st struct {
+		Windows []window `json:"windows"`
+		Closed  []window `json:"closed"`
+	}
+	appState(&st)
+	for i, w := range append(st.Windows, st.Closed...) {
+		switch {
+		case w.Project == nil:
+		case i < len(st.Windows):
+			open = append(open, w.Project)
+		default:
+			closed = append(closed, w.Project)
+		}
+	}
+	return open, closed
 }
 
 func (ls *lists) find(id string) *list {
@@ -339,7 +360,7 @@ func (l *list) run() {
 
 // look does what is due: updates, checks, and what a time has come for.
 func (l *list) look() {
-	if len(l.watchers) == 0 && (!listsHere() || time.Since(l.unwatched) > listUnused && !l.wish().wanted(l.t.Target)) {
+	if len(l.watchers) == 0 && (!listsHere() || time.Since(l.unwatched) > listUnused && !l.of.s.wanted(l.wish(), l.t.Target)) {
 		go l.of.drop(l)
 		return
 	}
@@ -373,20 +394,9 @@ func (l *list) happened(e todo.Event) {
 
 // scope are the sessions that count for the list.
 func (l *list) scope() todo.Scope {
-	type window struct {
-		Project *project.Project `json:"project"`
-	}
-	var st struct {
-		Windows []window `json:"windows"`
-		Closed  []window `json:"closed"`
-	}
-	appState(&st)
+	open, closed := l.of.s.projects()
 	s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
-	for _, w := range append(st.Windows, st.Closed...) {
-		p := w.Project
-		if p == nil {
-			continue
-		}
+	for _, p := range append(open, closed...) {
 		c := ListFor{Project: p.Name, Folder: p.Folder, File: p.Todo}.config()
 		mine := c.Target == l.t.Target && (c.Project != "" || c.IsWork(p.Folder))
 		for _, id := range p.Sessions {

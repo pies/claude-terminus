@@ -11,16 +11,17 @@ import (
 
 // Client is an app's connection to a server.
 type Client struct {
-	c       net.Conn
-	mu      sync.Mutex
-	nextID  int64
-	waiting map[int64]chan *Reply
-	err     error
-	Build   string // the server's program
-	Vaults  bool   // it has AWS Vault for its sessions
-	Icons   bool   // it chooses and keeps their icons
-	Lists   bool   // it keeps the to-do lists
-	Moves   bool   // sessions can be moved from and to it
+	c        net.Conn
+	mu       sync.Mutex
+	nextID   int64
+	waiting  map[int64]chan *Reply
+	err      error
+	Build    string // the server's program
+	Vaults   bool   // it has AWS Vault for its sessions
+	Icons    bool   // it chooses and keeps their icons
+	Lists    bool   // it keeps the to-do lists
+	Moves    bool   // sessions can be moved from and to it
+	Projects bool   // it keeps the projects
 }
 
 // ErrLost: what was asked for may have been done or not.
@@ -63,6 +64,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(&Update{List: r.List}, nil)
 				continue
 			}
+			if r.Spaces != nil && r.ID == 0 {
+				onNews(&Update{Spaces: r.Spaces}, nil)
+				continue
+			}
 			if r.Ask != nil {
 				onNews(&Update{Ask: r.Ask}, nil)
 				continue
@@ -94,7 +99,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves
+	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects
 	return k, r, nil
 }
 
