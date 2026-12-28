@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 const id = "11111111-2222-3333-4444-555555555555"
@@ -162,7 +162,12 @@ func eventually(t *testing.T, what string, f func() bool) {
 func shows(t *testing.T, want string, all ...*device) {
 	t.Helper()
 	for i, d := range all {
-		eventually(t, fmt.Sprintf("device %d shows\n%s\nbut\n%s", i, want, d.text()), func() bool { return d.text() == want })
+		for n := 0; d.text() != want; n++ {
+			if n == 2000 {
+				t.Fatalf("device %d never shows\n%s\nbut\n%s", i, want, d.text())
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 }
 

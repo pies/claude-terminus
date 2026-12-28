@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Keys are the shortcuts that the user changed in the app, by action. The server keeps them, so that
@@ -24,7 +24,7 @@ type keyStore struct {
 }
 
 func newKeyStore() *keyStore {
-	return &keyStore{file: filepath.Join(claude.StateHome(), "claude-terminus", "keys.json")}
+	return &keyStore{file: filepath.Join(claude.StateHome(), "terminus", "keys.json")}
 }
 
 func (s *keyStore) read() Keys {

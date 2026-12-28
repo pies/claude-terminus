@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Claude on another computer uses the login that the main server lends, for as long as it does.

@@ -9,9 +9,9 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/todo"
 )
 
 // A project is a window with a name. Closing it keeps its tabs, to open it again later.

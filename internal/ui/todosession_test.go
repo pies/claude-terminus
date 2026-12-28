@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 func texts(items []*todo.Item) string {

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/vault"
 )
 
 func (s *station) vaultsOn(t *testing.T) {
@@ -63,7 +63,7 @@ func TestSharedVault(t *testing.T) {
 	k := desk.enter(t)
 	desk.vaultsOn(t)
 	settings := `{"aws_vault":{"command":"` + command + `","on":true},"windows":[{"project":{"name":"P","folder":"` + plain + `","vault":false}}]}`
-	os.WriteFile(filepath.Join(desk.dir, "claude-terminus", "state.json"), []byte(settings), 0o600)
+	os.WriteFile(filepath.Join(desk.dir, "terminus", "state.json"), []byte(settings), 0o600)
 	ask(t, k, Call{Do: "add-computer", Text: link, Work: true})
 	hold := func() (stop func()) {
 		done := make(chan struct{})
@@ -143,7 +143,7 @@ func TestSharedVault(t *testing.T) {
 
 	// Turned off on the desk, it is off in the attic: the session starts again without it.
 	n := len(attic.f.starts())
-	os.WriteFile(filepath.Join(desk.dir, "claude-terminus", "state.json"), []byte(strings.Replace(settings, `"on":true`, `"on":false`, 1)), 0o600)
+	os.WriteFile(filepath.Join(desk.dir, "terminus", "state.json"), []byte(strings.Replace(settings, `"on":true`, `"on":false`, 1)), 0o600)
 	eventually(t, "the session starts again", func() bool { return len(attic.f.starts()) > n })
 	if o := attic.f.starts()[n]; o.SessionID != sid || slices.ContainsFunc(o.Env, func(e string) bool { return strings.HasPrefix(e, "AWS_") }) {
 		t.Errorf("%s %q", o.SessionID, o.Env)

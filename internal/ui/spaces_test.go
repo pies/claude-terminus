@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/server"
+	"terminus/internal/project"
+	"terminus/internal/server"
 )
 
 func keyed(text string) (out []tabState) {

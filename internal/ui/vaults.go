@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/vault"
+	"terminus/internal/server"
+	"terminus/internal/vault"
 )
 
 // AWS Vault runs in the servers, for their sessions (internal/server/vaults.go), and what aws-vault

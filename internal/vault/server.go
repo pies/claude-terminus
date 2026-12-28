@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Patience is how long a request waits for the user.

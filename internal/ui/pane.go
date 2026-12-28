@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // tab is what can be in a pane: a conversation or a file.

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // Joining a main server from a terminal, and allowing it there (internal/server/join.go).

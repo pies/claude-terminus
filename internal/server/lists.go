@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/service"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/service"
+	"terminus/internal/todo"
 )
 
 // To-do lists (with New, their feed). The server keeps them up to date, with the app open or not:
@@ -102,12 +102,12 @@ type listWatcher struct {
 func ListID(target string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(target)))[:12] }
 
 func appState(v any) (there bool) {
-	return claude.ReadJSON(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), v)
+	return claude.ReadJSON(filepath.Join(claude.StateHome(), "terminus", "state.json"), v)
 }
 
 // startLists is for a server that runs as a program: it goes on with the lists it had.
 func (s *Server) startLists() {
-	ls := &lists{s: s, file: filepath.Join(claude.StateHome(), "claude-terminus", "lists.json"), all: map[string]*list{}}
+	ls := &lists{s: s, file: filepath.Join(claude.StateHome(), "terminus", "lists.json"), all: map[string]*list{}}
 	s.lists = ls
 	if s.main.name() != "" {
 		return

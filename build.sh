@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build ./claude-terminus. The first build compiles the GTK bindings, which takes a while.
+# Build ./terminus. The first build compiles the GTK bindings, which takes a while.
 set -eu
 cd "$(dirname "$0")"
 if ! pkg-config --exists gtk4; then

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Claude's memory of a project is in a folder named after the project's path:

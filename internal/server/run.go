@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Build tells one build of the program from another.

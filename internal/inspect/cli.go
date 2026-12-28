@@ -22,7 +22,7 @@ const usage = `terminus debug [command]: what the running app uses memory and CP
   gtk [times]    what the window's thread does now, in GTK too, a few times (3); needs gdb.
                  The window stands still for a second or two each time.
 
-Freezes and the memory of each hour are also in the log, ~/.local/state/claude-terminus/reports/log.
+Freezes and the memory of each hour are also in the log, ~/.local/state/terminus/reports/log.
 `
 
 // CLI asks the app that runs, and prints its answer.

@@ -17,8 +17,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/server"
 )
 
 // command is a / command that the app runs: Claude Code has it only in its terminal view, or

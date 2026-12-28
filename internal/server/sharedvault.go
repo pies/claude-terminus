@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/vault"
 )
 
 // AWS Vault is the main server's, for the sessions on all computers, so that one login is enough. It
@@ -63,7 +63,7 @@ func inFolder(parent, folder string) bool {
 }
 
 func sharedVaultFile() string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "main-vault.json")
+	return filepath.Join(claude.StateHome(), "terminus", "main-vault.json")
 }
 
 // LentVault is what sessions in a folder use if AWS Vault is the main server's, whose name is keeper;

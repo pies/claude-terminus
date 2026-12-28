@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Config says what a list is made from.
@@ -44,7 +44,7 @@ type Config struct {
 	Import       string  `json:"import"` // its state, to go on from
 }
 
-func configFile() string { return filepath.Join(claude.ConfigHome(), "claude-terminus", "todo.json") }
+func configFile() string { return filepath.Join(claude.ConfigHome(), "terminus", "todo.json") }
 
 // ownList names the app's list when the settings don't. (Those from before the list was apart from
 // the user's notes do: its name was a file next to them.)

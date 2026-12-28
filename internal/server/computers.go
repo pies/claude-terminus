@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Other computers. An app is paired with one server only, the main one: that one is paired with the
@@ -39,7 +39,7 @@ type computers struct {
 const askAgain = 10 * time.Second
 
 func computersFile() string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "computers.json")
+	return filepath.Join(claude.StateHome(), "terminus", "computers.json")
 }
 
 func newComputers() *computers {

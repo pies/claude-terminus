@@ -8,8 +8,8 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 // To-do lists (with New), which the server keeps (internal/server/lists.go). The app has a copy of each, and sends what the user does to it.

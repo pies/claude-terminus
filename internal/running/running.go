@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // The apps a session runs in, besides the names of terminals and editors.
@@ -275,7 +275,7 @@ func appOf(f *file, all map[int]*process, sessions map[int]*Session) (app, in st
 		if s := sessions[p.pid]; s != nil {
 			return Nested, s.Name
 		}
-		if p.name == "claude-terminus" || p.pid == os.Getpid() || p.name == own() {
+		if p.name == "terminus" || p.name == "claude-terminus" || p.pid == os.Getpid() || p.name == own() {
 			if args := arguments(p.pid); len(args) > 1 && args[1] == "serve" {
 				return Server, ""
 			}

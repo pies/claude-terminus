@@ -4,7 +4,7 @@ import (
 	"errors"
 	"sync"
 
-	"claude-terminus/internal/running"
+	"terminus/internal/running"
 )
 
 // runs are the Claude sessions that run on this computer, whatever app they are in: for clients on

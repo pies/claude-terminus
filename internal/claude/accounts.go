@@ -19,7 +19,7 @@ var (
 	mainDir     = filepath.Join(Home, ".claude")
 	mainFile    = filepath.Join(Home, ".claude.json")
 	ProjectsDir = filepath.Join(mainDir, "projects")
-	accountsDir = filepath.Join(DataHome(), "claude-terminus", "accounts")
+	accountsDir = filepath.Join(DataHome(), "terminus", "accounts")
 )
 
 func xdg(name, fallback string) string {

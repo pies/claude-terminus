@@ -11,8 +11,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/skip2/go-qrcode"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/server"
 )
 
 // Other devices on the local network can use this computer's sessions (internal/server/network.go):

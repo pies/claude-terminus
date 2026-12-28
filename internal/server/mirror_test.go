@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // screen keeps what a Mirror shows, as a window would.

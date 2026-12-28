@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // aClaude stands in for an installed Claude Code. "claude update" installs next.

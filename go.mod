@@ -1,4 +1,4 @@
-module claude-terminus
+module terminus
 
 go 1.27.3
 

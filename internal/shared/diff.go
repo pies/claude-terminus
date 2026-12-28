@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Diff is what differs between an item here and there, file by file: "-" is only here, "+" only there.

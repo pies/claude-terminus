@@ -6,7 +6,7 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 // The To Do list by what's next, in place of by area: the tasks of all themes together, in

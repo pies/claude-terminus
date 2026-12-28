@@ -5,7 +5,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // shellRow is a ! command and its output. While it runs there is a line to type answers in.

@@ -12,10 +12,10 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/running"
+	"terminus/internal/server"
 )
 
 // The Running tool window (tools.go), at the right's lower half unless moved: every Claude session

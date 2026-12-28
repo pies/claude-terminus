@@ -124,7 +124,7 @@ func inApp(stacks string) string {
 		if _, name, ok := strings.Cut(line, "._Cfunc_"); ok && c == "" && len(ours) == 0 {
 			c = name
 		}
-		if name, ok := strings.CutPrefix(line, "claude-terminus/internal/"); ok && len(ours) < 6 {
+		if name, ok := strings.CutPrefix(line, "terminus/internal/"); ok && len(ours) < 6 {
 			ours = append(ours, name)
 		}
 	}

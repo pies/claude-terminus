@@ -7,8 +7,8 @@ import (
 	"syscall"
 	"time"
 
-	"claude-terminus/internal/tty"
 	"github.com/creack/pty"
+	"terminus/internal/tty"
 )
 
 // Columns is the width that commands see.

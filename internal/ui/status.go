@@ -11,8 +11,8 @@ import (
 
 // The tabs' states on D-Bus, for the GNOME top bar extension (as Claude Terminal has them).
 const (
-	statusPath  = "/local/pies/ClaudeTerminus/Status"
-	statusIface = "local.pies.ClaudeTerminus.Status"
+	statusPath  = "/local/pies/Terminus/Status"
+	statusIface = "local.pies.Terminus.Status"
 	statusXML   = `<node><interface name="` + statusIface + `">
 <method name="GetSessions"><arg type="s" name="json" direction="out"/></method>
 <method name="Focus"><arg type="s" name="session_id" direction="in"/><arg type="s" name="window_title" direction="out"/></method>

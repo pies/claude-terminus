@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	issues    = "https://github.com/pies/claude-terminus/issues/new"
+	issues    = "https://github.com/pies/terminus/issues/new"
 	maxLink   = 7500 // GitHub refuses longer ones
 	maxShared = 12000
 )
@@ -17,7 +17,7 @@ const (
 var (
 	goroutine = regexp.MustCompile(`(?m)^goroutine \d+ .*\[`)
 	homePath  = regexp.MustCompile(`~(/[^\s:"'(),]+)+`)
-	source    = regexp.MustCompile(`/[^\s:"']*/(claude-terminus/(?:internal/|main\.go))`)
+	source    = regexp.MustCompile(`/[^\s:"']*/(terminus/(?:internal/|main\.go))`)
 	modules   = regexp.MustCompile(`/[^\s:"']*/pkg/mod/`)
 	account   = regexp.MustCompile(`(^|[\s<>"'(:=,])[\w.+-]+@[\w-]+\.[\w.-]+`) // not a module's version
 )

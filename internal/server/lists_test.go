@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
 )
 
 // listHolder is a client with a copy of a list, as an app has it.
@@ -83,8 +83,8 @@ func withListFile(t *testing.T, text string) {
 	t.Cleanup(func() { claude.Home = home })
 	target := filepath.Join(dir, "todo-claude.md")
 	os.WriteFile(target, []byte(text), 0o600)
-	os.MkdirAll(filepath.Join(dir, "claude-terminus"), 0o700)
-	if err := writeJSON(filepath.Join(dir, "claude-terminus", "todo.json"), map[string]string{
+	os.MkdirAll(filepath.Join(dir, "terminus"), 0o700)
+	if err := writeJSON(filepath.Join(dir, "terminus", "todo.json"), map[string]string{
 		"source": filepath.Join(dir, "todo.md"), "target": target}); err != nil {
 		t.Fatal(err)
 	}
@@ -198,8 +198,8 @@ func TestListsOfApp(t *testing.T) {
 	own := filepath.Join(dir, "shop.md")
 	os.WriteFile(filepath.Join(dir, "shop-claude.md"), []byte("- Of the shop\n"), 0o600)
 	state := func(text string) {
-		os.MkdirAll(filepath.Join(claude.StateHome(), "claude-terminus"), 0o700)
-		os.WriteFile(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), []byte(text), 0o600)
+		os.MkdirAll(filepath.Join(claude.StateHome(), "terminus"), 0o700)
+		os.WriteFile(filepath.Join(claude.StateHome(), "terminus", "state.json"), []byte(text), 0o600)
 	}
 	open := `{"windows":[{"project":{"name":"Shop","folder":"/","todo":"` + own + `","sessions":["s1"]}}]}`
 	state(open)

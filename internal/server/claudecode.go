@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Updates of Claude Code. Each server looks whether a newer one is out, installs it when a client

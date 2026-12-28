@@ -12,7 +12,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // A conversation that was just read comes in by parts: all of it must be there after, with

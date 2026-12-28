@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
+	"terminus/internal/vault"
 )
 
 // There is one to-do list, on the main server: the one that the other computers were added to. It
@@ -75,7 +75,7 @@ type savedMain struct {
 }
 
 func mainFile() string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "main-server.json")
+	return filepath.Join(claude.StateHome(), "terminus", "main-server.json")
 }
 
 func newMainServer(s *Server) *mainServer {

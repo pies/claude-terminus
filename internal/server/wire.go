@@ -12,10 +12,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/running"
+	"terminus/internal/todo"
 )
 
 // Protocol is the version of what is sent. A client and a server of different ones don't talk.

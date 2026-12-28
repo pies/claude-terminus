@@ -9,8 +9,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
 )
 
 // Working on a task: the message a session for it starts with, the composer for one, and where

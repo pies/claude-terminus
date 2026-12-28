@@ -16,8 +16,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/bugs"
-	"claude-terminus/internal/claude"
+	"terminus/internal/bugs"
+	"terminus/internal/claude"
 )
 
 // idle runs f in the main loop, soon. An error in it is reported, and the app goes on.
@@ -38,7 +38,7 @@ func after(ms uint, f func() bool) {
 
 // watchBugs runs once, before anything that could go wrong.
 func (a *App) watchBugs() {
-	a.problems = bugs.Start(filepath.Join(claude.StateHome(), "claude-terminus", "reports"), versions(), program,
+	a.problems = bugs.Start(filepath.Join(claude.StateHome(), "terminus", "reports"), versions(), program,
 		func(r *bugs.Report) { glib.IdleAdd(func() { a.showProblem(r) }) })
 	after(3000, func() bool { bugs.Alive(); return true })
 	bugs.Paused = menuOpen
@@ -125,7 +125,7 @@ func versions() string {
 // sourceFolder is the app's, if it runs from there.
 func sourceFolder() string {
 	folder := filepath.Dir(program)
-	if data, err := os.ReadFile(filepath.Join(folder, "go.mod")); err != nil || !strings.HasPrefix(string(data), "module claude-terminus") {
+	if data, err := os.ReadFile(filepath.Join(folder, "go.mod")); err != nil || !strings.HasPrefix(string(data), "module terminus") {
 		return ""
 	}
 	return folder

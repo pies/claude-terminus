@@ -1,6 +1,6 @@
 // Terminus-server runs Claude sessions without a window, for the apps that connect to it. It needs
 // no GTK: with it alone, a computer without the desktop app is set up and paired from a terminal.
-// On a computer with the desktop app, "claude-terminus serve" is the same server.
+// On a computer with the desktop app, "terminus serve" is the same server.
 package main
 
 import (
@@ -19,12 +19,12 @@ import (
 
 	"github.com/skip2/go-qrcode"
 
-	"claude-terminus/internal/bugs"
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/service"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
+	"terminus/internal/bugs"
+	"terminus/internal/claude"
+	"terminus/internal/server"
+	"terminus/internal/service"
+	"terminus/internal/todo"
+	"terminus/internal/vault"
 )
 
 const usage = `terminus-server runs sessions on this computer for Terminus on another one.
@@ -60,6 +60,7 @@ func main() {
 		fmt.Print(usage)
 		os.Exit(2)
 	}
+	claude.MoveFolders()
 	cwd, _ := os.Getwd()
 	switch words[0] {
 	case "serve":
@@ -571,6 +572,6 @@ func claudeCode(out io.Writer, what string) error {
 }
 
 func appHere() bool {
-	_, err := os.Stat(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"))
+	_, err := os.Stat(filepath.Join(claude.StateHome(), "terminus", "state.json"))
 	return err == nil
 }

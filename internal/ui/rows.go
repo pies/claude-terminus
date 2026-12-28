@@ -18,8 +18,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/markdown"
+	"terminus/internal/claude"
+	"terminus/internal/markdown"
 )
 
 const maxLines = 400 // of a result or diff shown before "… more"

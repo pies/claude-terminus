@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 func TestGroupThemes(t *testing.T) {

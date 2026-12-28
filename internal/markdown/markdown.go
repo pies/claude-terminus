@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"claude-terminus/internal/paths"
+	"terminus/internal/paths"
 )
 
 type Kind int

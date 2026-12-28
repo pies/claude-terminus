@@ -1,12 +1,12 @@
 package ui
 
 import (
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
 	"cmp"
 	"slices"
 	"strings"
+	"terminus/internal/server"
+	"terminus/internal/todo"
+	"terminus/internal/vault"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"

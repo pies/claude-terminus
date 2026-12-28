@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Link is what a new device needs to pair: it is shown as a QR code.

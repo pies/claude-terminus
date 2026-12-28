@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/running"
+	"terminus/internal/project"
+	"terminus/internal/running"
 )
 
 func TestRunningTexts(t *testing.T) {

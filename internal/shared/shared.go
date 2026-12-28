@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 const (
@@ -95,7 +95,7 @@ func Here() *Store {
 	if d := os.Getenv("TERMINUS_SHARED_DIR"); d != "" { // to try it without touching one's own
 		return &Store{Dir: d, apart: true, Home: claude.Home, Before: filepath.Join(d, "before")}
 	}
-	return &Store{Dir: dir, Folders: usedFolders, Home: claude.Home, Before: filepath.Join(claude.StateHome(), "claude-terminus", "shared-before")}
+	return &Store{Dir: dir, Folders: usedFolders, Home: claude.Home, Before: filepath.Join(claude.StateHome(), "terminus", "shared-before")}
 }
 
 func own(kind, name string) bool {

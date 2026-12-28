@@ -6,7 +6,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 // A task of the To Do list, with its subtasks, or a theme, with its tasks, can be dragged onto

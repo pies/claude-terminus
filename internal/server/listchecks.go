@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
 )
 
 // The sessions that check a to-do list's tasks: whether one is done, whether what it waits for

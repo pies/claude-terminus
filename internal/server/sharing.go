@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/shared"
+	"terminus/internal/claude"
+	"terminus/internal/shared"
 )
 
 // The skills, CLAUDE.md, hooks and settings of Claude Code are the same on all computers, for those
@@ -93,7 +93,7 @@ type sharedWith struct {
 }
 
 func newSharer(s *Server) *sharer {
-	x := &sharer{s: s, store: shared.Here(), file: filepath.Join(claude.StateHome(), "claude-terminus", "sharing.json"),
+	x := &sharer{s: s, store: shared.Here(), file: filepath.Join(claude.StateHome(), "terminus", "sharing.json"),
 		on: map[string]*sharedWith{}, now: map[string]*Sharing{}, links: map[string]*Client{}, wake: map[string]chan struct{}{}, fails: map[string]failure{}}
 	claude.ReadJSON(x.file, &x.on)
 	for id, w := range x.on {

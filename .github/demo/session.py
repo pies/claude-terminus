@@ -50,7 +50,7 @@ func Bake() { stop() }
 d = os.path.join(home, ".claude", "projects", cwd.replace("/", "-").replace(".", "-"))
 os.makedirs(d, exist_ok=True)
 open(os.path.join(d, sid + ".jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in rows))
-state = os.path.join(home, ".local", "state", "claude-terminus")
+state = os.path.join(home, ".local", "state", "terminus")
 os.makedirs(state, exist_ok=True)
 json.dump({"checked": True, "imported": True, "windows": [{"id": "a", "width": 1100, "height": 760, "layout": {
     "tabs": [{"id": sid, "cwd": cwd, "model": "opus", "mode": "default", "title": "Oven never stops", "color": "orange"}],

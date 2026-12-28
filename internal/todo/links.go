@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // A task's session: the last one started for it from the list. The Terminus MCP gives that
@@ -98,7 +98,7 @@ func (t *Compiler) TaskSessionIdle(session string) {
 		said, err := t.quick(taskPrompt, message)
 		t.Post(func() {
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "claude-terminus: To Do task update:", err)
+				fmt.Fprintln(os.Stderr, "terminus: To Do task update:", err)
 				return
 			}
 			t.setDetails(session, id, it.Text, said)

@@ -117,9 +117,9 @@ func (h *handler) write(text string) {
 func ours(stack string) string {
 	var out []string
 	for _, l := range strings.Split(stack, "\n") {
-		if strings.HasPrefix(l, "\t") && strings.Contains(l, "claude-terminus/") && !strings.Contains(l, "internal/bugs/") {
+		if strings.HasPrefix(l, "\t") && strings.Contains(l, "terminus/") && !strings.Contains(l, "internal/bugs/") {
 			l, _, _ = strings.Cut(strings.TrimSpace(l), " ")
-			out = append(out, "    at "+l[strings.LastIndex(l, "claude-terminus/")+len("claude-terminus/"):])
+			out = append(out, "    at "+l[strings.LastIndex(l, "terminus/")+len("terminus/"):])
 		}
 	}
 	return strings.Join(out, "\n")

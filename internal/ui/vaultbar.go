@@ -11,10 +11,10 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/server"
+	"terminus/internal/todo"
+	"terminus/internal/vault"
 )
 
 const endsSoon = 30 * time.Minute
@@ -369,7 +369,7 @@ func (w *Window) vaultPopover() *gtk.Popover {
 	log := gtk.NewButtonWithLabel("Show the Log")
 	log.ConnectClicked(func() {
 		pop.Popdown()
-		openPath(filepath.Join(claude.StateHome(), "claude-terminus", "aws-vault.log"), 0, w)
+		openPath(filepath.Join(claude.StateHome(), "terminus", "aws-vault.log"), 0, w)
 	})
 	buttons.Append(log)
 	box.Append(buttons)

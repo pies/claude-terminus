@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 func TestTaskSessionIdle(t *testing.T) {
@@ -17,9 +17,9 @@ func TestTaskSessionIdle(t *testing.T) {
 	old := claude.ProjectsDir
 	claude.ProjectsDir = filepath.Join(dir, "projects")
 	defer func() { claude.ProjectsDir = old }()
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	os.MkdirAll(filepath.Join(dir, "config", "terminus"), 0o700)
 	target := filepath.Join(dir, "notes-claude.md")
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "config", "terminus", "todo.json"), []byte(`{"target":"`+target+`","source":"`+filepath.Join(dir, "notes.md")+`"}`), 0o600)
 	os.WriteFile(target, []byte("- Shop\n  - Call the bakery | not called yet - ABC-7\n"), 0o644)
 	c := NewCompiler(LoadConfig())
 	posted := make(chan bool, 1)

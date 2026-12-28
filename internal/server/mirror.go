@@ -3,7 +3,7 @@ package server
 import (
 	"strconv"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Screen shows a session of a server: a claude.View, and what the app shows itself when claude

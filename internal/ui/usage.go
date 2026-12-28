@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // usage is an account's limits as Claude Code last reported them (with each answer).

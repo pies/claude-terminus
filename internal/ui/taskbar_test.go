@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 func TestTaskPlace(t *testing.T) {

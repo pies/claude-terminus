@@ -7,13 +7,13 @@ import (
 )
 
 func TestInApp(t *testing.T) {
-	const head = "goroutine 40 [running]:\nclaude-terminus/internal/inspect.stacks()\n\t/x/freeze.go:80 +0x1\n\n"
+	const head = "goroutine 40 [running]:\nterminus/internal/inspect.stacks()\n\t/x/freeze.go:80 +0x1\n\n"
 	const run = "github.com/diamondburned/gotk4/pkg/gio/v2._Cfunc_g_application_run(0x1, 0x2)\n\t_cgo_gotypes.go:1 +0x4\nmain.main()\n\t/x/main.go:60 +0x5\n"
 	for _, c := range []struct{ stacks, want string }{
 		{head + "goroutine 1 [syscall, locked to thread]:\n" + run, "GTK's own work, such as layout and drawing"},
 		{head + "goroutine 1 [syscall, locked to thread]:\ngithub.com/diamondburned/gotk4/pkg/gtk/v4._Cfunc_gtk_box_append(0x1)\n\t_cgo_gotypes.go:1\n" +
-			"claude-terminus/internal/ui.(*Conversation).add(0xc0, {0x1, 0x2})\n\t/x/conversation.go:6\n" +
-			"claude-terminus/internal/ui.idle.func1()\n\t/x/bugs.go:9\n" + run + "\ngoroutine 2 [select]:\nclaude-terminus/internal/ui.other()\n",
+			"terminus/internal/ui.(*Conversation).add(0xc0, {0x1, 0x2})\n\t/x/conversation.go:6\n" +
+			"terminus/internal/ui.idle.func1()\n\t/x/bugs.go:9\n" + run + "\ngoroutine 2 [select]:\nterminus/internal/ui.other()\n",
 			"gtk_box_append < ui.(*Conversation).add < ui.idle.func1"},
 		{"goroutine 7 [select]:\nx()\n", "(unknown)"},
 	} {

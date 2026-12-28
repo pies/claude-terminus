@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // The feed sorted for catching up: after a look that found something, one more question to

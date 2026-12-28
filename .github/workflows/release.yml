@@ -1,4 +1,4 @@
-# Builds Claude Terminus for Linux on x86-64 and ARM64 and for macOS 14+ on Apple Silicon (see
+# Builds Terminus for Linux on x86-64 and ARM64 and for macOS 14+ on Apple Silicon (see
 # macos.yml), and publishes it:
 # - every push to main replaces the "latest" pre-release;
 # - a tag such as v1.2.0 makes a release of its own.
@@ -46,7 +46,7 @@ jobs:
       - name: Test
         run: go test ./internal/... ./cmd/...
       - name: Build
-        run: ./build.sh -trimpath -ldflags=-s -o claude-terminus .
+        run: ./build.sh -trimpath -ldflags=-s -o terminus .
       - name: Build the server without the app, for every kind of computer
         if: matrix.arch == 'x86_64'
         run: ./build-server.sh dist
@@ -57,15 +57,15 @@ jobs:
           path: dist/terminus-server-*
       - name: Pack
         run: |
-          dir=claude-terminus-linux-${{ matrix.arch }}
+          dir=terminus-linux-${{ matrix.arch }}
           mkdir -p "$dir/data"
-          cp claude-terminus install.sh README.md LICENSE "$dir/"
-          cp data/local.pies.ClaudeTerminus.svg "$dir/data/"
+          cp terminus install.sh README.md LICENSE "$dir/"
+          cp data/local.pies.Terminus.svg "$dir/data/"
           tar czf "$dir.tar.gz" "$dir"
       - uses: actions/upload-artifact@v5
         with:
           name: linux-${{ matrix.arch }}
-          path: claude-terminus-linux-${{ matrix.arch }}.tar.gz
+          path: terminus-linux-${{ matrix.arch }}.tar.gz
 
   mac:
     uses: ./.github/workflows/macos.yml

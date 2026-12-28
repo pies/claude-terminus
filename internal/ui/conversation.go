@@ -20,12 +20,12 @@ import (
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/bugs"
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/paths"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/bugs"
+	"terminus/internal/claude"
+	"terminus/internal/markdown"
+	"terminus/internal/paths"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 const maxImage = 8 << 20 // bytes of a dropped picture

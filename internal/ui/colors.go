@@ -13,7 +13,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // promptColor is one of the colors /color offers, in the order of the grid.

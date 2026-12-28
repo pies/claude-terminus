@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/shared"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/shared"
+	"terminus/internal/todo"
 )
 
 // A session host is given nothing by the main server, whatever it asks for.

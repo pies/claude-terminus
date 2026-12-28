@@ -14,7 +14,7 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // TestRunningStop shows a session of its own in Running, folds the tree, and stops the session.
@@ -54,7 +54,7 @@ func TestRunningStop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	application := adw.NewApplication("local.pies.ClaudeTerminusRunning", gio.ApplicationNonUnique)
+	application := adw.NewApplication("local.pies.TerminusRunning", gio.ApplicationNonUnique)
 	if err := application.Register(t.Context()); err != nil {
 		t.Fatal(err)
 	}

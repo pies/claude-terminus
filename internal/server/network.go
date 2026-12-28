@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Other devices on the local network can use the sessions here, once the user turned that on and
@@ -93,7 +93,7 @@ type network struct {
 	found     []Found // the last time
 }
 
-func networkDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "network") }
+func networkDir() string { return filepath.Join(claude.StateHome(), "terminus", "network") }
 
 // SavedNetwork is what is kept of it, and TurnLater turns it on or off for the next server that
 // starts: for when the one that runs is of a version that doesn't know of it.

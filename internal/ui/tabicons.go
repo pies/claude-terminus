@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"log/slog"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // Tab icons that Claude chooses (internal/server/icons.go), for tabs that asked for it (Choose

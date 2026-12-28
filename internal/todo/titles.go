@@ -105,7 +105,7 @@ func (t *Compiler) giveTitles() {
 			t.titling = false
 			switch {
 			case err != nil:
-				fmt.Fprintln(os.Stderr, "claude-terminus: To Do titles:", err) // again in 10 minutes
+				fmt.Fprintln(os.Stderr, "terminus: To Do titles:", err) // again in 10 minutes
 				return
 			case t.Text() != text || t.busy: // the list changed meanwhile: again once it is still
 				t.After(5*time.Second, t.giveTitles)

@@ -8,8 +8,8 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/server"
 )
 
 // Move Session to Computer…: the session goes on there, in this tab. The servers do it

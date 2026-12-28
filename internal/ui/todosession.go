@@ -6,7 +6,7 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 // The To Do sidebar lists the tasks by what's next, or by theme: sorted by name, by when items came,

@@ -9,7 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // The keys of the app's actions, which the user can change in the Preferences. a.keys has only

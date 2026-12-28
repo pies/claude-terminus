@@ -17,7 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // The feed: what is new for the user in their mail, chat, Jira and the like. A Claude session

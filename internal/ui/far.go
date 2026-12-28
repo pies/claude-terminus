@@ -10,9 +10,9 @@ import (
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/markdown"
+	"terminus/internal/server"
 )
 
 // Sessions in the server (internal/server): they go on without a window. The conversation shows a

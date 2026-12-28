@@ -6,8 +6,8 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
 )
 
 // markTodo is for news in a list that isn't in sight.

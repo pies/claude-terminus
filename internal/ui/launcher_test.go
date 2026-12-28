@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
+	"terminus/internal/claude"
+	"terminus/internal/project"
 )
 
 func TestOpenTabScore(t *testing.T) {

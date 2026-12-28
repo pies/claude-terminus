@@ -104,7 +104,7 @@ func TestPlace(t *testing.T) {
 
 func TestShared(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	r := &Report{Title: crashed, Text: crashed + "\n\ngoroutine 1 [running]:\nmain.x()\n\t" + home + "/Work/claude-terminus/internal/ui/pane.go:12 +0x1\n" +
+	r := &Report{Title: crashed, Text: crashed + "\n\ngoroutine 1 [running]:\nmain.x()\n\t" + home + "/Work/terminus/internal/ui/pane.go:12 +0x1\n" +
 		"\t" + home + "/go/pkg/mod/github.com/a/b@v0.4.2-0.2026/c.go:3\n\ngoroutine 2 [select]:\nother()\n\nLog:\nWARN cannot read " +
 		home + "/Work/secret/a.txt of me@example.com"}
 	got := r.Shared()
@@ -113,7 +113,7 @@ func TestShared(t *testing.T) {
 			t.Errorf("%q in:\n%s", no, got)
 		}
 	}
-	for _, yes := range []string{"claude-terminus/internal/ui/pane.go:12", "github.com/a/b@v0.4.2-0.2026/c.go:3", "WARN cannot read ~/…"} {
+	for _, yes := range []string{"terminus/internal/ui/pane.go:12", "github.com/a/b@v0.4.2-0.2026/c.go:3", "WARN cannot read ~/…"} {
 		if !strings.Contains(got, yes) {
 			t.Errorf("no %q in:\n%s", yes, got)
 		}

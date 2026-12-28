@@ -9,7 +9,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 // New as something to catch up from: a card for each topic says what happened in it. A click

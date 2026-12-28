@@ -9,8 +9,8 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/server"
 )
 
 // Joining a main server (internal/server/join.go): this computer's server looks for others on the

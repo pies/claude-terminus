@@ -7,8 +7,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/lineedit"
+	"terminus/internal/claude"
+	"terminus/internal/lineedit"
 )
 
 const suggested = 30 // at most this many

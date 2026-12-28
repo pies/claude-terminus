@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
+	"terminus/internal/markdown"
+	"terminus/internal/todo"
+	"terminus/internal/vault"
 )
 
 // What the user should know of while they look elsewhere. The server says what that is now, and

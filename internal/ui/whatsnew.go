@@ -6,7 +6,7 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Changelog is CHANGELOG.md, built into the app (main sets it). Its first "## 1.2.3" heading

@@ -7,7 +7,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // Notifications: the servers say what the user should know (internal/server/notices.go), and the app

@@ -1,4 +1,5 @@
 .sysroot/
+/terminus
 /claude-terminus
 TODO.md
 /dist/

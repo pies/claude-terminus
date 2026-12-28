@@ -11,8 +11,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 // A task's right-click menu, and the dialogs it opens.

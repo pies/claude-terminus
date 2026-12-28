@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 // Claude Code's updates: the servers look for them and install them (internal/server/claudecode.go).

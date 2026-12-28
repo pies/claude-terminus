@@ -127,7 +127,7 @@ func usagePath(account string) string {
 	if account != "" {
 		suffix = "-" + account
 	}
-	return filepath.Join(CacheHome(), "claude-terminus", "usage"+suffix+".json")
+	return filepath.Join(CacheHome(), "terminus", "usage"+suffix+".json")
 }
 
 // ReadUsage is the account's last reported limits.

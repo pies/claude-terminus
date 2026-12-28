@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/code"
+	"terminus/internal/code"
 )
 
 // finder searches in what a conversation shows, from its end backwards.

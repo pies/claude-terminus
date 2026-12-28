@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 const sample = `- Releases - this week

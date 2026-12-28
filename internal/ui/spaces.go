@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/server"
+	"terminus/internal/project"
+	"terminus/internal/server"
 )
 
 // The server keeps the projects and their tabs, for every client (internal/server/spaces.go). The app

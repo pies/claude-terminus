@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Plugins, their marketplaces and the MCP servers are items too, but only by name and address: each

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/shared"
+	"terminus/internal/shared"
 )
 
 var notAlnumTest = regexp.MustCompile(`[^A-Za-z0-9]`)

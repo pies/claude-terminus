@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-- **The app is called Terminus now.** It was Claude Terminus. "Claude" stays only where Anthropic's product is meant, such as your Claude login.
+- **The app is called Terminus now.** It was Claude Terminus. The command is `terminus`. Your settings, tabs and accounts come along, and the old command and folders still work.
 - **Sessions keep running.** They go on when you close the app, if you have its server installed: the app asks when none is running. Else the server ends with the app.
 - **See all running sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Or as a flat list. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are listed with yours in Running and in Open a Session. Pair with one main server to reach all behind it.

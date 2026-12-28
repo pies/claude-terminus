@@ -3,8 +3,8 @@ package ui
 import (
 	"path/filepath"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
+	"terminus/internal/claude"
+	"terminus/internal/project"
 )
 
 // Claude Terminal's state, as much of it as is copied: its projects, with their tabs.

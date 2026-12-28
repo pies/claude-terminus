@@ -31,20 +31,20 @@ You need [Claude Code](https://claude.com/claude-code) logged in, and Linux with
 
 ### Mac
 
-Get `claude-terminus-macos-arm64.zip` from [Releases](https://github.com/pies/claude-terminus/releases), open it, and move **Terminus** to Applications. GTK and libadwaita are inside the app.
+Get `terminus-macos-arm64.zip` from [Releases](https://github.com/pies/terminus/releases), open it, and move **Terminus** to Applications. GTK and libadwaita are inside the app.
 
 The app is not signed by Apple, so macOS stops it the first time. Open it once, then go to System Settings → Privacy & Security and click **Open Anyway**. Or, in Terminal:
 
-    xattr -dr com.apple.quarantine "/Applications/Claude Terminus.app"
+    xattr -dr com.apple.quarantine "/Applications/Terminus.app"
 
 The shortcuts use ⌘ where Linux uses Ctrl, and the app follows the system's dark mode. It gets your `PATH` from your login shell, so it finds `claude` where Terminal does.
 
 ### Linux download
 
-Get `claude-terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/claude-terminus/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
+Get `terminus-linux-x86_64.tar.gz` (or `aarch64` for ARM) from [Releases](https://github.com/pies/terminus/releases): **latest** is built from every change, and a version such as v1.0.0 stays as it is. Then:
 
-    tar xzf claude-terminus-linux-x86_64.tar.gz
-    cd claude-terminus-linux-x86_64
+    tar xzf terminus-linux-x86_64.tar.gz
+    cd terminus-linux-x86_64
     ./install.sh
 
 The same file works on every distribution that has those GTK and libadwaita versions. Put the folder where it can stay first: the app runs from it. At the first start, it checks for `claude` and the other programs it runs; **Check Setup…** in the main menu does that again.
@@ -57,8 +57,8 @@ You also need Go 1.27 or later and a C compiler.
     sudo dnf install gcc gtk4-devel libadwaita-devel gobject-introspection-devel      # Fedora
     sudo pacman -S gcc gtk4 libadwaita gobject-introspection                         # Arch
 
-    git clone https://github.com/pies/claude-terminus
-    cd claude-terminus
+    git clone https://github.com/pies/terminus
+    cd terminus
     ./install.sh
 
 This builds the app and adds it to your app grid. The first build compiles the GTK bindings and takes several minutes. On Debian and Ubuntu, `build.sh` can also get the libadwaita and GObject Introspection headers into this folder without root.
@@ -87,7 +87,7 @@ The list also gets shorter by itself. Sessions test what they build, so that is 
 
 A project can have another file, in its settings. Its list is made from that file and the project's own sessions and memories, without the sources below.
 
-The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. All of it is optional:
+The rest of the app's list is set up in `~/.config/terminus/todo.json`. All of it is optional:
 
 ```json
 {
@@ -128,9 +128,9 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
 
 **The server**: sessions run in a server, not in the app itself. When the app starts and finds no server running, it asks: **Install and Start** has it run all the time, or **Start for Now** has it end with the app (after a few seconds, so that an update of the app stops nothing). Installed, it starts with the computer, also before anyone logs in (a systemd user service, `terminus-server.service`; for that, your user services keep running while you are logged out). Preferences > Server > **Run all the time** changes it later. On a Mac the app's server always ends with the app. Only your own programs on this computer reach it, by a local socket, unless you turn on **Let other devices connect**. The server also keeps your projects, with their tabs and unsent prompts, so that every app connected to it has the same ones; how a window is split stays the app's own. It keeps To Do and New too: they are updated, and tasks are checked, while the app is closed. What happened meanwhile you are told when you open it.
 
-**Other computers**: use the sessions of another computer on your network. There, in the Preferences, turn on **Let other devices connect**, choose **Pair a Device…** and copy the link. Here, choose **Add a Host…** in the Preferences and paste it. Its sessions are then in Running, and in Open a Session, which lists and searches those of all computers together (choose one next to the search to see only its own, or to start a session there). A tab of one says which computer it is on. What you do in it shows on both. **Move Session to Computer…** in a tab's menu has the session go on there, or back here: choose the folder there, and it says what stays behind (changes that are not committed or pushed). Only the conversation moves, once Claude is idle; what was here is kept in `~/.local/state/claude-terminus/moved`. Both computers need this version.
+**Other computers**: use the sessions of another computer on your network. There, in the Preferences, turn on **Let other devices connect**, choose **Pair a Device…** and copy the link. Here, choose **Add a Host…** in the Preferences and paste it. Its sessions are then in Running, and in Open a Session, which lists and searches those of all computers together (choose one next to the search to see only its own, or to start a session there). A tab of one says which computer it is on. What you do in it shows on both. **Move Session to Computer…** in a tab's menu has the session go on there, or back here: choose the folder there, and it says what stays behind (changes that are not committed or pushed). Only the conversation moves, once Claude is idle; what was here is kept in `~/.local/state/terminus/moved`. Both computers need this version.
 
-**Only the server**: a computer without a screen, or without GTK, needs just `terminus-server`: one file, for any Linux (x86-64, ARM64) or Mac. Get `terminus-server-<system>-<processor>` from [Releases](https://github.com/pies/claude-terminus/releases), or build it with `./build-server.sh`, which needs Go only. Claude Code has to be installed there, and logged in. Then, there, without `sudo`:
+**Only the server**: a computer without a screen, or without GTK, needs just `terminus-server`: one file, for any Linux (x86-64, ARM64) or Mac. Get `terminus-server-<system>-<processor>` from [Releases](https://github.com/pies/terminus/releases), or build it with `./build-server.sh`, which needs Go only. Claude Code has to be installed there, and logged in. Then, there, without `sudo`:
 
     chmod +x terminus-server-linux-x86_64
     ./terminus-server-linux-x86_64 install
@@ -157,7 +157,7 @@ The main server can do everything on the others, and so can every device paired 
 
 AWS Vault is the main server's too: you set it up and unlock it there once, and sessions on all work hosts get access to AWS, with the settings of the main server's projects (for the same folders, counted from the home folder). The others get only credentials that end after a while; the keys, the passphrase and the aws-vault command stay on the main server. While that one is off, sessions go on with the credentials they have until those end. If the main server has no aws-vault command, each computer uses its own.
 
-**The Same on All Computers** (Preferences > Server, on the main server) keeps CLAUDE.md, skills, hooks, agents, commands, output styles, rules, plugins, MCP servers, the settings of Claude Code and its memory of your projects the same on the computers you turn it on for. First it shows what would go where. After that, what you change or remove on the main server goes to all, a few seconds later. What you change on another computer waits for your OK on the main server, one by one or with **Take all changes**, and then goes to all; from a trusted computer it comes by itself. If an item was changed on two, neither is touched until you choose. What gets replaced or removed is kept in `~/.local/state/claude-terminus/shared-before`. A skill that is a link stays one, and changes go to the folder it leads to. Memory belongs to a project: the one with the same path from the home folder, or the same git repository in another folder. If a trusted computer and the main server both added to a memory's index (`MEMORY.md`), the two are put together. Plugins and MCP servers go over by name and address only: each computer installs its own, and what needs a login or a key gets it once there. Not shared: logins, `env` and other settings that hold keys or name a program (such as the status line), MCP servers that run on one computer or use its files, and plugins from a local folder. The ⓘ of a computer lists what stays its own. A hook that runs a program from outside `~/.claude/hooks` needs that program on each computer.
+**The Same on All Computers** (Preferences > Server, on the main server) keeps CLAUDE.md, skills, hooks, agents, commands, output styles, rules, plugins, MCP servers, the settings of Claude Code and its memory of your projects the same on the computers you turn it on for. First it shows what would go where. After that, what you change or remove on the main server goes to all, a few seconds later. What you change on another computer waits for your OK on the main server, one by one or with **Take all changes**, and then goes to all; from a trusted computer it comes by itself. If an item was changed on two, neither is touched until you choose. What gets replaced or removed is kept in `~/.local/state/terminus/shared-before`. A skill that is a link stays one, and changes go to the folder it leads to. Memory belongs to a project: the one with the same path from the home folder, or the same git repository in another folder. If a trusted computer and the main server both added to a memory's index (`MEMORY.md`), the two are put together. Plugins and MCP servers go over by name and address only: each computer installs its own, and what needs a login or a key gets it once there. Not shared: logins, `env` and other settings that hold keys or name a program (such as the status line), MCP servers that run on one computer or use its files, and plugins from a local folder. The ⓘ of a computer lists what stays its own. A hook that runs a program from outside `~/.claude/hooks` needs that program on each computer.
 
 There is one To Do list, with New, on the main server. Work hosts keep none (a session host has its own, as before): their sessions get the Terminus MCP, which works on the main server's list (while that one is off, its tools say so). To Do in the desktop app of such a computer says where the list is. A list it had before stays in its files, and shows again when the main server forgets the computer.
 
@@ -183,13 +183,13 @@ When the app is updated, running sessions get the new tools without a restart. O
 
 | | |
 |---|---|
-| `~/.local/state/claude-terminus` | open tabs, settings, the to-do list's state, aws-vault's log |
-| `~/.config/claude-terminus` | `todo.json` |
+| `~/.local/state/terminus` | open tabs, settings, the to-do list's state, aws-vault's log |
+| `~/.config/terminus` | `todo.json` |
 | `~/.claude` | Claude Code's own: sessions, settings, login |
-| `~/.local/share/claude-terminus/accounts` | more Claude accounts |
-| `~/.cache/claude-terminus` | each account's last reported usage limits |
+| `~/.local/share/terminus/accounts` | more Claude accounts |
+| `~/.cache/terminus` | each account's last reported usage limits |
 
-The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeTerminus/Status`), for example for a top bar extension (the author's own isn't published).
+The tabs' states are on D-Bus (`local.pies.Terminus`, `/local/pies/Terminus/Status`), for example for a top bar extension (the author's own isn't published).
 
 ## When it is slow or big
 
@@ -204,7 +204,7 @@ The tabs' states are on D-Bus (`local.pies.ClaudeTerminus`, `/local/pies/ClaudeT
 | `terminus debug stacks` | what all goroutines do now |
 | `terminus debug gtk` | what the window's thread does now, in GTK too; needs `gdb` (on a Mac, it uses `sample`) |
 
-The summaries of `cpu`, `heap` and `widgets` need Go. `~/.local/state/claude-terminus/reports/log` has the memory of each hour, and each time the window stood still for more than a tenth of a second (not on a Mac).
+The summaries of `cpu`, `heap` and `widgets` need Go. `~/.local/state/terminus/reports/log` has the memory of each hour, and each time the window stood still for more than a tenth of a second (not on a Mac).
 
 `TERMINUS_LEAKS=1 go test ./internal/ui -run TestLeaks -v` opens and closes tabs, tool calls, pictures and the To Do list many times, and fails if memory stays behind. It opens a window, and takes some minutes.
 

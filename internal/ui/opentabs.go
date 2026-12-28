@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
+	"terminus/internal/claude"
+	"terminus/internal/project"
 )
 
 const listedTabs = 8 // open tabs that Open a Session shows before anything is searched for

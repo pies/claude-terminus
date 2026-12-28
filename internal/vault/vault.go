@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"claude-terminus/internal/tty"
 	"github.com/creack/pty"
+	"terminus/internal/tty"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 const (

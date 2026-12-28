@@ -13,9 +13,9 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/service"
+	"terminus/internal/claude"
+	"terminus/internal/server"
+	"terminus/internal/service"
 )
 
 // This computer's server runs all the time, before the app and before anyone logs in, if it is
@@ -37,7 +37,7 @@ func canInstall() bool {
 		return true
 	}
 	exe, err := os.Executable()
-	return err == nil && filepath.Base(exe) == "claude-terminus" && runtime.GOOS == "linux" && claude.StateHome() == filepath.Join(claude.Home, ".local", "state")
+	return err == nil && filepath.Base(exe) == "terminus" && runtime.GOOS == "linux" && claude.StateHome() == filepath.Join(claude.Home, ".local", "state")
 }
 
 // findServer is for the start of the app.
@@ -241,7 +241,7 @@ var startServer = func() error {
 		}
 		slog.Warn("the service did not start", "error", err)
 	}
-	if err := server.Launch([]string{exe, "serve"}, filepath.Join(claude.StateHome(), "claude-terminus", "server.log")); err != nil {
+	if err := server.Launch([]string{exe, "serve"}, filepath.Join(claude.StateHome(), "terminus", "server.log")); err != nil {
 		return fmt.Errorf("the server did not start: %w", err)
 	}
 	return nil

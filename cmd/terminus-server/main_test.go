@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"claude-terminus/internal/server"
+	"terminus/internal/server"
 )
 
 func TestNamed(t *testing.T) {

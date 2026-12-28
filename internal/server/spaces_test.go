@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"claude-terminus/internal/project"
+	"terminus/internal/project"
 )
 
 // workplace is a client's copy of the projects.

@@ -17,9 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/running"
+	"terminus/internal/vault"
 )
 
 // Server has the open sessions of this computer.
@@ -80,7 +80,7 @@ func New() *Server {
 }
 
 // Socket is where the apps on this computer find the server.
-func Socket() string { return filepath.Join(claude.StateHome(), "claude-terminus", "server.sock") }
+func Socket() string { return filepath.Join(claude.StateHome(), "terminus", "server.sock") }
 
 // ListenLocal listens for this user's apps only.
 func ListenLocal(path string) (net.Listener, error) {

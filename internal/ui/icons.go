@@ -18,7 +18,7 @@ func addIcons() {
 	if err != nil {
 		return
 	}
-	root := filepath.Join(cache, "claude-terminus", "icons")
+	root := filepath.Join(cache, "terminus", "icons")
 	dir := filepath.Join(root, "hicolor", "scalable", "actions")
 	err = os.MkdirAll(dir, 0o755)
 	files, _ := icons.ReadDir("icons")

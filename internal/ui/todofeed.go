@@ -10,8 +10,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/todo"
+	"terminus/internal/markdown"
+	"terminus/internal/todo"
 )
 
 // The feed, under the list: what is new in the user's mail, chat, Jira and the like. Each can

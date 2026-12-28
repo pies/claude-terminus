@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 var modeNames = map[string]string{"default": "Manual mode", "auto": "Auto mode", "plan": "Plan mode",

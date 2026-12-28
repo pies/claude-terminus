@@ -18,10 +18,10 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 const (

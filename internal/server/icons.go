@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Icons of sessions. The user chooses one, or Haiku picks an emoji that fits the title, once per
@@ -45,7 +45,7 @@ var iconPause = 2 * time.Second // a new title is often followed by another
 
 // AskIcons has Haiku choose. The answer has an icon for each it found one for, by its place in tabs.
 func AskIcons(account string, tabs []IconFor, taken []string) (map[int]string, error) {
-	dir := filepath.Join(claude.StateHome(), "claude-terminus")
+	dir := filepath.Join(claude.StateHome(), "terminus")
 	answer, err := claude.Ask(account, dir, "haiku", iconPrompt, iconMessage(tabs, taken), iconTimeout)
 	if err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ type savedIcon struct {
 }
 
 func newIconStore() *iconStore {
-	return &iconStore{file: filepath.Join(claude.StateHome(), "claude-terminus", "icons.json"), ask: AskIcons}
+	return &iconStore{file: filepath.Join(claude.StateHome(), "terminus", "icons.json"), ask: AskIcons}
 }
 
 // read is called with mu held.

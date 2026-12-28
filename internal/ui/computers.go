@@ -12,9 +12,9 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/running"
+	"terminus/internal/server"
 )
 
 // Other computers: those that this computer's server is paired with, or that are behind one of them

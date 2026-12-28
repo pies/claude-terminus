@@ -16,9 +16,9 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/code"
-	"claude-terminus/internal/markdown"
+	"terminus/internal/claude"
+	"terminus/internal/code"
+	"terminus/internal/markdown"
 )
 
 const maxMatches = 2000

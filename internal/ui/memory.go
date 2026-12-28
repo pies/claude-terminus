@@ -24,9 +24,9 @@ import (
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/bugs"
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/inspect"
+	"terminus/internal/bugs"
+	"terminus/internal/claude"
+	"terminus/internal/inspect"
 )
 
 // watchUse gives freed memory back to the system every few minutes (C's allocator keeps it

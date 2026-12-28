@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // CLI is "terminus todo …": how you, scripts and sessions outside the app read the list
@@ -213,7 +213,7 @@ func projects() []*project {
 			Project *project `json:"project"`
 		} `json:"closed"`
 	}
-	claude.ReadJSON(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), &st)
+	claude.ReadJSON(filepath.Join(claude.StateHome(), "terminus", "state.json"), &st)
 	var all []*project
 	for _, w := range st.Windows {
 		all = append(all, w.Project)

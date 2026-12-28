@@ -25,13 +25,13 @@ func appList(t *testing.T, text string, withSource bool) (*Compiler, string, str
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
-	os.MkdirAll(filepath.Join(dir, "config", "claude-terminus"), 0o700)
+	os.MkdirAll(filepath.Join(dir, "config", "terminus"), 0o700)
 	target := filepath.Join(dir, "notes-claude.md")
 	cfg := `{"target":"` + target + `"}`
 	if withSource {
 		cfg = `{"target":"` + target + `","source":"` + filepath.Join(dir, "notes.md") + `"}`
 	}
-	os.WriteFile(filepath.Join(dir, "config", "claude-terminus", "todo.json"), []byte(cfg), 0o600)
+	os.WriteFile(filepath.Join(dir, "config", "terminus", "todo.json"), []byte(cfg), 0o600)
 	os.WriteFile(target, []byte(text), 0o644)
 	return quiet(NewCompiler(LoadConfig())), dir, target
 }

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/todo"
 )
 
 // The desk is the main server and has the list; the attic was added to it.

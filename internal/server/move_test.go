@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // TestMoveHelper is a computer of its own for TestMove: a process with another home folder.
@@ -138,10 +138,10 @@ func TestMove(t *testing.T) {
 	if left, _ := filepath.Glob(old + "/*.jsonl"); len(left) != 0 {
 		t.Errorf("still here: %q", left)
 	}
-	if kept, _ := os.ReadFile(desk + "/state/claude-terminus/moved/" + id + "/" + id + ".jsonl"); string(kept) != text {
+	if kept, _ := os.ReadFile(desk + "/state/terminus/moved/" + id + "/" + id + ".jsonl"); string(kept) != text {
 		t.Error("what was here is not kept")
 	}
-	if left, _ := filepath.Glob(attic + "/state/claude-terminus/moving/*"); len(left) != 0 {
+	if left, _ := filepath.Glob(attic + "/state/terminus/moving/*"); len(left) != 0 {
 		t.Errorf("left: %q", left)
 	}
 	if _, err := k.Call(Call{Do: "watch", Key: id}); err == nil {

@@ -27,7 +27,7 @@ func setUpPlatform() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	const mark = "__claude_terminus_path__"
+	const mark = "__terminus_path__"
 	out, _ := exec.CommandContext(ctx, os.Getenv("SHELL"), "-lic", "printf '\\n"+mark+"%s\\n' \"$PATH\"").Output()
 	for line := range strings.Lines(string(out)) {
 		if path, ok := strings.CutPrefix(strings.TrimSpace(line), mark); ok && path != "" {

@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/server"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/running"
+	"terminus/internal/server"
 )
 
 func TestPathsThere(t *testing.T) {

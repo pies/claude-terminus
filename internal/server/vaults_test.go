@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/vault"
 )
 
 // askingVault is an aws-vault that wants a passphrase.
@@ -122,7 +122,7 @@ func TestSavedVault(t *testing.T) {
 	}
 	state := `{"aws_vault":{"command":"v exec b","on":false},"windows":[{"project":{"name":"W","folder":"/w","vault":true}}],
 		"closed":[{"project":{"name":"X","folder":"/w/x","vault":true,"vault_command":"v exec c"}},{"project":{"name":"N","folder":"/w/n","vault":false}},{}]}`
-	os.WriteFile(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), []byte(state), 0o600)
+	os.WriteFile(filepath.Join(claude.StateHome(), "terminus", "state.json"), []byte(state), 0o600)
 	for folder, want := range map[string]string{"/": "", "/w": "v exec b", "/w/a": "v exec b", "/w/x/y": "v exec c", "/w/n": ""} {
 		if _, c := SavedVault(folder); c != want {
 			t.Errorf("%s: %q, not %q", folder, c, want)

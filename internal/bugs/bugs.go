@@ -50,7 +50,7 @@ var (
 func Start(folder, versions, again string, f func(*Report)) []*Report {
 	dir, about, found = folder, versions, f
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		fmt.Fprintln(os.Stderr, "claude-terminus: no reports:", err)
+		fmt.Fprintln(os.Stderr, "terminus: no reports:", err)
 		return nil
 	}
 	openLog()
@@ -117,7 +117,7 @@ func watch(again string) error {
 	}
 	defer r.Close()
 	defer w.Close()
-	cmd := exec.Command("/bin/sh", "-c", watcher, "claude-terminus-watch", dir,
+	cmd := exec.Command("/bin/sh", "-c", watcher, "terminus-watch", dir,
 		strconv.FormatInt(started.Unix(), 10), again, header(), strconv.Itoa(tooSoon))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C in a terminal is not for it
@@ -228,7 +228,7 @@ func where(stack string) string {
 			file, _, _ := strings.Cut(strings.TrimSpace(l), " ")
 			return " (" + filepath.Base(file) + ")"
 		}
-		ours = strings.HasPrefix(l, "claude-terminus/") || strings.HasPrefix(l, "main.")
+		ours = strings.HasPrefix(l, "terminus/") || strings.HasPrefix(l, "main.")
 	}
 	return ""
 }

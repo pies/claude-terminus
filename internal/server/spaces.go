@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
+	"terminus/internal/claude"
+	"terminus/internal/project"
 )
 
 // The projects and their tabs, which the server keeps for all its clients. A client that changes one
@@ -46,7 +46,7 @@ type spaces struct {
 }
 
 func newSpaces() *spaces {
-	p := &spaces{file: filepath.Join(claude.StateHome(), "claude-terminus", "spaces.json"), news: map[chan struct{}]bool{}}
+	p := &spaces{file: filepath.Join(claude.StateHome(), "terminus", "spaces.json"), news: map[chan struct{}]bool{}}
 	if !claude.ReadJSON(p.file, &p.all) || p.all.Epoch == "" {
 		p.all = Workspace{Epoch: newSessionID()}
 	}

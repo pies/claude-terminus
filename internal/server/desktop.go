@@ -13,7 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
-	"claude-terminus/internal/service"
+	"terminus/internal/service"
 )
 
 // The notices on this computer's desktop, while no app shows them: over D-Bus, or with osascript on
@@ -22,7 +22,7 @@ import (
 // AppCommand starts the app on this computer; nil: there is none (terminus-server).
 var AppCommand []string
 
-const appID = "local.pies.ClaudeTerminus" // whose name, icon and settings they have
+const appID = "local.pies.Terminus" // whose name, icon and settings they have
 
 // onDesktop shows one. gone is closed once it is to go. It gives what the user chose ("default",
 // "allow", or "" for nothing) and what a window needs to come to the front. shown is called once it

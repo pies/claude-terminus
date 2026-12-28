@@ -7,7 +7,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // The Agent tool window (tools.go), at the right unless moved: what one of a session's agents

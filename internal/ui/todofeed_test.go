@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 func TestFeedStatus(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"claude-terminus/internal/todo"
+	"terminus/internal/todo"
 )
 
 // After an update the server ends for the new version, but not under a session that works.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // Claude logins for other computers, so that the user needn't log in on each. What the main server
@@ -44,7 +44,7 @@ type tokens struct {
 }
 
 func newTokens() *tokens {
-	t := &tokens{file: filepath.Join(claude.StateHome(), "claude-terminus", "claude-tokens.json"), check: claude.CheckToken}
+	t := &tokens{file: filepath.Join(claude.StateHome(), "terminus", "claude-tokens.json"), check: claude.CheckToken}
 	claude.ReadJSON(t.file, &t.all)
 	return t
 }

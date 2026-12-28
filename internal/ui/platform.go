@@ -11,7 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 // mac is whether the app runs on macOS, where ⌘ takes the place of Ctrl in the app's shortcuts

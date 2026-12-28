@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/service"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/service"
+	"terminus/internal/vault"
 )
 
 // AWS Vault. The server runs aws-vault and gives its sessions the credentials; what aws-vault asks
@@ -42,9 +42,9 @@ type VaultSettings struct {
 	On      bool   `json:"on"`      // where a project doesn't say
 }
 
-func appStateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
+func appStateFile() string { return filepath.Join(claude.StateHome(), "terminus", "state.json") }
 
-func vaultFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "vault.json") }
+func vaultFile() string { return filepath.Join(claude.StateHome(), "terminus", "vault.json") }
 
 // SavedVault is what the app has set, or else terminus-server vault. folder: what holds for a
 // session there, "" if it has no AWS Vault.
@@ -114,7 +114,7 @@ func SetVault(v VaultSettings) error { return writeJSON(vaultFile(), v) }
 // startVaults is for a server that runs as a program.
 func (s *Server) startVaults() {
 	vault.Environ = func() []string { return append(os.Environ(), service.Environment()...) }
-	v, err := vault.NewServer(filepath.Join(claude.StateHome(), "claude-terminus"), s.changed)
+	v, err := vault.NewServer(filepath.Join(claude.StateHome(), "terminus"), s.changed)
 	if err != nil {
 		slog.Error("no AWS Vault", "error", err)
 		return

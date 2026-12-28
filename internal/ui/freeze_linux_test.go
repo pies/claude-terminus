@@ -8,7 +8,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	coreglib "github.com/diamondburned/gotk4/pkg/glib/v2"
 
-	"claude-terminus/internal/inspect"
+	"terminus/internal/inspect"
 )
 
 func dawdle() { time.Sleep(400 * time.Millisecond) }

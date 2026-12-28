@@ -57,7 +57,7 @@ import (
 	"os"
 	"time"
 
-	"claude-terminus/internal/inspect"
+	"terminus/internal/inspect"
 )
 
 // watchFreezes has the main loop's long pauses noted. It is called from the main loop.

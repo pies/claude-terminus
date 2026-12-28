@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/service"
-	"claude-terminus/internal/shell"
-	"claude-terminus/internal/vault"
+	"terminus/internal/claude"
+	"terminus/internal/service"
+	"terminus/internal/shell"
+	"terminus/internal/vault"
 )
 
 // Runner is a running claude.

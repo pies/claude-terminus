@@ -20,11 +20,11 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 
-	"claude-terminus/internal/bugs"
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/bugs"
+	"terminus/internal/claude"
+	"terminus/internal/project"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 // App has the windows and remembers their tabs for the next start.
@@ -112,7 +112,7 @@ type state struct {
 	Sync      *syncState     `json:"sync,omitempty"`
 }
 
-func stateFile() string { return filepath.Join(claude.StateHome(), "claude-terminus", "state.json") }
+func stateFile() string { return filepath.Join(claude.StateHome(), "terminus", "state.json") }
 
 var theApp *App // for links, which are in no window while they are made
 
@@ -404,7 +404,7 @@ func (a *App) state() *state {
 	return st
 }
 
-func draftsDir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "drafts") }
+func draftsDir() string { return filepath.Join(claude.StateHome(), "terminus", "drafts") }
 
 // savePictures keeps the pictures of a prompt, by their contents.
 func savePictures(images []claude.Image) (names []string) {

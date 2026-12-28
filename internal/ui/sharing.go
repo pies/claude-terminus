@@ -9,8 +9,8 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/shared"
+	"terminus/internal/server"
+	"terminus/internal/shared"
 )
 
 // The part of the Preferences that has skills, CLAUDE.md, hooks and settings be the same on other

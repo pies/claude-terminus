@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/service"
+	"terminus/internal/claude"
+	"terminus/internal/server"
+	"terminus/internal/service"
 )
 
 const mac = runtime.GOOS == "darwin"

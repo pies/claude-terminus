@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes "Claude Terminus.app" from a claude-terminus built on this Mac, with the GTK and libadwaita
+# Makes "Terminus.app" from a terminus built on this Mac, with the GTK and libadwaita
 # it links inside it (build-gtk.sh's in $GTK_PREFIX, for macOS 14), so it runs without Homebrew. Then signs it ad hoc and zips it.
 # Usage: packaging/macos/bundle.sh <binary> <version> <zip>
 # Needs: brew install dylibbundler librsvg adwaita-icon-theme hicolor-icon-theme
@@ -9,13 +9,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 brew=$(brew --prefix)
 gtk=${GTK_PREFIX:-$brew} # where GTK was built (build-gtk.sh), else Homebrew's
-app="Claude Terminus.app"
+app="Terminus.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/share/glib-2.0/schemas" "$app/Contents/Frameworks"
 
-cp "$binary" "$app/Contents/MacOS/claude-terminus"
+cp "$binary" "$app/Contents/MacOS/terminus"
 # The libraries it links, and theirs, in Frameworks, found there.
-dylibbundler -od -b -ns -x "$app/Contents/MacOS/claude-terminus" \
+dylibbundler -od -b -ns -x "$app/Contents/MacOS/terminus" \
   -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ > /dev/null
 
 # GTK's settings (it stops without them) and the icons it draws.
@@ -31,8 +31,8 @@ cp -RL "$brew/share/icons/Adwaita/symbolic" "$app/Contents/Resources/share/icons
 set_dir=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$set_dir"
 for size in 16 32 128 256 512; do
-  rsvg-convert -w $size -h $size "$root/data/local.pies.ClaudeTerminus.svg" -o "$set_dir/icon_${size}x${size}.png"
-  rsvg-convert -w $((size * 2)) -h $((size * 2)) "$root/data/local.pies.ClaudeTerminus.svg" -o "$set_dir/icon_${size}x${size}@2x.png"
+  rsvg-convert -w $size -h $size "$root/data/local.pies.Terminus.svg" -o "$set_dir/icon_${size}x${size}.png"
+  rsvg-convert -w $((size * 2)) -h $((size * 2)) "$root/data/local.pies.Terminus.svg" -o "$set_dir/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns"
 
@@ -42,10 +42,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Claude Terminus</string>
-  <key>CFBundleDisplayName</key><string>Claude Terminus</string>
-  <key>CFBundleIdentifier</key><string>local.pies.ClaudeTerminus</string>
-  <key>CFBundleExecutable</key><string>claude-terminus</string>
+  <key>CFBundleName</key><string>Terminus</string>
+  <key>CFBundleDisplayName</key><string>Terminus</string>
+  <key>CFBundleIdentifier</key><string>local.pies.Terminus</string>
+  <key>CFBundleExecutable</key><string>terminus</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
@@ -60,7 +60,7 @@ PLIST
 
 # Ad hoc: no Apple developer account. macOS asks once before it opens it (see README).
 # Each program and library must run on the oldest macOS the app is for.
-for f in "$app/Contents/MacOS/claude-terminus" "$app"/Contents/Frameworks/*; do
+for f in "$app/Contents/MacOS/terminus" "$app"/Contents/Frameworks/*; do
   minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
   if [ -n "$minos" ] && [ "$(printf '%s\n%s\n' "$minos" "$oldest" | sort -V | tail -1)" != "$oldest" ]; then
     echo "$f needs macOS $minos, newer than $oldest" >&2

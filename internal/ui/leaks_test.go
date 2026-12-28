@@ -19,10 +19,10 @@ import (
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/running"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
+	"terminus/internal/claude"
+	"terminus/internal/running"
+	"terminus/internal/server"
+	"terminus/internal/todo"
 )
 
 // TestLeaks makes and throws away what comes and goes in a long run, and fails when memory
@@ -48,7 +48,7 @@ func TestLeaks(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	application := adw.NewApplication("local.pies.ClaudeTerminusLeaks", gio.ApplicationNonUnique)
+	application := adw.NewApplication("local.pies.TerminusLeaks", gio.ApplicationNonUnique)
 	if err := application.Register(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/lineedit"
+	"terminus/internal/lineedit"
 )
 
 // promptEntry is the prompt field: it looks and edits like Claude Code's own.

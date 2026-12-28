@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 //go:embed prompt.md
@@ -180,7 +180,7 @@ func NewCompiler(c *Config) *Compiler {
 	return t
 }
 
-func dir() string { return filepath.Join(claude.StateHome(), "claude-terminus", "todo") }
+func dir() string { return filepath.Join(claude.StateHome(), "terminus", "todo") }
 
 // dir has what is known about this list: each file has its own.
 func (t *Compiler) dir() string {

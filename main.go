@@ -14,20 +14,36 @@ import (
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/godbus/dbus/v5"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/inspect"
-	"claude-terminus/internal/server"
-	"claude-terminus/internal/todo"
-	"claude-terminus/internal/ui"
+	"terminus/internal/claude"
+	"terminus/internal/inspect"
+	"terminus/internal/server"
+	"terminus/internal/todo"
+	"terminus/internal/ui"
 )
 
-const appID = "local.pies.ClaudeTerminus"
+const appID = "local.pies.Terminus"
 
 //go:embed CHANGELOG.md
 var changelog string
 
+// The id it had as Claude Terminus: one that still runs gets what is opened, so that there never are two.
+const oldID = "local.pies.ClaudeTerminus"
+
+func runningID() string {
+	if bus, err := dbus.SessionBus(); err == nil {
+		defer bus.Close()
+		var has bool
+		if bus.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, oldID).Store(&has) == nil && has {
+			return oldID
+		}
+	}
+	return appID
+}
+
 func main() {
+	claude.MoveFolders()
 	// "terminus todo …" reads and changes the To Do list, and "terminus mcp" is the Terminus
 	// MCP server the app starts with its sessions; neither needs GTK. They
 	// come first: the app's variables (CLAUDE_TERMINUS_…) are for them. "terminus debug" asks
@@ -67,7 +83,7 @@ func main() {
 	setUpPlatform()
 	os.Args = platformArgs(os.Args)
 	// A second start opens its tab in the app that runs already.
-	application := adw.NewApplication(appID, gio.ApplicationHandlesCommandLine)
+	application := adw.NewApplication(runningID(), gio.ApplicationHandlesCommandLine)
 	app := ui.NewApp(application)
 	application.ConnectCommandLine(func(cmd *gio.ApplicationCommandLine) int { return run(app, cmd.Arguments(), cmd.Cwd()) })
 	stop := make(chan os.Signal, 1)
@@ -79,15 +95,15 @@ func main() {
 	code := application.Run(os.Args)
 	app.Wait()
 	if program := app.Restart(); program != "" {
-		fmt.Fprintln(os.Stderr, "claude-terminus:", syscall.Exec(program, os.Args[:1], os.Environ()))
+		fmt.Fprintln(os.Stderr, "terminus:", syscall.Exec(program, os.Args[:1], os.Environ()))
 	}
 	os.Exit(code)
 }
 
 func run(app *ui.App, args []string, cwd string) int {
-	flags := flag.NewFlagSet("claude-terminus", flag.ContinueOnError)
+	flags := flag.NewFlagSet("terminus", flag.ContinueOnError)
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "claude-terminus [options] [folder]: without a folder or session, the tabs of last time")
+		fmt.Fprintln(flags.Output(), "terminus [options] [folder]: without a folder or session, the tabs of last time")
 		flags.PrintDefaults()
 	}
 	resume := flags.String("resume", "", "open this session")
@@ -112,7 +128,7 @@ func run(app *ui.App, args []string, cwd string) int {
 	case *resume != "":
 		info, err := claude.ReadInfo(claude.FindTranscript(*resume))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "claude-terminus: no such session:", *resume)
+			fmt.Fprintln(os.Stderr, "terminus: no such session:", *resume)
 			return 1
 		}
 		w.OpenSession(info, *account, *model)
@@ -122,7 +138,7 @@ func run(app *ui.App, args []string, cwd string) int {
 			dir = filepath.Join(cwd, dir)
 		}
 		if !claude.IsDir(dir) {
-			fmt.Fprintln(os.Stderr, "claude-terminus: no such folder:", dir)
+			fmt.Fprintln(os.Stderr, "terminus: no such folder:", dir)
 			return 1
 		}
 		w.OpenNew(dir, *account, *model)

@@ -13,8 +13,8 @@ import (
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/project"
+	"terminus/internal/claude"
+	"terminus/internal/project"
 )
 
 // Window has one or more panes with conversations in tabs.

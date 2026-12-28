@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
-	"claude-terminus/internal/running"
+	"terminus/internal/claude"
+	"terminus/internal/running"
 )
 
 // Moving a session to another computer. The server that a client asks ("move") connects to both,
@@ -74,12 +74,12 @@ type Folder struct {
 const partSize = 4 << 20
 
 func movingDir(id string) string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "moving", id)
+	return filepath.Join(claude.StateHome(), "terminus", "moving", id)
 }
 
 // movedDir has what a session left behind here. It is not deleted.
 func movedDir(id string) string {
-	return filepath.Join(claude.StateHome(), "claude-terminus", "moved", id)
+	return filepath.Join(claude.StateHome(), "terminus", "moved", id)
 }
 
 // moveCall is run apart: these take a while.

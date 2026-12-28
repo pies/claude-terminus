@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"claude-terminus/internal/claude"
+	"terminus/internal/claude"
 )
 
 const (
@@ -101,7 +101,7 @@ func On() bool {
 
 // Write writes the service down, for this program. Start makes it known.
 func Write(program string) error {
-	data := text(mac, program, filepath.Join(claude.StateHome(), "claude-terminus", "server.log"))
+	data := text(mac, program, filepath.Join(claude.StateHome(), "terminus", "server.log"))
 	if have, err := os.ReadFile(File()); err == nil && string(have) == data {
 		return nil
 	}
@@ -111,7 +111,7 @@ func Write(program string) error {
 // For says whether the service is written down for this program.
 func For(program string) bool {
 	have, err := os.ReadFile(File())
-	return err == nil && string(have) == text(mac, program, filepath.Join(claude.StateHome(), "claude-terminus", "server.log"))
+	return err == nil && string(have) == text(mac, program, filepath.Join(claude.StateHome(), "terminus", "server.log"))
 }
 
 // Standalone is whether it is that of terminus-server, not of the desktop app.

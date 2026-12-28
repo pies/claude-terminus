@@ -13,8 +13,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/todo"
+	"terminus/internal/markdown"
+	"terminus/internal/todo"
 )
 
 // The rows of the To Do list: a theme's heading, a task with its subtasks, its links, what it

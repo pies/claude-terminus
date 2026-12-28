@@ -28,7 +28,7 @@ type App struct {
 var started = time.Now()
 
 // Socket is where the app listens, in its state folder.
-func Socket(state string) string { return filepath.Join(state, "claude-terminus", "debug.sock") }
+func Socket(state string) string { return filepath.Join(state, "terminus", "debug.sock") }
 
 // Serve answers on the socket, until the app ends.
 func Serve(path string, a App) error {

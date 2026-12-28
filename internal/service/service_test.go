@@ -27,11 +27,11 @@ func TestWrite(t *testing.T) {
 		t.Skip("another place")
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	app := "/x/claude-terminus"
+	app := "/x/terminus"
 	if For(app) || Standalone() {
 		t.Error("written before Write")
 	}
-	if err := Write(app); err != nil || !For(app) || For("/y/claude-terminus") || Standalone() {
+	if err := Write(app); err != nil || !For(app) || For("/y/terminus") || Standalone() {
 		t.Errorf("the app's: %v", err)
 	}
 	if err := Write("/x/terminus-server"); err != nil || For(app) || !Standalone() {

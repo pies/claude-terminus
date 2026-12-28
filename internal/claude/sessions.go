@@ -159,7 +159,7 @@ func promptLine(c Content) string {
 // SessionIndex is every session, newest first. What was read is kept and only read again when
 // the transcript changed.
 func SessionIndex(limit int) []*SessionInfo {
-	cacheFile := filepath.Join(CacheHome(), "claude-terminus", "index.json")
+	cacheFile := filepath.Join(CacheHome(), "terminus", "index.json")
 	var cached []*SessionInfo
 	ReadJSON(cacheFile, &cached)
 	known := map[string]*SessionInfo{}

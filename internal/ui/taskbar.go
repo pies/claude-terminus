@@ -7,8 +7,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
 
-	"claude-terminus/internal/markdown"
-	"claude-terminus/internal/todo"
+	"terminus/internal/markdown"
+	"terminus/internal/todo"
 )
 
 // The session of a To Do task shows it at its top: a tick for done, what it is, and a button
