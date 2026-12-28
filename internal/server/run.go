@@ -65,12 +65,66 @@ func Run() int {
 	defer close(over)
 	go s.serveLists(2*time.Second, over)
 	go s.Tidy(time.Minute, 10)
+	renewed := make(chan bool, 1)
+	go func() {
+		if s.updated(Build, 20*time.Second, 3, over) {
+			renewed <- true
+			l.Close()
+		}
+	}()
 	slog.Info("the server runs", "socket", Socket())
 	if err := s.Serve(l); err != nil {
 		slog.Error("the server stopped", "error", err)
 	}
 	s.Close()
+	select {
+	case <-renewed:
+		return again()
+	default:
+	}
 	return 0
+}
+
+// updated waits until there is a new version of the server's program and no session has been in use
+// for a while, that is times checks in a row. Then the server takes nothing on any more. It is false
+// if done is closed first.
+func (s *Server) updated(build func() string, every time.Duration, times int, done <-chan struct{}) bool {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	last, idle, told := s.build, 0, false
+	for {
+		select {
+		case <-tick.C:
+		case <-done:
+			return false
+		}
+		now := build()
+		if now == "" || now == s.build || now != last { // none, or it is only being put there
+			last, idle = now, 0
+			continue
+		}
+		if !told {
+			told = true
+			slog.Info("there is a new version: the server starts again once no session works")
+		}
+		if s.inUse(true) {
+			idle = 0
+		} else if idle++; idle >= times && s.retire(true) == nil {
+			return true
+		}
+	}
+}
+
+// again has the program in this one's place go on as the server, with the same process: whatever
+// started that needn't know.
+func again() int {
+	exe, err := os.Executable()
+	if err == nil {
+		slog.Info("the server starts again, with the new version")
+		err = syscall.Exec(exe, append([]string{exe}, os.Args[1:]...), os.Environ())
+	}
+	slog.Error("the new version did not start", "error", err)
+	return 1
 }
 
 // Local connects to this computer's server. If there is none, or an older one that is not in

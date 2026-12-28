@@ -219,16 +219,28 @@ func (s *Server) Tidy(every time.Duration, times int) {
 func (s *Server) retire(watched bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, h := range s.sessions {
-		h.mu.Lock()
-		used := h.inUse() || h.starting || len(h.watchers) > 0 && !watched
-		h.mu.Unlock()
-		if used {
-			return errors.New("Sessions are in use")
-		}
+	if s.used(watched) {
+		return errors.New("Sessions are in use")
 	}
 	s.closed = true
 	return nil
+}
+
+func (s *Server) inUse(watched bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used(watched)
+}
+
+// used is called with mu held.
+func (s *Server) used(watched bool) bool {
+	moving := false
+	s.moves.Range(func(_, _ any) bool { moving = true; return false })
+	return moving || slices.ContainsFunc(s.sessions, func(h *Session) bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.inUse() || h.starting || len(h.watchers) > 0 && !watched
+	})
 }
 
 func (s *Server) closeSession(h *Session) {
