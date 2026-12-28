@@ -373,7 +373,7 @@ func groupText(all []*running.Session) string {
 }
 
 func (v *runningView) newRow() *runningRow {
-	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("AWS", "caption", "running-aws"), check: label("To-do check", "caption", "running-check"), uses: label("", "dim-label", "caption")}
+	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("AWS", "caption", "running-aws"), check: label("To-do", "caption", "running-check"), uses: label("", "dim-label", "caption")}
 	line := hbox(8)
 	r.arrow = iconButton("pan-end-symbolic", "Show its processes", func() {
 		r.open = !r.open
