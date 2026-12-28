@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"claude-terminus/internal/claude"
 )
 
 // Build tells one build of the program from another.
@@ -57,6 +59,7 @@ func Run() int {
 		<-stop
 		l.Close()
 	}()
+	claude.LentToken = s.main.lentLogin
 	s.startWithApp()
 	s.startVaults()
 	go s.watchIcons()

@@ -199,7 +199,7 @@ func TestJoinStranger(t *testing.T) {
 	desk.joins.mu.Lock()
 	code := desk.joins.all[0].code
 	desk.joins.mu.Unlock()
-	if _, err := desk.joins.decide(joinNotice(desk).Request, code, true, false); err != nil {
+	if _, err := desk.joins.decide(joinNotice(desk).Request, code, true, Use{}); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := j.hear(); err != nil || !r.Allowed {
@@ -216,7 +216,7 @@ func TestJoinStranger(t *testing.T) {
 	eventually(t, "desk says so", func() bool { return joinNotice(desk) != nil })
 	id := joinNotice(desk).Request
 	for range maxTries {
-		if _, err := desk.joins.decide(id, "x", true, false); err == nil {
+		if _, err := desk.joins.decide(id, "x", true, Use{}); err == nil {
 			t.Error("allowed without the code")
 		}
 	}

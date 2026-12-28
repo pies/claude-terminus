@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,6 +40,8 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server forget NAME  not that one any more
   terminus-server use NAME FOR what for: claude (it only runs Claude, and gets nothing from
                                here) or work (it gets the to-do list, AWS Vault and skills)
+  terminus-server token        make the Claude login that other computers can get from here
+  terminus-server login NAME FROM  which login Claude has there: mine (from here), or own
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
                                add one to set it: vault 'aws-vault exec work', or off
   terminus-server claude       the version of Claude Code here and on those computers;
@@ -84,7 +87,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "use", "vault", "claude"}, words[0]) {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "use", "token", "login", "vault", "claude"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -110,6 +113,10 @@ func run(words []string, out io.Writer) error {
 		return forget(out, name)
 	case "use":
 		return use(out, name)
+	case "token":
+		return token(out, name)
+	case "login":
+		return login(out, name)
 	case "vault":
 		return setVault(out, name)
 	case "claude":
@@ -287,14 +294,14 @@ func add(out io.Writer, link string) error {
 	if err != nil {
 		return fmt.Errorf("%w. Put it in quotes: a shell stops at the & in it", err)
 	}
-	r, err := ask(server.Call{Do: "add-computer", Text: link})
+	r, err := ask(server.Call{Do: "add-computer", Text: link, Use: newUse()})
 	if err != nil {
 		return err
 	}
 	for _, c := range r.Computers {
 		if c.ID == l.Fingerprint {
 			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n"+
-				"It only runs Claude, and gets nothing from here. If you work on it too: terminus-server use %q work\n", c.Name, c.Name)
+				"It only runs Claude%s. If you work on it too: terminus-server use %q work\n", c.Name, withLogin(c.Lends), c.Name)
 		}
 	}
 	return nil
@@ -331,6 +338,9 @@ func computers(out io.Writer) error {
 		} else {
 			via = ", only runs Claude"
 		}
+		if c.Lends {
+			via += ", with a login from here"
+		}
 		fmt.Fprintf(out, "%s  (%s%s)\n", c.Name, states[i], via)
 	}
 	return nil
@@ -351,7 +361,7 @@ func use(out io.Writer, words string) error {
 		if !strings.EqualFold(c.Name, name) || c.Via != "" {
 			continue
 		}
-		if _, err := ask(server.Call{Do: "computer-kind", Text: c.ID, Work: work}); err != nil {
+		if _, err := ask(server.Call{Do: "computer-kind", Text: c.ID, Use: &server.Use{Work: work, Lends: c.Lends, Account: c.Account}}); err != nil {
 			return err
 		}
 		if work {
@@ -360,6 +370,69 @@ func use(out io.Writer, words string) error {
 			fmt.Fprintf(out, "%s only runs Claude now.\n", c.Name)
 		}
 		return nil
+	}
+	return fmt.Errorf("no computer is called %q here. See terminus-server computers", name)
+}
+
+func withLogin(lends bool) string {
+	if lends {
+		return ", with your login from here"
+	}
+	return ", and gets nothing from here"
+}
+
+// newUse is what a new computer is for: it only runs Claude, with a login from here if there is one.
+func newUse() *server.Use {
+	r, err := ask(server.Call{Do: "claude-token"})
+	return &server.Use{Lends: err == nil && slices.ContainsFunc(r.Tokens, func(t server.Token) bool { return t.Account == "" })}
+}
+
+// token makes the login that other computers get, with Claude Code's own command for it.
+func token(out io.Writer, account string) error {
+	if err := runs(); err != nil {
+		return err
+	}
+	if !atTerminal() {
+		return errors.New("run this in a terminal")
+	}
+	fmt.Fprintln(out, "Other computers get a token, not your login: it is good for Claude only, for a year.\nLog in in the browser, and copy the token that shows then.")
+	cmd := exec.Command(claude.Shell(), "-lc", "exec claude setup-token")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("claude setup-token: %w", err)
+	}
+	text, _ := say(out, "Paste the token: ")
+	if text == "" {
+		return errors.New("no token was given")
+	}
+	if _, err := ask(server.Call{Do: "claude-token", Text: "check", Key: account, Code: text}); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "Saved. Give it to a computer with: terminus-server login NAME mine")
+	return nil
+}
+
+func login(out io.Writer, words string) error {
+	i := strings.LastIndex(words, " ")
+	if i < 0 || words[i+1:] != "mine" && words[i+1:] != "own" {
+		return errors.New("which computer, and which login? For example: terminus-server login attic mine")
+	}
+	name, mine := strings.TrimSpace(words[:i]), words[i+1:] == "mine"
+	if mine && !newUse().Lends {
+		return errors.New("there is no login to give yet. Make one with: terminus-server token")
+	}
+	r, err := ask(server.Call{Do: "computers"})
+	if err != nil {
+		return err
+	}
+	for _, c := range r.Computers {
+		if strings.EqualFold(c.Name, name) && c.Via == "" {
+			_, err := ask(server.Call{Do: "computer-kind", Text: c.ID, Use: &server.Use{Work: c.Work, Trust: c.Trust, Lends: mine}})
+			if err == nil {
+				fmt.Fprintf(out, "Claude on %s uses %s now.\n", c.Name, map[bool]string{true: "a login from here", false: "its own login"}[mine])
+			}
+			return err
+		}
 	}
 	return fmt.Errorf("no computer is called %q here. See terminus-server computers", name)
 }

@@ -54,6 +54,7 @@ type Session struct {
 	check      bool // see State.Check
 	vaults     *vault.Server
 	main       *mainServer
+	login      string // when claude started: what the main server lent
 	usesVault  string // when claude started: its ID
 	lent       bool   // it is the main server's
 	stale      bool   // claude starts again once it is idle
@@ -331,7 +332,7 @@ func (h *Session) launch() error {
 		return err
 	}
 	h.run, h.stale, h.program = run, false, program
-	h.usesVault = h.vaultID()
+	h.usesVault, h.login = h.vaultID(), h.lentLogin()
 	_, h.lent = h.lentVault()
 	h.s.Started(run)
 	if h.s.NoThinking {
@@ -347,7 +348,7 @@ func (h *Session) launch() error {
 
 // env is what its programs get besides the server's own variables.
 func (h *Session) env() []string {
-	return slices.Concat(service.Environment(), claude.AccountEnv(h.setup.Account), h.setup.Env, h.vaultEnv())
+	return slices.Concat(service.Environment(), claude.AccountEnv(h.setup.Account), h.setup.Env, h.vaultEnv(), h.loginEnv())
 }
 
 // inUse is whether starting claude again would cut something off.

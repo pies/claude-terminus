@@ -116,7 +116,8 @@ func allow(out io.Writer) error {
 				return nil
 			}
 			no := strings.HasPrefix(strings.ToLower(code), "n")
-			r, err := ask(server.Call{Do: "join-allow", Text: j.ID, Code: code, Now: !no})
+			use := newUse()
+			r, err := ask(server.Call{Do: "join-allow", Text: j.ID, Code: code, Now: !no, Use: use})
 			if server.WrongCode(err) {
 				fmt.Fprintln(out, err.Error()+".")
 				continue
@@ -127,7 +128,7 @@ func allow(out io.Writer) error {
 			if no {
 				fmt.Fprintln(out, "Not allowed.")
 			} else {
-				fmt.Fprintf(out, "Now type this on %s:  %s\nIt will only run Claude, and gets nothing from here. If you work on it too: terminus-server use %q work\n", j.Name, r.Text, j.Name)
+				fmt.Fprintf(out, "Now type this on %s:  %s\nIt will only run Claude%s. If you work on it too: terminus-server use %q work\n", j.Name, r.Text, withLogin(use.Lends), j.Name)
 			}
 			break
 		}

@@ -485,7 +485,7 @@ func (c *Conversation) askLogin() {
 		name = "main"
 	}
 	if c.computer != nil {
-		c.login = c.card("Not logged in to Claude on "+c.computer.Name, wrapped("Log in there, then start it again.", "dim-label"), "Start Again", nil)
+		c.login = c.card("Not logged in to Claude on "+c.computer.Name, wrapped("Log in there, or lend it a login of yours in Preferences > Server with the ⚙ of that computer. Then start it again.", "dim-label"), "Start Again", nil)
 		return
 	}
 	c.login = c.card("Not logged in to Claude.", wrapped("The “"+name+"” account needs a login.", "dim-label"), "Log In…", c.logIn)

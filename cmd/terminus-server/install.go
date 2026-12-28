@@ -66,7 +66,7 @@ func install(out io.Writer, now bool) error {
 	case claude.Program() == "":
 		fmt.Fprintln(out, "\nClaude Code is missing here: install it from https://claude.com/claude-code, then run claude once to log in.")
 	case !mac && !claude.LoggedIn(""):
-		fmt.Fprintln(out, "\nClaude Code has no login here yet: run claude once to log in.")
+		fmt.Fprintln(out, "\nClaude Code has no login here yet: run claude once to log in, or have the main server lend a login: terminus-server login NAME mine, there.")
 	}
 	if len(n.Devices) > 0 {
 		fmt.Fprintln(out)

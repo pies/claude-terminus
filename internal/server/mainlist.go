@@ -60,6 +60,7 @@ type mainServer struct {
 	k       *conn // nil: it isn't connected now
 	n       int64
 	waiting map[int64]chan *MCPTold
+	login   string        // to Claude, a token that the main server lends; it isn't kept in a file
 	vaults  *SharedVaults // nil: it lends none. It is replaced, never changed
 
 	saying sync.Mutex
@@ -151,6 +152,9 @@ func (m *mainServer) claim(k *conn, name string, work bool) error {
 	if want := (savedMain{device, deviceName(name), work}); m.saved != want {
 		if err := writeJSON(m.file, want); err != nil {
 			return err
+		}
+		if want.Device != m.saved.Device {
+			m.login = ""
 		}
 		if want.Device != m.saved.Device || !work { // another one's, or none any more
 			m.vaults = nil
@@ -295,11 +299,15 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 	held := map[string]*holding{}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	lent := false
+	lent, login := false, ""
 	for {
 		if now := s.main.lent() != nil; now != lent { // the main server forgot this one
 			lent = now
 			s.borrow()
+		}
+		if now := s.main.lentLogin(); now != login { // the same
+			login = now
+			s.loginMoved()
 		}
 		wanted := map[string]bool{}
 		if s.main.name() == "" {
@@ -309,12 +317,12 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 			for _, c := range s.others.direct() {
 				wanted[c.ID] = true
 				h := held[c.ID]
-				if h != nil && h.kind != kindOf(c) { // connects again, as the other
+				if h != nil && h.kind != s.kindOf(c) { // connects again, as the other
 					h.end()
 					h = nil
 				}
 				if h == nil {
-					h = &holding{kind: kindOf(c)}
+					h = &holding{kind: s.kindOf(c)}
 					held[c.ID] = h
 				}
 				if r := s.others.find(c.ID); r != nil && h.start() {
@@ -339,10 +347,19 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 	}
 }
 
-// kind is Remote.Work and Trust.
-type kind struct{ work, trust bool }
+// kind is what a connection was made for.
+type kind struct {
+	Use
+	token string // of the login that is lent
+}
 
-func kindOf(c Known) kind { return kind{c.Work, c.Trust} }
+func (s *Server) kindOf(c Known) kind {
+	k := kind{Use: c.Use}
+	if c.Lends {
+		k.token = s.tokens.of(c.Account)
+	}
+	return k
+}
 
 type holding struct {
 	kind  kind
@@ -447,6 +464,9 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		h.rest(claimAgain)
 		k.Close()
 		return
+	}
+	if _, err := k.Call(Call{Do: "main-login", Code: h.kind.token}); err != nil && h.kind.token != "" {
+		slog.Warn("a computer doesn't take the Claude login", "name", r.Name, "error", err)
 	}
 	if k.Notices {
 		if _, err := k.Call(Call{Do: "notices"}); err != nil {

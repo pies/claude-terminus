@@ -52,13 +52,20 @@ type Remote struct {
 	Fingerprint string   `json:"fingerprint"`
 	Paired
 	Behind []Known `json:"behind,omitempty"` // the computers it was last known to lead to
-	// What it is for, if this one is its main server. Not Work: it only runs Claude, for whoever is
-	// connected here. It is given nothing, and can ask for nothing. Work: the user works on it, with
-	// the to-do list, AWS Vault and skills from here. What could run code here (a hook, a skill, a
-	// task's text for a check) comes from it only once the user has allowed it, or by itself with Trust.
-	Work  bool             `json:"work,omitempty"`
-	Trust bool             `json:"trust,omitempty"`
-	as    *tls.Certificate // what this one proves who it is with, as a server
+	Use
+	as *tls.Certificate // what this one proves who it is with, as a server
+}
+
+// Use is what a computer is for, if this one is its main server. Not Work: it only runs Claude, for
+// whoever is connected here. It is given nothing but maybe a login, and can ask for nothing. Work: the
+// user works on it, with the to-do list, AWS Vault and skills from here. What could run code here (a
+// hook, a skill, a task's text for a check) comes from it only once the user has allowed it, or by
+// itself with Trust.
+type Use struct {
+	Work    bool   `json:"work,omitempty"`
+	Trust   bool   `json:"trust,omitempty"`
+	Lends   bool   `json:"lends,omitempty"`   // Claude there uses a login from here (tokens.go):
+	Account string `json:"account,omitempty"` // of this account
 }
 
 // Pair pairs this device, called name, with the server of a link.

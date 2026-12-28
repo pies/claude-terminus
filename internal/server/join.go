@@ -18,7 +18,7 @@ import (
 
 // A server joins a main one that it found (discover.go): it asks to be added there, and the user
 // allows it on the main server. That gives the main server the use of this computer, and this one
-// the main server's to-do list and AWS access if it is for work (Remote.Work). So both must be sure who the other is.
+// the main server's to-do list and AWS access if it is for work (Use.Work). So both must be sure who the other is.
 //
 // Each has a key pair. They exchange the public keys with TLS, where each proves that it has the
 // private one, and keep the other's: from then on no connection between them works without those
@@ -108,7 +108,7 @@ type joinAsk struct {
 	code, own string // what the user is to type here, and what this one shows then
 	tries     int
 	answer    chan bool
-	work      bool // what the user wants it for: Remote.Work
+	use       Use // what the user wants it for
 }
 
 func (j *joins) list() []Join {
@@ -145,7 +145,7 @@ func (j *joins) leave(a *joinAsk) {
 
 // decide is the user's answer: the code that the other computer shows, or no. It gives the code to
 // type there.
-func (j *joins) decide(id, code string, allow, work bool) (own string, err error) {
+func (j *joins) decide(id, code string, allow bool, use Use) (own string, err error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for _, a := range j.all {
@@ -164,7 +164,7 @@ func (j *joins) decide(id, code string, allow, work bool) (own string, err error
 			}
 			j.refuse[a.Addr] = time.Now().Add(joinTime)
 		}
-		a.work = work
+		a.use = use
 		select {
 		case a.answer <- allow:
 			if allow {
@@ -265,7 +265,7 @@ func (s *Server) takeJoin(k *conn, first *Call, in *bufio.Reader) error {
 	if !same(l.Fingerprint, key) { // the codes were for another one
 		return errors.New("Its link is of another computer")
 	}
-	if err := s.others.add(g.line.Link, a.work); err != nil {
+	if err := s.others.add(g.line.Link, a.use); err != nil {
 		return err
 	}
 	return k.send(Reply{ID: first.ID, Join: &joinLine{Added: true}})

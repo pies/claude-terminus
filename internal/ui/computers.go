@@ -69,7 +69,7 @@ func (a *App) takeComputers(all []server.Known) {
 		now = append(now, c)
 	}
 	for i, c := range now {
-		c.Work, c.Trust = all[i].Work, all[i].Trust
+		c.Use = all[i].Use
 	}
 	for _, c := range a.computers {
 		if !slices.Contains(now, c) {
@@ -325,6 +325,8 @@ type computersGroup struct {
 	over gtk.Widgetter // dialogs go over it
 	rows map[*computer]*adw.ActionRow
 	gone bool
+
+	tokens []server.Token // the Claude logins that can be lent; nil until asked
 }
 
 func newComputersGroup(a *App) *computersGroup {
@@ -370,7 +372,7 @@ func (g *computersGroup) fill() {
 		if c.Via != "" {
 			text += ". Through " + escape(c.Via)
 		} else {
-			text = useText(c.Known) + ". " + text
+			text = useText(c.Known, g.tokens) + ". " + text
 		}
 		if r.Subtitle() != text {
 			r.SetSubtitle(text)
@@ -432,7 +434,7 @@ func (g *computersGroup) add(problem string) {
 	entry.SetPlaceholderText("terminus://pair?…")
 	entry.SetActivatesDefault(true)
 	d := adw.NewAlertDialog("Add a Computer", text)
-	kind := newKindChoice(server.Known{})
+	kind := newKindChoice(newUse)
 	box := vbox(12)
 	box.Append(entry)
 	box.Append(kind)
@@ -453,7 +455,8 @@ func (g *computersGroup) add(problem string) {
 			return
 		}
 		g.SetDescription("Connecting to " + escape(l.Name) + "…")
-		g.a.askComputers(server.Call{Do: "add-computer", Text: link, Work: kind.work.Active()}, true, func(err error) {
+		use := kind.use()
+		g.a.askComputers(server.Call{Do: "add-computer", Text: link, Use: &use}, true, func(err error) {
 			if g.gone {
 				return
 			}
@@ -464,6 +467,7 @@ func (g *computersGroup) add(problem string) {
 			}
 			g.fill()
 			g.ask()
+			g.a.needToken(g.over, use)
 		})
 	})
 	d.Present(g.over)
@@ -472,6 +476,13 @@ func (g *computersGroup) add(problem string) {
 
 // ask asks them all, and shows what comes of it.
 func (g *computersGroup) ask() {
+	if slices.ContainsFunc(g.a.computers, func(c *computer) bool { return c.Lends }) {
+		go func() {
+			if r, err := g.a.link.ask(server.Call{Do: "claude-token"}); err == nil {
+				idle(func() { g.tokens = append([]server.Token{}, r.Tokens...) })
+			}
+		}()
+	}
 	g.a.readComputers(len(g.a.computers) > 0, func(error) {
 		if !g.gone {
 			g.fill()

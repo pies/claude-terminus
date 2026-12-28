@@ -46,6 +46,7 @@ type Server struct {
 	sharer  *sharer
 	code    *claudeCode
 	withApp *withApp
+	tokens  *tokens
 	joins   joins // computers that want to be added here
 
 	joinMu  sync.Mutex
@@ -71,6 +72,7 @@ func New() *Server {
 	s.spaces = newSpaces()
 	s.notices = newNotices()
 	s.main = newMainServer(s)
+	s.tokens = newTokens()
 	s.sharer = newSharer(s)
 	s.code = newClaudeCode(s)
 	s.withApp = &withApp{apps: map[*conn]bool{}, wait: appGone, end: func() { s.quit() }}
@@ -509,12 +511,19 @@ func (k *conn) serve(greeted func()) {
 	}
 }
 
+func (c *Call) use() Use {
+	if c.Use != nil {
+		return *c.Use
+	}
+	return Use{Work: c.Work, Trust: c.Trust}
+}
+
 // fromDevice keeps another device to what is its business: how claude is started is for the apps on
 // this computer to say (its environment, programs it runs), and so is who can connect. These stay as
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "computer-kind", "allow-check", "forget-computer", "sharing", "share", "space-drop", "notice-shown", "with-app",
+	case "retire", "network", "pair", "unpair", "add-computer", "computer-kind", "claude-token", "allow-check", "forget-computer", "sharing", "share", "space-drop", "notice-shown", "with-app",
 		"find-main", "own-main", "join", "join-wait", "join-done", "join-stop", "joins", "join-allow":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
@@ -598,7 +607,7 @@ func (k *conn) slow(c *Call) bool {
 		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
 	case "add-computer":
 		go func() {
-			err := k.s.others.add(c.Text, c.Work)
+			err := k.s.others.add(c.Text, c.use())
 			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
 		}()
 	case "find-main":
@@ -615,10 +624,18 @@ func (k *conn) slow(c *Call) bool {
 		go func() { k.answer(c, Reply{}, k.s.joinWait()) }()
 	case "join-done":
 		go func() { k.answer(c, Reply{}, k.s.joinDone(c.Code)) }()
+	case "claude-token":
+		go func() {
+			var err error
+			if c.Text != "" {
+				err = k.s.tokens.set(c.Key, c.Code, c.Text == "check")
+			}
+			k.answer(c, Reply{Tokens: k.s.tokens.list()}, err)
+		}()
 	case "computer-kind":
 		go func() {
-			err := k.s.others.setKind(c.Text, c.Work, c.Trust)
-			if err == nil && !c.Work {
+			err := k.s.others.setUse(c.Text, c.use())
+			if err == nil && !c.use().Work {
 				k.s.sharer.stop(c.Text)
 			}
 			k.answer(c, Reply{Computers: k.s.others.list(false)}, err)
@@ -731,7 +748,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		r.Joins = k.s.joins.list()
 		return nil
 	case "join-allow":
-		r.Text, err = k.s.joins.decide(c.Text, c.Code, c.Now, c.Work)
+		r.Text, err = k.s.joins.decide(c.Text, c.Code, c.Now, c.use())
 		return err
 	case "pair":
 		r.Link, err = k.s.net.link()
@@ -760,6 +777,8 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 			k.s.main.told(k, c.Told)
 		}
 		return nil
+	case "main-login":
+		return k.s.main.takeLogin(k, c.Code)
 	case "main-vaults":
 		return k.s.main.takeVaults(k, c.Vaults)
 	case "icon":

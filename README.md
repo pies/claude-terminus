@@ -145,11 +145,13 @@ After an update (a new file in the place of the program), the server starts agai
 
 **What a computer is for**: you choose it on the main server, when you add the computer or with its ⚙ in Preferences (`terminus-server use NAME work`, or `claude`).
 
-- **Only runs Claude** (the default): the main server uses its sessions, and gives it nothing: no To Do, New, AWS access, skills, settings or shortcuts. It can't be paired as a device of the main server. It has a Claude login of its own, and knows what is said in its own sessions.
+- **Only runs Claude** (the default): the main server uses its sessions, and gives it nothing: no To Do, New, AWS access, skills, settings or shortcuts. It can't be paired as a device of the main server. Its Claude login is its own, or yours (see below), and it knows what is said in its own sessions.
 - **Work computer**: it gets the To Do list, AWS Vault, and what you turn on under **The Same on All Computers**. What it changes in skills, hooks, settings or memory comes to the main server only after your OK, and Claude checks a task that was written there only after you allow it.
 - **Trust what comes from it** ends these two questions. Who takes over such a computer can run programs on the main server.
 
 The main server can do everything on the others, and so can every device paired with it. AWS credentials that a work computer already has go on until they end.
+
+**Your Claude login on computers that only run Claude**: choose **Claude login: Yours** when you add one, or with its ⚙, so that you don't have to log in there. The app asks once for a token, which `claude setup-token` makes (in a terminal: `terminus-server token`, then `terminus-server login NAME mine`, or `own`). Your login itself stays on the main server. The token is good for Claude only, for a year, without the connectors of claude.ai such as mail or Slack. The main server keeps it in a file that only you can read; the other computer has it in memory only, while connected. But who controls that computer can read it there, and use Claude at your cost until it ends: choose this for computers you trust that far.
 
 **Updates of Claude Code**: when a newer one is out, **Update Claude Code** in the header installs it on this computer and on those behind its server; sessions go on with it once Claude is done in them. In a terminal, `terminus-server claude` shows what each has, and `terminus-server claude update` updates them.
 

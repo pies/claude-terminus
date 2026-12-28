@@ -7,6 +7,7 @@
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are listed with yours in Running and in Open a Session. Pair with one main server to reach all behind it.
 - **Computers find each other.** A new one offers to connect to the main server on your network. You type the code of each on the other, so nobody else can join.
 - **Choose what each computer is for.** One that only runs Claude gets nothing from yours. A work computer shares To Do, AWS Vault and skills.
+- **Log in to Claude once.** Computers that only run Claude can use your login. They get a token for Claude only, not the login itself.
 - **Other computers can't run code on yours.** Changes to skills and hooks made there wait for your OK, and so do checks of tasks written there.
 - **Move a session to another computer.** In the tab's menu. The conversation goes on there, in the folder you choose. It tells you which changes are not committed or pushed.
 - **One AWS Vault login for all computers.** Unlock it on the main server, and sessions on work computers have access too. Keys and passphrase stay there.

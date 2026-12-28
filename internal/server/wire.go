@@ -179,7 +179,8 @@ type Call struct {
 	Pid      int               `json:"pid,omitempty"`      // end: of one of the running sessions, whose ID is in Text
 	Work     bool              `json:"work,omitempty"`     // add-computer, join-allow, computer-kind: Remote.Work; list-main: for the other one
 	Trust    bool              `json:"trust,omitempty"`    // computer-kind
-	Code     string            `json:"code,omitempty"`     // join-allow, join-done: that the other computer shows
+	Use      *Use              `json:"use,omitempty"`      // instead of Work and Trust
+	Code     string            `json:"code,omitempty"`     // join-allow, join-done: that the other computer shows; claude-token, main-login: a token
 	Join     *joinLine         `json:"join,omitempty"`     // join, from another server
 	Now      bool              `json:"now,omitempty"`      // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there, and looks at the session in Text; find-main: also if the user need not be asked; own-main, join-allow: yes
 }
@@ -235,12 +236,11 @@ type Computer struct {
 
 // Known is another computer whose sessions can be used through this server.
 type Known struct {
-	ID    string   `json:"id"` // its certificate's fingerprint
-	Name  string   `json:"name"`
-	Way   []string `json:"way"`            // Call.To for it: its own ID last
-	Via   string   `json:"via,omitempty"`  // the name of the computer it is behind
-	Work  bool     `json:"work,omitempty"` // as in Remote; not of one that is behind another
-	Trust bool     `json:"trust,omitempty"`
+	ID   string   `json:"id"` // its certificate's fingerprint
+	Name string   `json:"name"`
+	Way  []string `json:"way"`           // Call.To for it: its own ID last
+	Via  string   `json:"via,omitempty"` // the name of the computer it is behind
+	Use           // not of one that is behind another
 }
 
 // Point is a prompt to go back to: a new session with Fork and At does.
@@ -274,6 +274,7 @@ type Reply struct {
 	Link      string             `json:"link,omitempty"` // to pair with
 	Found     []Found            `json:"found,omitempty"`
 	Joins     []Join             `json:"joins,omitempty"`
+	Tokens    []Token            `json:"tokens,omitempty"`
 	Join      *joinLine          `json:"join,omitempty"` // to a server that joins
 	Key       string             `json:"key,omitempty"`  // open: names the session from now on
 	Overview  *Overview          `json:"overview,omitempty"`

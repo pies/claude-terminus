@@ -69,7 +69,7 @@ func (c *computers) known(direct bool) []Known {
 	names := map[string]bool{}
 	for _, r := range c.all {
 		seen[r.Fingerprint], names[r.Name] = true, true
-		out = append(out, Known{ID: r.Fingerprint, Name: r.Name, Way: []string{r.Fingerprint}, Work: r.Work, Trust: r.Trust})
+		out = append(out, Known{ID: r.Fingerprint, Name: r.Name, Way: []string{r.Fingerprint}, Use: r.Use})
 	}
 	if direct {
 		return out
@@ -84,7 +84,7 @@ func (c *computers) known(direct bool) []Known {
 				b.Name += " (" + r.Name + ")"
 			}
 			names[b.Name] = true
-			b.Work, b.Trust = false, false
+			b.Use = Use{}
 			b.Way, b.Via = []string{r.Fingerprint, b.ID}, r.Name
 			out = append(out, b)
 		}
@@ -135,8 +135,8 @@ func (c *computers) look(r Remote) {
 
 func (c *computers) save() error { return writeJSON(computersFile(), c.all) }
 
-// add pairs with the computer of a pairing link, in the place of an earlier pairing. work: as in Remote.
-func (c *computers) add(link string, work bool) error {
+// add pairs with the computer of a pairing link, in the place of an earlier pairing.
+func (c *computers) add(link string, use Use) error {
 	l, err := ParseLink(strings.TrimSpace(link))
 	if err != nil {
 		return err
@@ -154,7 +154,8 @@ func (c *computers) add(link string, work bool) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r.Work = work
+	use.Trust = use.Trust && use.Work
+	r.Use = use
 	r.Name = c.freeName(orElse(r.Name, "Computer"), r.Fingerprint)
 	c.all = slices.DeleteFunc(c.all, func(o *Remote) bool { return o.Fingerprint == r.Fingerprint })
 	c.all = append(c.all, r)
@@ -163,14 +164,15 @@ func (c *computers) add(link string, work bool) error {
 	return c.save()
 }
 
-// setKind changes what a computer is for.
-func (c *computers) setKind(id string, work, trust bool) error {
+// setUse changes what a computer is for.
+func (c *computers) setUse(id string, use Use) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, r := range c.all {
 		if r.Fingerprint == id {
-			r.Work, r.Trust = work, work && trust
-			slog.Info("what a computer is for was set", "name", r.Name, "work", r.Work, "trust", r.Trust)
+			use.Trust = use.Trust && use.Work
+			r.Use = use
+			slog.Info("what a computer is for was set", "name", r.Name, "work", r.Work, "trust", r.Trust, "login", r.Lends)
 			return c.save()
 		}
 	}
