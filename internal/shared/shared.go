@@ -73,6 +73,12 @@ type Store struct {
 
 	apart bool // Dir is a CLAUDE_CONFIG_DIR
 
+	Folders func() []string // that Claude was used in; nil: not known
+
+	repoMu  sync.Mutex
+	repos   map[string]string
+	reposAt time.Time
+
 	mu   sync.Mutex
 	sums map[string]sum // by path
 }
@@ -89,7 +95,7 @@ func Here() *Store {
 	if d := os.Getenv("TERMINUS_SHARED_DIR"); d != "" { // to try it without touching one's own
 		return &Store{Dir: d, apart: true, Home: claude.Home, Before: filepath.Join(d, "before")}
 	}
-	return &Store{Dir: dir, Home: claude.Home, Before: filepath.Join(claude.StateHome(), "claude-terminus", "shared-before")}
+	return &Store{Dir: dir, Folders: usedFolders, Home: claude.Home, Before: filepath.Join(claude.StateHome(), "claude-terminus", "shared-before")}
 }
 
 func own(kind, name string) bool {
@@ -129,6 +135,14 @@ func (s *Store) Items() map[string]string {
 			}
 			put(name, c, err)
 		}
+	}
+	notes, err := s.memory()
+	if err != nil {
+		out["memory/"] = Unknown
+	}
+	for _, name := range notes {
+		c, err := s.files(name, false)
+		put(name, c, err)
 	}
 	set, err := s.settings()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -198,7 +212,7 @@ func shaOf(data []byte) string {
 // files reads an item of files; whole: with their data, else with the sums of it. Links inside a
 // folder that lead out of it are left out.
 func (s *Store) files(name string, whole bool) (*Content, error) {
-	at := filepath.Join(s.Dir, filepath.FromSlash(name))
+	at := s.at(name)
 	st, err := os.Stat(at)
 	if err != nil {
 		return nil, err
@@ -272,6 +286,9 @@ func (s *Store) files(name string, whole bool) (*Content, error) {
 }
 
 func check(name string) error {
+	if m := memoryItem.FindStringSubmatch(name); m != nil && !ownNote(m[1], m[2]) {
+		return nil
+	}
 	kind, rest, _ := strings.Cut(name, "/")
 	if !names.MatchString(name) || rest != "" && kind != "settings" && own(kind, rest) || kind == "settings" && slices.Contains(ownSettings, rest) {
 		return fmt.Errorf("%q is not shared", name)
@@ -311,7 +328,7 @@ func (s *Store) get(name string) (*Content, error) {
 	}
 	c, err := s.files(name, true)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, e := os.Lstat(filepath.Join(s.Dir, name)); e == nil {
+		if _, e := os.Lstat(s.at(name)); e == nil {
 			return nil, errors.New("What it links to isn't there")
 		}
 		return &Content{}, nil
@@ -326,7 +343,7 @@ func (s *Store) Put(name, was string, c *Content) error {
 	}
 	setting := strings.HasPrefix(name, "settings/") || isInstalled(name)
 	if c == nil || !c.none() && setting != (c.Setting != nil) || c.Setting != nil && !json.Valid(c.Setting) ||
-		!c.none() && (name == "CLAUDE.md" && c.Dir || strings.HasPrefix(name, "skills/") && !c.Dir) {
+		!c.none() && ((name == "CLAUDE.md" || memoryItem.MatchString(name)) && c.Dir || strings.HasPrefix(name, "skills/") && !c.Dir) {
 		return errors.New("This is not what the item can be")
 	}
 	seen := map[string]bool{}
@@ -357,7 +374,7 @@ func (s *Store) Put(name, was string, c *Content) error {
 	if setting {
 		return s.set(strings.TrimPrefix(name, "settings/"), c.Setting)
 	}
-	at := filepath.Join(s.Dir, filepath.FromSlash(name))
+	at := s.at(name)
 	if c.none() || !now.none() && now.Dir != c.Dir {
 		if err := s.remove(name, at, now); err != nil || c.none() {
 			return err

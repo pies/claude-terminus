@@ -17,7 +17,7 @@ import (
 // The part of the Preferences that has skills, CLAUDE.md, hooks and settings be the same on other
 // computers (internal/server/sharing.go).
 
-const sharingText = "CLAUDE.md, skills, hooks, agents, commands, plugins, MCP servers and the settings of Claude Code are the same here and there: what you change on one computer goes to all. Logins, keys and environment variables stay each computer's own."
+const sharingText = "CLAUDE.md, skills, hooks, agents, commands, plugins, MCP servers, the settings of Claude Code and its memory of your projects are the same here and there: what you change on one computer goes to all. Logins, keys and environment variables stay each computer's own."
 
 type sharingGroup struct {
 	*adw.PreferencesGroup
@@ -158,6 +158,9 @@ func itemText(name string) string {
 	switch kind {
 	case "settings":
 		return "the setting “" + rest + "”"
+	case "memory":
+		project, note, _ := strings.Cut(rest, "/")
+		return "the memory “" + strings.TrimSuffix(note, ".md") + "” of " + strings.TrimLeft(project, "~-")
 	case "mcp":
 		return "the MCP server “" + rest + "”"
 	case "plugins":
@@ -234,8 +237,16 @@ func (g *sharingGroup) preview(s server.Sharing) {
 // changesView lists what goes where.
 func changesView(all []shared.Change, there string) gtk.Widgetter {
 	to, from, differ := []string{}, []string{}, []string{}
+	notes := map[bool]int{} // of Claude's memory: too many to name
 	for _, c := range all {
 		name := itemText(c.Name)
+		if strings.HasPrefix(c.Name, "memory/") && !c.Differ {
+			notes[c.ToHere]++
+			continue
+		}
+		if strings.HasSuffix(c.Name, "/MEMORY.md") && c.Here != "" && c.There != "" {
+			continue // both are put together
+		}
 		switch {
 		case c.Differ:
 			differ = append(differ, name)
@@ -257,9 +268,20 @@ func changesView(all []shared.Change, there string) gtk.Widgetter {
 		text.SetMarginBottom(6)
 		box.Append(text)
 	}
-	add(fmt.Sprintf("To %s: %d", there, len(to)), to)
-	add(fmt.Sprintf("To this computer: %d", len(from)), from)
-	add(fmt.Sprintf("Not the same: %d. You choose afterwards", len(differ)), differ)
+	for toHere, n := range notes {
+		text := "a note of Claude’s memory"
+		if n > 1 {
+			text = fmt.Sprintf("%d notes of Claude’s memory", n)
+		}
+		if toHere {
+			from = append(from, text)
+		} else {
+			to = append(to, text)
+		}
+	}
+	add("To "+there, to)
+	add("To this computer", from)
+	add("Not the same: you choose afterwards", differ)
 	if len(all) == 0 {
 		box.Append(wrapped("Nothing changes now: both have the same.", "dim-label"))
 	}

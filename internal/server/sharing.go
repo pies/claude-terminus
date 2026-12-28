@@ -57,9 +57,10 @@ type SharedCall struct {
 
 // SharedReply is the answer.
 type SharedReply struct {
-	Items   map[string]string `json:"items,omitempty"`
-	Own     map[string]string `json:"own,omitempty"` // shared-own
-	Content *shared.Content   `json:"content,omitempty"`
+	Items    map[string]string `json:"items,omitempty"`
+	Projects map[string]string `json:"projects,omitempty"` // where each repository came from
+	Own      map[string]string `json:"own,omitempty"`      // shared-own
+	Content  *shared.Content   `json:"content,omitempty"`
 }
 
 type sharer struct {
@@ -85,6 +86,8 @@ const failAgain = 10 * time.Minute
 
 type sharedWith struct {
 	Base map[string]string `json:"base"` // the hashes when both had the same
+	// Projects that are in another folder there, for Claude's memory of them.
+	Projects map[string]string `json:"projects,omitempty"`
 }
 
 func newSharer(s *Server) *sharer {
@@ -170,20 +173,35 @@ func (x *sharer) isOn(id string) bool {
 	return x.on[id] != nil
 }
 
-func theirs(k *Client) (map[string]string, error) {
+// theirs are the items there, by the names that they have here, and the projects whose names differ.
+func (x *sharer) theirs(k *Client) (items, projects map[string]string, err error) {
 	r, err := k.Call(Call{Do: "shared-list"})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if r.Shared == nil {
-		return nil, errors.New("Update Claude Terminus there")
+		return nil, nil, errors.New("Update Claude Terminus there")
 	}
-	return r.Shared.Items, nil
+	projects = shared.Match(x.store.Projects(), r.Shared.Projects)
+	return shared.Named(r.Shared.Items, projects), projects, nil
+}
+
+// match takes the projects' names there. For one that is somewhere else now, nothing was the same yet:
+// what isn't in the new place was not removed. mu is held.
+func (w *sharedWith) match(projects map[string]string) (changed bool) {
+	for name := range w.Base {
+		if shared.Translate(name, projects) != shared.Translate(name, w.Projects) {
+			delete(w.Base, name)
+		}
+	}
+	changed = !maps.Equal(w.Projects, projects)
+	w.Projects = projects
+	return changed
 }
 
 // pass compares once, and carries over what changed.
 func (x *sharer) pass(k *Client, id string) {
-	there, err := theirs(k)
+	there, projects, err := x.theirs(k)
 	if errors.Is(err, ErrLost) {
 		return
 	}
@@ -202,6 +220,9 @@ func (x *sharer) pass(k *Client, id string) {
 			x.mu.Unlock()
 			return
 		}
+		if w.match(projects) {
+			x.save()
+		}
 		base := maps.Clone(w.Base)
 		x.mu.Unlock()
 		same := map[string]string{} // what both have now
@@ -212,7 +233,13 @@ func (x *sharer) pass(k *Client, id string) {
 		}
 		for _, c := range shared.Compare(here, there, base) {
 			if c.Differ {
-				differ = append(differ, c)
+				if h, err := x.merge(k, c, projects); err == nil {
+					same[c.Name] = h
+				} else if errors.Is(err, ErrLost) {
+					return
+				} else {
+					differ = append(differ, c)
+				}
 				continue
 			}
 			try := id + " " + c.Name + " " + c.Here + " " + c.There
@@ -226,7 +253,7 @@ func (x *sharer) pass(k *Client, id string) {
 				problem = f.why
 				continue
 			}
-			if err := x.carry(k, c, c.ToHere); errors.Is(err, ErrLost) {
+			if err := x.carry(k, c, c.ToHere, projects); errors.Is(err, ErrLost) {
 				return
 			} else if err != nil {
 				if !errors.Is(err, shared.ErrChanged) && err.Error() != shared.ErrChanged.Error() { // else the next pass sees to it
@@ -292,9 +319,10 @@ func (x *sharer) agree(id string, same map[string]string) {
 }
 
 // carry brings one item over, if it still is as it was compared.
-func (x *sharer) carry(k *Client, c shared.Change, toHere bool) error {
+func (x *sharer) carry(k *Client, c shared.Change, toHere bool, projects map[string]string) error {
+	there := shared.Translate(c.Name, projects)
 	if toHere {
-		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: c.Name}})
+		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: there}})
 		if err != nil {
 			return err
 		}
@@ -310,8 +338,40 @@ func (x *sharer) carry(k *Client, c shared.Change, toHere bool) error {
 	if content.Hash() != c.Here {
 		return shared.ErrChanged
 	}
-	_, err = k.Call(Call{Do: "shared-put", Shared: &SharedCall{Name: c.Name, Was: c.There, Content: content}})
+	_, err = k.Call(Call{Do: "shared-put", Shared: &SharedCall{Name: there, Was: c.There, Content: content}})
 	return err
+}
+
+var errNoMerge = errors.New("the user has to choose")
+
+// merge is for what can be put together: the index of a project's memory, which changes with each note.
+func (x *sharer) merge(k *Client, c shared.Change, projects map[string]string) (hash string, err error) {
+	if c.Here == "" || c.There == "" {
+		return "", errNoMerge
+	}
+	if _, ok := shared.Merge(c.Name, &shared.Content{Files: []shared.File{{}}}, &shared.Content{Files: []shared.File{{}}}); !ok {
+		return "", errNoMerge
+	}
+	here, err := x.store.Get(c.Name)
+	if err != nil {
+		return "", err
+	}
+	name := shared.Translate(c.Name, projects)
+	r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: name}})
+	if err != nil {
+		return "", err
+	}
+	if r.Shared == nil || r.Shared.Content == nil {
+		return "", errNoMerge
+	}
+	both, ok := shared.Merge(c.Name, here, r.Shared.Content)
+	if !ok {
+		return "", errNoMerge
+	}
+	if _, err := k.Call(Call{Do: "shared-put", Shared: &SharedCall{Name: name, Was: c.There, Content: both}}); err != nil {
+		return "", err
+	}
+	return both.Hash(), x.store.Put(c.Name, c.Here, both)
 }
 
 // itemName is "the skill tea".
@@ -322,6 +382,8 @@ func itemName(name string) string {
 		return kind
 	case "settings":
 		return "the setting " + rest
+	case "memory":
+		return "the memory " + rest
 	case "mcp":
 		return "the MCP server " + rest
 	case "plugins":
@@ -337,6 +399,10 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 	}
 	x.mu.Lock()
 	k := x.links[c.ID]
+	var projects map[string]string
+	if w := x.on[c.ID]; w != nil {
+		projects = w.Projects
+	}
 	x.mu.Unlock()
 	if k == nil && c.Do != "off" {
 		return nil, errors.New("It is not connected now")
@@ -365,7 +431,7 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 		x.mu.Unlock()
 		return nil, nil
 	case "preview":
-		there, err := theirs(k)
+		there, _, err := x.theirs(k)
 		if err != nil {
 			return nil, err
 		}
@@ -384,7 +450,7 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 		if err != nil {
 			return nil, err
 		}
-		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: c.Name}})
+		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: shared.Translate(c.Name, projects)}})
 		if err != nil {
 			return nil, err
 		}
@@ -405,7 +471,7 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 		if change == nil {
 			return nil, errors.New("There is nothing to choose any more")
 		}
-		if err := x.carry(k, *change, c.Do == "there"); err != nil {
+		if err := x.carry(k, *change, c.Do == "there", projects); err != nil {
 			return nil, err
 		}
 		hash := change.Here
@@ -433,7 +499,7 @@ func (s *Server) sharedCall(k *conn, c *Call) (*SharedReply, error) {
 		return nil, errors.New("Only the main server can share these")
 	}
 	if c.Do == "shared-list" {
-		return &SharedReply{Items: s.sharer.store.Items()}, nil
+		return &SharedReply{Items: s.sharer.store.Items(), Projects: s.sharer.store.Projects()}, nil
 	}
 	if c.Do == "shared-own" {
 		return &SharedReply{Own: s.sharer.store.Own()}, nil

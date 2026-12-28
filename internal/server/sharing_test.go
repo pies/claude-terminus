@@ -3,12 +3,15 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"claude-terminus/internal/shared"
 )
+
+var notAlnumTest = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 // Three computers: the desk is the main server of the attic and the laptop.
 func TestSharing(t *testing.T) {
@@ -85,6 +88,34 @@ func TestSharing(t *testing.T) {
 	eventually(t, "it is removed", func() bool {
 		return read(attic, "skills/jam/SKILL.md") == "" && read(desk, "skills/jam/SKILL.md") == ""
 	})
+
+	// Claude's memory of a repository that is in another folder there; both indexes are put together.
+	for s, folder := range map[*station]string{desk: "work/shop", laptop: "code/shop"} {
+		repo := filepath.Join(s.sharer.store.Home, folder)
+		os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+		os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+		os.MkdirAll(filepath.Join(repo, ".git", "objects"), 0o755)
+		os.MkdirAll(filepath.Join(repo, ".git", "refs"), 0o755)
+		os.WriteFile(filepath.Join(repo, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://example.com/me/shop\n"), 0o644)
+	}
+	ask(t, k, Call{Do: "share", Share: &ShareCall{ID: second, Do: "off"}})
+	time.Sleep(200 * time.Millisecond) // no pass is under way
+	for s, folder := range map[*station]string{desk: "work/shop", laptop: "code/shop"} {
+		s.sharer.store.Reset(func() []string { return []string{filepath.Join(s.sharer.store.Home, folder)} })
+	}
+	note := func(s *station, folder, name string) string {
+		return "projects/" + notAlnumTest.ReplaceAllString(filepath.Join(s.sharer.store.Home, folder), "-") + "/memory/" + name
+	}
+	write(desk, note(desk, "work/shop", "tea.md"), "Tea")
+	write(desk, note(desk, "work/shop", "MEMORY.md"), "- tea\n")
+	write(laptop, note(laptop, "code/shop", "MEMORY.md"), "- jam\n")
+	ask(t, k, Call{Do: "share", Share: &ShareCall{ID: second, Do: "on"}})
+	eventually(t, "the note is in the laptop's folder", func() bool { return read(laptop, note(laptop, "code/shop", "tea.md")) == "Tea" })
+	eventually(t, "the indexes are one", func() bool {
+		return read(laptop, note(laptop, "code/shop", "MEMORY.md")) == "- tea\n- jam\n" && read(desk, note(desk, "work/shop", "MEMORY.md")) == "- tea\n- jam\n"
+	})
+	os.Remove(filepath.Join(laptop.sharer.store.Dir, note(laptop, "code/shop", "tea.md")))
+	eventually(t, "the note is removed here too", func() bool { return read(desk, note(desk, "work/shop", "tea.md")) == "" })
 
 	// Off, each goes its own way.
 	ask(t, k, Call{Do: "share", Share: &ShareCall{ID: first, Do: "off"}})
