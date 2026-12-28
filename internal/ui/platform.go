@@ -9,7 +9,6 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
-	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/claude"
 )
@@ -66,8 +65,7 @@ func (a *App) keyLabel(action string) string {
 	if len(keys) == 0 {
 		return ""
 	}
-	key, mods, _ := gtk.AcceleratorParse(keys[0])
-	return strings.Replace(gtk.AcceleratorGetLabel(key, mods), "Shift+Ctrl", "Ctrl+Shift", 1)
+	return comboOf(keys[0]).label()
 }
 
 // withKey adds an action's key to a tooltip: "To Do (Ctrl+Shift+K)".

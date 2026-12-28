@@ -23,6 +23,24 @@ static void watch_release(guintptr widget, guintptr handle) {
 }
 
 static void dispose(guintptr object) { g_object_run_dispose(G_OBJECT((gpointer) object)); }
+
+static void remember(guintptr object, gulong id) {
+	g_object_set_data(G_OBJECT((gpointer) object), "ct-notify", (gpointer) id);
+}
+
+static void drop_handlers(guintptr object) {
+	static const char *signals[] = {"clicked", "activated", "apply", "entry-activated", "changed", "map", "closed", "response", "query-tooltip"};
+	GObject *o = G_OBJECT((gpointer) object);
+	gulong id = (gulong) g_object_get_data(o, "ct-notify");
+	if (id != 0) {
+		g_signal_handler_disconnect(o, id);
+		g_object_set_data(o, "ct-notify", NULL);
+	}
+	for (guint i = 0; i < G_N_ELEMENTS(signals); i++) {
+		guint signal = g_signal_lookup(signals[i], G_OBJECT_TYPE(o));
+		if (signal != 0) g_signal_handlers_disconnect_matched(o, G_SIGNAL_MATCH_ID, signal, 0, NULL, NULL, NULL);
+	}
+}
 */
 import "C"
 
@@ -44,6 +62,16 @@ func terminusForget(handle C.guintptr) { cgo.Handle(handle).Delete() }
 // dispose takes the handlers off a widget of a type of our own, that is not used again: the
 // bindings keep those widgets forever, and with them all that their handlers mention.
 func dispose(w gtk.Widgetter) { C.dispose(C.guintptr(glib.InternObject(w).Native())) }
+
+// onProperty is NotifyProperty, once for a widget, so that letGo can undo it.
+func onProperty(w gtk.Widgetter, name string, f func()) {
+	id := gtk.BaseWidget(w).NotifyProperty(name, f)
+	C.remember(C.guintptr(glib.InternObject(w).Native()), C.gulong(id))
+}
+
+// dropHandlers takes the app's handlers off: the usual signals of what can be clicked and typed in,
+// and onProperty's. GTK keeps track of its own for other signals, and complains when they are gone.
+func dropHandlers(w gtk.Widgetter) { C.drop_handlers(C.guintptr(glib.InternObject(w).Native())) }
 
 // onRelease calls f when a mouse button goes up over a widget or what is in it, also when a
 // text in it takes the click. (In C: the bindings take raw events for GObjects, which they

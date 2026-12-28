@@ -88,10 +88,17 @@ func (a *App) showShortcuts() {
 		return
 	}
 	d := adw.NewShortcutsDialog()
+	all := actionKeys(a.keys)
 	for _, group := range shortcuts {
 		s := adw.NewShortcutsSection(group.title)
 		for _, k := range group.keys {
-			s.Add(adw.NewShortcutsItem(k.title, keysOf(k)[0]))
+			keys := keysOf(k)
+			if k.action != "" {
+				keys = all[k.action]
+			}
+			if len(keys) > 0 {
+				s.Add(adw.NewShortcutsItem(k.title, keys[0]))
+			}
 		}
 		d.Add(s)
 	}
@@ -99,10 +106,12 @@ func (a *App) showShortcuts() {
 	d.Present(w)
 }
 
-func (a *App) showPreferences() {
+func (a *App) showPreferences() { a.preferences() }
+
+func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	w := a.active()
 	if w == nil {
-		return
+		return nil, nil
 	}
 	s := a.style
 	changed := func() { s.Apply(); a.Save() }
@@ -142,7 +151,7 @@ func (a *App) showPreferences() {
 		changed()
 	})
 	show()
-	font.NotifyProperty("font-desc", func() {
+	onProperty(font, "font-desc", func() {
 		if d := font.FontDesc(); d != nil && d.Family() != "" && d.Family() != s.family() {
 			s.Family = d.Family()
 			show()
@@ -157,7 +166,7 @@ func (a *App) showPreferences() {
 	size.SetTitle("Size")
 	size.SetDigits(1)
 	size.SetValue(s.Size)
-	size.NotifyProperty("value", func() {
+	onProperty(size, "value", func() {
 		s.Size = size.Value()
 		changed()
 	})
@@ -173,7 +182,7 @@ func (a *App) showPreferences() {
 	on.SetTitle("AWS Vault")
 	on.SetSubtitle("For all sessions, unless their project's settings say otherwise")
 	on.SetActive(a.vault.On)
-	on.NotifyProperty("active", func() { a.vault.On = on.Active(); a.vaultChanged() })
+	onProperty(on, "active", func() { a.vault.On = on.Active(); a.vaultChanged() })
 	aws := adw.NewPreferencesGroup()
 	aws.SetTitle("AWS")
 	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when Claude needs it and you are there.")
@@ -196,7 +205,7 @@ func (a *App) showPreferences() {
 	icons.SetTitle("Icons for tabs")
 	icons.SetSubtitle("Claude (Haiku) picks an emoji from the title of each tab that has no icon")
 	icons.SetActive(autoTabIcons)
-	icons.NotifyProperty("active", func() {
+	onProperty(icons, "active", func() {
 		autoTabIcons = icons.Active()
 		a.Save()
 		a.checkIcons()
@@ -210,7 +219,7 @@ func (a *App) showPreferences() {
 	keepText()
 	keep.SetActive(keepSetting)
 	devices := newDevicesGroup(w)
-	keep.NotifyProperty("active", func() {
+	onProperty(keep, "active", func() {
 		setKeepRunning(keep.Active())
 		a.Save()
 		devices.keepChanged()
@@ -223,11 +232,17 @@ func (a *App) showPreferences() {
 			})
 		}()
 	})
-	sessions.Add(keep)
 	page.Add(sessions)
-	page.Add(devices.PreferencesGroup)
+	kept := adw.NewPreferencesGroup()
+	kept.SetTitle("Sessions")
+	kept.Add(keep)
 	computers := newComputersGroup(a)
-	page.Add(computers.PreferencesGroup)
+	serving := adw.NewPreferencesPage()
+	serving.Add(kept)
+	serving.Add(devices.PreferencesGroup)
+	serving.Add(computers.PreferencesGroup)
+	keys := newKeysPage(a)
+	a.onKeys = keys.show
 	page.Add(list)
 	links := adw.NewPreferencesGroup()
 	links.SetTitle("Links")
@@ -235,20 +250,37 @@ func (a *App) showPreferences() {
 	links.Add(browserRow("Default browser", a.browser, func(id string) { a.browser = id; a.Save() }))
 	page.Add(links)
 	page.Add(aws)
-	widen(page)
 	d := adw.NewPreferencesDialog()
 	d.SetTitle("Preferences")
 	d.SetSearchEnabled(false)
+	for _, p := range []struct {
+		page        *adw.PreferencesPage
+		title, icon string
+	}{{page, "App", "preferences-system-symbolic"}, {serving, "Server", "network-server-symbolic"}, {keys.PreferencesPage, "Shortcuts", "input-keyboard-symbolic"}} {
+		p.page.SetTitle(p.title)
+		p.page.SetIconName(p.icon)
+		widen(p.page)
+		d.Add(p.page)
+	}
 	d.SetContentHeight(840)
-	d.Add(page)
-	devices.over, computers.over = d, d
+	devices.over, computers.over, keys.over = d, d, d
+	built := false
+	keys.ConnectMap(func() {
+		if !built {
+			built = true
+			keys.build()
+		}
+	})
 	d.ConnectClosed(func() {
-		devices.gone, computers.gone = true, true
+		devices.gone, computers.gone, keys.gone = true, true, true
+		a.onKeys = nil
 		w.refocus()
+		after(1000, func() bool { letGo(d); return false }) // it is still seen to close
 	})
 	d.Present(w)
 	devices.follow()
 	computers.follow()
+	return d, keys
 }
 
 // newModes are the permission modes a new tab can start in.
@@ -264,7 +296,7 @@ func modeRow() *adw.ComboRow {
 	row.SetTitle("Default permission mode")
 	row.SetModel(gtk.NewStringList(names))
 	row.SetSelected(uint(max(0, slices.Index(newModes, newMode))))
-	row.NotifyProperty("selected", func() {
+	onProperty(row, "selected", func() {
 		if i := int(row.Selected()); i < len(newModes) {
 			newMode = newModes[i]
 			theApp.Save()

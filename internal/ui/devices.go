@@ -39,7 +39,7 @@ func newDevicesGroup(w *Window) *devicesGroup {
 	g.SetTitle("Other Devices")
 	g.SetDescription(devicesText)
 	g.on.SetTitle("Let other devices connect")
-	g.on.NotifyProperty("active", func() {
+	onProperty(g.on, "active", func() {
 		if g.setting {
 			return
 		}

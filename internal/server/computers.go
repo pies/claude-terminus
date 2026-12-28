@@ -32,6 +32,7 @@ type computers struct {
 	mu    sync.Mutex
 	all   []*Remote
 	asked time.Time // what is behind them
+	keys  *keyStore
 }
 
 const askAgain = 10 * time.Second
@@ -41,7 +42,7 @@ func computersFile() string {
 }
 
 func newComputers() *computers {
-	c := &computers{}
+	c := &computers{keys: newKeyStore()}
 	claude.ReadJSON(computersFile(), &c.all)
 	c.all = slices.DeleteFunc(c.all, func(r *Remote) bool { return r == nil })
 	return c
@@ -82,7 +83,7 @@ func (c *computers) known(direct bool) []Known {
 	return out
 }
 
-// list also asks the computers, from time to time, what is behind them: the next list has it. Another
+// list also asks the computers, from time to time, what is behind them (and compares the shortcuts): the next list has it. Another
 // device gets only the ones this server is paired with, so that two that know each other don't
 // go on asking.
 func (c *computers) list(device bool) []Known {
@@ -104,6 +105,7 @@ func (c *computers) look(r Remote) {
 		return // what was known stays
 	}
 	defer k.Close()
+	c.keys.compare(k)
 	answer, err := k.Call(Call{Do: "computers"})
 	if err != nil {
 		return

@@ -68,7 +68,7 @@ func browserRow(what, now string, set func(id string)) *adw.ComboRow {
 	row.SetTitle("Browser for links")
 	row.SetModel(gtk.NewStringList(names))
 	row.SetSelected(uint(max(0, slices.Index(ids, now))))
-	row.NotifyProperty("selected", func() {
+	onProperty(row, "selected", func() {
 		if i := int(row.Selected()); i < len(ids) {
 			set(ids[i])
 		}

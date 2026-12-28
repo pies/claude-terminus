@@ -510,7 +510,7 @@ func (l *launcher) chooseComputer() {
 	}
 	drop := gtk.NewDropDownFromStrings(names)
 	drop.SetTooltipText("Where the session runs")
-	drop.NotifyProperty("selected", func() {
+	onProperty(drop, "selected", func() {
 		l.sessions, l.loading, l.problem = nil, true, ""
 		if l.on = nil; drop.Selected() > 0 {
 			l.on = all[drop.Selected()-1]
@@ -564,7 +564,7 @@ func (l *launcher) loadThere() {
 				l.theirs = gtk.NewDropDownFromStrings(append([]string{"Main"}, about.Accounts...))
 				l.theirs.SetTooltipText("The Claude account to use there")
 				drop := l.theirs
-				drop.NotifyProperty("selected", func() { l.account = names[min(int(drop.Selected()), len(names)-1)] })
+				onProperty(drop, "selected", func() { l.account = names[min(int(drop.Selected()), len(names)-1)] })
 				l.bar.Append(drop)
 			}
 			l.fill()

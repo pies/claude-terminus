@@ -517,6 +517,19 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 			return k.s.net.leave(k)
 		}
 		return nil
+	case "keys":
+		if c.Keys != nil {
+			newer, err := k.s.others.keys.take(*c.Keys)
+			if err != nil {
+				return err
+			}
+			if newer || !k.device { // the app here has kept them already
+				k.s.others.spreadKeys()
+			}
+		}
+		now := k.s.others.keys.read()
+		r.Keys = &now
+		return nil
 	case "computer":
 		name, _ := os.Hostname()
 		name, _, _ = strings.Cut(name, ".")

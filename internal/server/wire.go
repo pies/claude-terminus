@@ -148,6 +148,7 @@ type Call struct {
 	Text     string            `json:"text,omitempty"` // a reason, title, mode, model, task, command…
 	Answers  map[string]string `json:"answers,omitempty"`
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
+	Keys     *Keys             `json:"keys,omitempty"`   // keys: those of who asks, which are kept if they are newer
 	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
 	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force
 }
@@ -229,6 +230,7 @@ type Reply struct {
 	Earlier   []Earlier          `json:"earlier,omitempty"`
 	Points    []Point            `json:"points,omitempty"`
 	Computer  *Computer          `json:"computer,omitempty"`
+	Keys      *Keys              `json:"keys,omitempty"`
 	Computers []Known            `json:"computers,omitempty"`
 	Running   []*running.Session `json:"running,omitempty"` // every session on the computer, of any app
 	Stays     bool               `json:"stays,omitempty"`   // end: it was told to, and runs on

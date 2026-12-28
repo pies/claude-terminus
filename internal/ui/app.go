@@ -55,17 +55,20 @@ type App struct {
 	claude         claudeUpdate
 	frozen         bool // quitting: what is saved stays
 	waits          []func()
-	closedTabs     []closedTab       // tabs closed in this run, the last one last (Ctrl+Shift+T)
-	usage          map[string]*usage // by account
-	problems       []*bugs.Report    // of the last run
-	dragging       bool              // a tab
-	carried        *pane             // its only tab is dragged
-	landed         func()            // where it was dropped
-	dragged        *taskDrag         // a task of a To Do list, dragged to a session
-	dropOn         func() *pane      // a tab was dropped on its conversation
-	link           link              // to the server
-	computers      []*computer       // others, whose sessions can be used here
-	icons          tabIcons          // Claude chooses tabs' icons
+	keys           map[string][]string // see keys.go
+	onKeys         func()              // they changed
+	asking         bool                // for new ones: none work
+	closedTabs     []closedTab         // tabs closed in this run, the last one last (Ctrl+Shift+T)
+	usage          map[string]*usage   // by account
+	problems       []*bugs.Report      // of the last run
+	dragging       bool                // a tab
+	carried        *pane               // its only tab is dragged
+	landed         func()              // where it was dropped
+	dragged        *taskDrag           // a task of a To Do list, dragged to a session
+	dropOn         func() *pane        // a tab was dropped on its conversation
+	link           link                // to the server
+	computers      []*computer         // others, whose sessions can be used here
+	icons          tabIcons            // Claude chooses tabs' icons
 }
 
 // tabState is a conversation, or a file if that is set.
@@ -162,12 +165,16 @@ func (a *App) Show() *Window {
 		var st state
 		claude.ReadJSON(stateFile(), &st)
 		a.account, a.browser, a.checked, a.seen = st.Account, st.Browser, st.Checked, st.Seen
+		a.followKeys()
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
 		setKeepRunning(st.Keep)
 		go matchBoot()
 		a.takeComputers(server.SavedComputers())
+		if keepRunning && len(a.computers) > 0 { // what changed there, such as the shortcuts
+			a.readComputers(true, nil)
+		}
 		autoTabIcons = st.AutoIcons
 		after(2000, func() bool { a.checkIcons(); return true })
 		a.setUpVaults(st.Vault)
@@ -296,13 +303,6 @@ func (a *App) actions() {
 		}
 	})
 	a.AddAction(renew)
-	for _, group := range shortcuts {
-		for _, k := range group.keys {
-			if k.action != "" {
-				a.SetAccelsForAction(k.action, keysOf(k))
-			}
-		}
-	}
 	add("shortcuts", a.showShortcuts)
 	add("report-bug", func() {
 		if w := a.active(); w != nil {
@@ -314,9 +314,6 @@ func (a *App) actions() {
 	add("whats-new", func() { a.showWhatsNew("") })
 	if mac {
 		a.macMenus()
-	}
-	for n := 1; n <= 9; n++ {
-		a.SetAccelsForAction(fmt.Sprintf("win.tab-%d", n), []string{tabKey(n)})
 	}
 }
 

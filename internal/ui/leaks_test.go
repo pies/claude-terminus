@@ -153,6 +153,25 @@ func TestLeaks(t *testing.T) {
 			}
 			spin(10 * time.Millisecond)
 		}},
+		{"preferences", func() {
+			if a.vault == nil {
+				a.vault = &vaultSettings{}
+			}
+			if a.active() == nil {
+				a.newWindow().Present()
+				spin(300 * time.Millisecond)
+			}
+			d, keys := a.preferences()
+			keys.build()
+			for end := time.Now().Add(3 * time.Second); len(keys.fill) < 30; {
+				if time.Now().After(end) {
+					t.Fatalf("the shortcuts are not there: %d", len(keys.fill))
+				}
+				spin(5 * time.Millisecond)
+			}
+			d.ForceClose()
+			spin(5 * time.Millisecond)
+		}},
 		{"todo", func() {
 			if list == nil {
 				todo.SetFile(filepath.Join(home, "todo.md"))
@@ -184,6 +203,13 @@ func TestLeaks(t *testing.T) {
 					test.step()
 				}
 				spin(1200 * time.Millisecond) // closed tabs are taken apart after a second
+				if test.name == "preferences" { // many widgets in each other, which go one by one
+					spin(4 * time.Second)
+					for range 20 {
+						runtime.GC()
+						spin(60 * time.Millisecond)
+					}
+				}
 				return times
 			}
 			run(3 * time.Second) // caches fill up

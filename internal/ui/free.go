@@ -127,3 +127,13 @@ func dropControls(w gtk.Widgetter) {
 		gtk.BaseWidget(w).RemoveController(c)
 	}
 }
+
+// letGo is for a closed dialog of libadwaita, whose rows can't be emptied: it takes the app's
+// handlers off all that is in it. Nothing keeps it then.
+func letGo(w gtk.Widgetter) {
+	dropControls(w)
+	for c := gtk.BaseWidget(w).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+		letGo(c)
+	}
+	dropHandlers(w)
+}

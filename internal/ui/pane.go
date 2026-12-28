@@ -236,6 +236,7 @@ func alignTitles(w gtk.Widgetter) {
 // show for the active one.
 func (p *pane) buttons() gtk.Widgetter {
 	w := p.win
+	var fresh []func() // the keys can change in the Preferences
 	menu := func(items ...any) *gtk.Popover {
 		box, pop := vbox(0, "split-menu"), gtk.NewPopover()
 		for _, it := range items {
@@ -249,6 +250,11 @@ func (p *pane) buttons() gtk.Widgetter {
 		}
 		pop.SetChild(box)
 		pop.ConnectClosed(p.refocus)
+		pop.ConnectShow(func() {
+			for _, f := range fresh {
+				f()
+			}
+		})
 		return pop
 	}
 	item := func(icon, text, action string, f func()) *gtk.Button {
@@ -257,10 +263,11 @@ func (p *pane) buttons() gtk.Widgetter {
 		name := label(text)
 		name.SetHExpand(true)
 		line.Append(name)
-		if k := p.win.app.keyLabel(action); k != "" {
-			l := label(k, "dim-label", "caption")
+		if action != "" {
+			l := label("", "dim-label", "caption")
 			l.SetMarginStart(18)
 			line.Append(l)
+			fresh = append(fresh, func() { l.SetText(w.app.keyLabel(action)) })
 		}
 		b := gtk.NewButton()
 		b.AddCSSClass("flat")
@@ -271,7 +278,11 @@ func (p *pane) buttons() gtk.Widgetter {
 	plus := adw.NewSplitButton()
 	plus.SetIconName("ct-add-symbolic")
 	plus.AddCSSClass("flat")
-	plus.SetTooltipText(w.app.withKey("New tab: new or earlier session", "win.launch"))
+	plus.SetHasTooltip(true)
+	plus.ConnectQueryTooltip(func(_, _ int, _ bool, tip *gtk.Tooltip) bool {
+		tip.SetText(theApp.withKey("New tab: new or earlier session", "win.launch"))
+		return true
+	})
 	plus.ConnectClicked(func() { w.activate(p); w.launchTab() })
 	items := []any{item("ct-add-symbolic", "New Session Here", "win.new-here", w.newHere),
 		item("document-open-recent-symbolic", "Open a Session…", "win.launch", w.launchTab)}
