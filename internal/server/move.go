@@ -148,7 +148,7 @@ func (s *Server) move(m Move) error {
 	}
 	defer to.Close()
 	if !from.Moves || !to.Moves {
-		return errors.New("Sessions can't be moved yet: update Claude Terminus on both computers")
+		return errors.New("Sessions can't be moved yet: update Terminus on both computers")
 	}
 	r, err := from.Call(Call{Do: "move-files", Text: m.Session})
 	if err != nil {
@@ -221,7 +221,7 @@ func (s *Server) byID(id string) *Session {
 	return nil
 }
 
-var errWorks = errors.New("Claude is still working in this session: wait until it is done, or stop it")
+var errWorks = errors.New("This session is still working: wait until it is done, or stop it")
 
 func (s *Server) moveFiles(id string) (*Moving, error) {
 	m := &Moving{Session: id}

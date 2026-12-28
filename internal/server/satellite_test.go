@@ -12,7 +12,7 @@ import (
 	"claude-terminus/internal/todo"
 )
 
-// A computer that only runs Claude is given nothing by the main server, whatever it asks for.
+// A session host is given nothing by the main server, whatever it asks for.
 func TestOnlyRuns(t *testing.T) {
 	withListFile(t, "- Shop\n  - Fix totals\n")
 	attic, desk := stationAt(t), stationAt(t)
@@ -32,7 +32,7 @@ func TestOnlyRuns(t *testing.T) {
 	secret := func() string {
 		for _, c := range []MCPCall{{Tool: "todo_list"}, {List: list, Tool: "todo_list"}, {Tool: ""}, {Tool: "todo_add", Args: map[string]string{"text": "Bad"}},
 			{Vault: &VaultCall{Do: "get", ID: "x"}}, {Vault: &VaultCall{Do: "present", Here: true}}} {
-			if text, err := attic.main.ask("desk", c); err == nil || !strings.Contains(err.Error(), "only runs Claude") {
+			if text, err := attic.main.ask("desk", c); err == nil || !strings.Contains(err.Error(), "a session host") {
 				return text + "?"
 			}
 		}
@@ -67,7 +67,7 @@ func TestOnlyRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pairAs(deskLink, "attic", own); err == nil || !strings.Contains(err.Error(), "only runs Claude") {
+	if _, err := pairAs(deskLink, "attic", own); err == nil || !strings.Contains(err.Error(), "a session host") {
 		t.Errorf("paired with the main server: %v", err)
 	}
 
@@ -82,7 +82,7 @@ func TestOnlyRuns(t *testing.T) {
 	if works() {
 		t.Error("it still has the list")
 	}
-	eventually(t, "it only runs Claude again", attic.main.onlyRuns)
+	eventually(t, "it is a session host again", attic.main.onlyRuns)
 	eventually(t, "it is connected", func() bool { return secret() == "" })
 }
 

@@ -47,7 +47,7 @@ func newCard(s *claude.Session, p *claude.Permission, cwd, filesFrom string) *ca
 	}
 	plan := p.Req.ToolName == "ExitPlanMode"
 	if plan {
-		box.Append(label("Claude's plan", "heading"))
+		box.Append(label("Plan", "heading"))
 	} else {
 		box.Append(label("Allow "+p.Name()+"?", "heading"))
 		if d := p.Req.Description; d != "" && d != claude.Short(args.Str("file_path"), cwd) {

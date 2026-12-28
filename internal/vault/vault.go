@@ -195,7 +195,7 @@ func (v *Vault) Stop() {
 
 // --- for the sessions ------------------------------------------------------------------
 
-var errLocked = errors.New("AWS Vault is locked. The user has to unlock it in Claude Terminus (a touch of the YubiKey); ask them, then try again")
+var errLocked = errors.New("AWS Vault is locked. The user has to unlock it in Terminus (a touch of the YubiKey); ask them, then try again")
 
 // Get waits for credentials, until the user has unlocked them.
 func (v *Vault) Get(ctx context.Context) (*Credentials, error) {

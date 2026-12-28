@@ -100,7 +100,7 @@ func TestNotices(t *testing.T) {
 	phone := newTold(t, path)
 	ask(t, phone.Client, Call{Do: "notices"})
 	request("p2")
-	app.says(t, "waiting: Claude needs your permission to use Bash / Bash: ls (p2)")
+	app.says(t, "waiting: Needs your permission to use Bash / Bash: ls (p2)")
 	phone.says(t, app.text())
 	ask(t, phone.Client, Call{Do: "allow", Key: key, Request: "p2"})
 	app.says(t, "")
@@ -125,7 +125,7 @@ func TestNotices(t *testing.T) {
 	ask(t, phone.Client, Call{Do: "present"})
 	ask(t, app.Client, Call{Do: "deny", Key: key, Request: "p3"})
 	request("p4")
-	app.says(t, "waiting: Claude needs your permission to use Bash / Bash: ls (p4)")
+	app.says(t, "waiting: Needs your permission to use Bash / Bash: ls (p4)")
 	ask(t, app.Client, Call{Do: "close", Key: key})
 	app.says(t, "")
 }

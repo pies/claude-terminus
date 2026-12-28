@@ -292,11 +292,11 @@ func (h *Session) launch() error {
 		return nil
 	}
 	if h.starting {
-		return errors.New("Claude is starting again: try once more in a moment")
+		return errors.New("The session is starting again: try once more in a moment")
 	}
 	if h.resume {
 		if other := claude.HeldBy(h.s.ID, h.setup.Account); other != nil {
-			return fmt.Errorf("Another Claude has this session open (process %d)", other.Pid)
+			return fmt.Errorf("Another program has this session open (process %d)", other.Pid)
 		}
 	}
 	o := h.setup
@@ -438,9 +438,9 @@ func (h *Session) exited(code int, stderr string) {
 	h.run = nil
 	h.s.Stopped()
 	h.resume = claude.FindTranscript(h.s.ID) != ""
-	text := "Claude stopped"
+	text := "The session stopped"
 	if code != 0 {
-		text = fmt.Sprintf("Claude stopped (exit code %d)", code)
+		text = fmt.Sprintf("The session stopped (exit code %d)", code)
 	}
 	if s := strings.TrimSpace(stderr); s != "" {
 		text += ": " + s
@@ -578,7 +578,7 @@ func (h *Session) do(c *Call) error {
 		return h.reload(c.Setup, c.Now)
 	}
 	if h.run == nil {
-		return errors.New("Claude is not running")
+		return errors.New("The session is not running")
 	}
 	switch c.Do {
 	case "interrupt":

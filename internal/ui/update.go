@@ -72,7 +72,7 @@ func runningText(working int, counts map[string]int) string {
 	}
 	var out []string
 	if working > 0 {
-		out = append(out, "Claude works in "+plural(working, "session")+".")
+		out = append(out, "Work goes on in "+plural(working, "session")+".")
 	}
 	if len(parts) > 0 {
 		run := " runs"

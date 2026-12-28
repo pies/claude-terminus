@@ -332,7 +332,7 @@ func (f *far) start() {
 	setup := f.setup()
 	f.try(server.Call{Do: "start", Setup: &setup}, func(_ *server.Reply, err error) {
 		if err != nil {
-			f.failed("Claude could not be started.", err)
+			f.failed("The session could not be started.", err)
 			return
 		}
 		c.runs = true
@@ -427,7 +427,7 @@ func (f *far) apply(u *server.Update) {
 		f.unstop()
 	case st.State == "" && !st.Starting && c.runs:
 		c.runs = false
-		f.stopped("Claude stopped.", "")
+		f.stopped("The session stopped.", "")
 	}
 }
 

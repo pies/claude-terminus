@@ -33,7 +33,7 @@ func (w *Window) newToolWindows() {
 	agent.available = func() bool { return w.agent != nil }
 	agent.prepare = w.resumeAgent
 	agent.hidden = w.pauseAgent
-	w.runs = newRunningView(w, t.add("running", "Running: the Claude sessions that run now", "ct-running-symbolic", toolPlace{Side: "right", Second: true}))
+	w.runs = newRunningView(w, t.add("running", "Running: the sessions that run now", "ct-running-symbolic", toolPlace{Side: "right", Second: true}))
 	w.todoBtn, w.feedBtn = list.btn, feed.btn
 	w.todoBtn.SetTooltipText(w.app.withKey("To Do", "win.todo"))
 	t.update()

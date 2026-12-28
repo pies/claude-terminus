@@ -16,7 +16,7 @@ func (v *todoView) addButton() *gtk.MenuButton {
 	v.entry.SetPlaceholderText("Add a task")
 	v.entry.AddCSSClass("todo-add")
 	v.entry.SetWidthChars(34)
-	v.entry.SetTooltipText("Enter adds it; Claude then puts it where it belongs")
+	v.entry.SetTooltipText("Enter adds it; Terminus then puts it where it belongs")
 	pop := gtk.NewPopover()
 	pop.SetChild(v.entry)
 	pop.SetHAlign(gtk.AlignStart) // it is near the left edge: it opens to the right

@@ -269,7 +269,7 @@ func (l *link) again() {
 				case over:
 					f.unstop()
 					if f.first && !f.c.runs { // as it was before
-						f.stopped("Claude stopped.", "")
+						f.stopped("The session stopped.", "")
 					}
 					f.open()
 				}
@@ -317,7 +317,7 @@ func (f *far) offline(err error) {
 
 // --- in the Preferences -------------------------------------------------------------------
 
-const computersText = "Their Claude sessions are in Running and in Open a Session, and open in tabs here. The computers one of them is paired with come with it."
+const computersText = "Other computers that run sessions. Theirs are in Running and in Open a Session, and open in tabs here. The computers one of them is paired with come with it."
 
 type computersGroup struct {
 	*adw.PreferencesGroup
@@ -331,10 +331,10 @@ type computersGroup struct {
 
 func newComputersGroup(a *App) *computersGroup {
 	g := &computersGroup{PreferencesGroup: adw.NewPreferencesGroup(), a: a, rows: map[*computer]*adw.ActionRow{}}
-	g.SetTitle("Other Computers")
+	g.SetTitle("Hosts")
 	g.SetDescription(computersText)
 	add := adw.NewActionRow()
-	add.SetTitle("Add a Computer…")
+	add.SetTitle("Add a Host…")
 	add.SetActivatable(true)
 	add.AddSuffix(gtk.NewImageFromIconName("go-next-symbolic"))
 	add.ConnectActivated(func() { g.add("") })
@@ -363,7 +363,7 @@ func (g *computersGroup) fill() {
 			r.SetTitle(escape(c.Name))
 			if c.Via == "" {
 				r.AddSuffix(iconButton("emblem-system-symbolic", "What it is for", func() { g.showKind(c) }))
-				r.AddSuffix(iconButton("user-trash-symbolic", "Remove this computer", func() { g.remove(c) }))
+				r.AddSuffix(iconButton("user-trash-symbolic", "Remove this host", func() { g.remove(c) }))
 			}
 			g.rows[c] = r
 			g.PreferencesGroup.Add(r)
@@ -426,14 +426,14 @@ func (g *computersGroup) remove(c *computer) {
 
 // add asks for the link of the other computer; problem is what was wrong with the last one.
 func (g *computersGroup) add(problem string) {
-	text := "On the other computer, open Claude Terminus' Preferences, turn on “Let other devices connect”, choose “Pair a Device…” and copy the link. Without the app there: terminus-server pair. Paste the link here."
+	text := "On the other computer, open Terminus' Preferences, turn on “Let other devices connect”, choose “Pair a Device…” and copy the link. Without the app there: terminus-server pair. Paste the link here."
 	if problem != "" {
 		text = problem + "."
 	}
 	entry := gtk.NewEntry()
 	entry.SetPlaceholderText("terminus://pair?…")
 	entry.SetActivatesDefault(true)
-	d := adw.NewAlertDialog("Add a Computer", text)
+	d := adw.NewAlertDialog("Add a Host", text)
 	kind := newKindChoice(newUse)
 	box := vbox(12)
 	box.Append(entry)

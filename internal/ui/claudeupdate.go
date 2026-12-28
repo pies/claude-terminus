@@ -92,10 +92,10 @@ func (u *claudeUpdate) says() (label, tip string) {
 		return "Updating Claude Code…", ""
 	case len(have) > 0:
 		return "Update Claude Code", "Claude Code " + u.out() + " is out; " + strings.Join(have, ", ") +
-			". Sessions are reloaded to use the new one, once Claude is done in them"
+			". Sessions are reloaded to use the new one, once they are done"
 	case sessions > 0:
 		return "Claude Code was updated", capital(strings.Join(old, ", ")) + ". Click to reload what still runs the one before (" +
-			plural(sessions, "session") + "), once Claude is done there"
+			plural(sessions, "session") + "), once they are done"
 	}
 	return "", ""
 }

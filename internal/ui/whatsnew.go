@@ -48,7 +48,7 @@ func (a *App) offerWhatsNew(w *Window) {
 	if before == "" && !a.checked { // the app's very first start
 		return
 	}
-	t := adw.NewToast("Claude Terminus " + now + " is here")
+	t := adw.NewToast("Terminus " + now + " is here")
 	t.SetButtonLabel("What's New")
 	t.SetTimeout(15)
 	t.ConnectButtonClicked(func() { a.showWhatsNew(before) })

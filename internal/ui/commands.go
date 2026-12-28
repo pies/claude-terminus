@@ -35,8 +35,8 @@ func init() { // (not in the declaration: /help lists them)
 	add := func(name, hint, what string, run func(c *Conversation, arg string), aliases ...string) {
 		commands = append(commands, command{claude.Command{Name: name, ArgumentHint: hint, Description: what}, " " + strings.Join(aliases, " ") + " ", run})
 	}
-	add("add-dir", "<path>", "Let Claude use another folder too", (*Conversation).addDir)
-	add("background", "[prompt]", "Go on in the background, where you can write to Claude meanwhile", func(c *Conversation, arg string) {
+	add("add-dir", "<path>", "Let the session use another folder too", (*Conversation).addDir)
+	add("background", "[prompt]", "Go on in the background, where you can go on writing meanwhile", func(c *Conversation, arg string) {
 		c.S.ToBackground()
 		if arg != "" {
 			c.send(arg)
@@ -45,10 +45,10 @@ func init() { // (not in the declaration: /help lists them)
 	add("branch", "[name]", "Go on from here in another tab too", func(c *Conversation, arg string) {
 		c.branch(cmp.Or(arg, c.Label()+" (branch)"), "")
 	})
-	add("btw", "<question>", "Ask something on the side, without interrupting Claude", (*Conversation).aside)
+	add("btw", "<question>", "Ask something on the side, without interrupting the session", (*Conversation).aside)
 	add("cd", "<path>", "Go on in another folder", (*Conversation).changeDir)
 	add("color", "[name|#rrggbb|default|random]", "The color of this session's prompt, from a grid without a name", (*Conversation).setColor)
-	add("copy", "[n]", "Copy Claude's last answer, or the n-th last", (*Conversation).copyAnswer)
+	add("copy", "[n]", "Copy the last answer, or the n-th last", (*Conversation).copyAnswer)
 	add("diff", "", "Show the changes that are not committed yet", (*Conversation).showDiff)
 	add("exit", "", "Close this tab", func(c *Conversation, _ string) { c.pane.view.ClosePage(c.pane.view.Page(c)) }, "quit")
 	add("export", "[file]", "Save the conversation as a text", (*Conversation).export)
@@ -62,9 +62,9 @@ func init() { // (not in the declaration: /help lists them)
 	add("help", "", "List the commands", func(c *Conversation, _ string) { c.listCommands() }, "commands")
 	add("login", "", "Log in to Claude, or with another login", func(c *Conversation, _ string) { c.logIn() })
 	add("mcp", "", "The MCP servers: log in, connect again, turn on or off", (*Conversation).mcp)
-	add("memory", "", "Open the instructions and memories that Claude reads", (*Conversation).memory)
+	add("memory", "", "Open the instructions and memories that the session reads", (*Conversation).memory)
 	add("model", "[name]", "Switch the model", (*Conversation).chooseModel)
-	add("effort", "[level]", "How much Claude thinks", func(c *Conversation, arg string) {
+	add("effort", "[level]", "How much it thinks", func(c *Conversation, arg string) {
 		if slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, arg) {
 			c.effort = arg // also after a restart
 		} else if arg == "auto" {
@@ -119,7 +119,7 @@ func init() { // (not in the declaration: /help lists them)
 		{"logout", "", "Log this account out"},
 		{"mobile", "ios android", "Get the Claude app for a phone"},
 		{"passes", "", "Share Claude Code with friends"},
-		{"permissions", "allowed-tools", "What Claude may do without asking"},
+		{"permissions", "allowed-tools", "What the session may do without asking"},
 		{"plugin", "plugins marketplace", "Manage the plugins"},
 		{"privacy-settings", "", "View and change your privacy settings"},
 		{"release-notes", "", "What is new in Claude Code"},
@@ -255,7 +255,7 @@ func (c *Conversation) aside(question string) {
 		return
 	}
 	if c.S.Out == nil {
-		c.hint("Claude is not running", 2000)
+		c.hint("The session is not running", 2000)
 		return
 	}
 	r := c.reply("/btw "+question, "…")
@@ -374,7 +374,7 @@ func (c *Conversation) changeDir(arg string) {
 	case c.computer == nil && !claude.IsDir(dir):
 		c.hint("There is no folder "+claude.ShortPath(dir), 3000)
 	case c.Working():
-		c.hint("Claude is still working", 2000)
+		c.hint("The session is still working", 2000)
 	default:
 		c.moveTo(dir)
 	}
@@ -386,7 +386,7 @@ func (c *Conversation) addDir(arg string) {
 		return
 	}
 	if arg == "" {
-		c.pane.win.pickFolder("A Folder for Claude to Use", c.S.Cwd, c.addDir)
+		c.pane.win.pickFolder("A Folder for the Session to Use", c.S.Cwd, c.addDir)
 		return
 	}
 	dir := c.path(arg)
@@ -397,7 +397,7 @@ func (c *Conversation) addDir(arg string) {
 	if !slices.Contains(c.dirs, dir) {
 		c.dirs = append(c.dirs, dir)
 	}
-	c.whenIdle("Claude can use " + claude.ShortPath(dir) + " too")
+	c.whenIdle("The session can use " + claude.ShortPath(dir) + " too")
 }
 
 // whenIdle starts Claude Code again, once it is idle.
@@ -449,7 +449,7 @@ func (c *Conversation) branch(title, prompt string) {
 // rewind goes back to a prompt: a new session takes this one's place, which is kept.
 func (c *Conversation) rewind() {
 	if c.Working() {
-		c.hint("Claude is still working", 2000)
+		c.hint("The session is still working", 2000)
 		return
 	}
 	if c.computer == nil {

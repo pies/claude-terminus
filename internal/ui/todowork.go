@@ -120,7 +120,7 @@ func (v *todoView) composerBox(it *todo.Item, full, brief string, margin int) *g
 		v.app.startWork(v, it, brief+"\n\nWhat should I do next?", true)
 		v.redraw()
 	}
-	v.composer = v.draft(full, "Add details for Claude (optional)", "todo-details", start)
+	v.composer = v.draft(full, "Add details for the session (optional)", "todo-details", start)
 	v.composer.SetHExpand(true)
 	v.composer.SetWidthChars(10)
 	v.composer.SetTooltipText(brief)

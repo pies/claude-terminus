@@ -147,7 +147,7 @@ func TestTouch(t *testing.T) {
 	if code, _ := k.request("x"); code != 403 {
 		t.Error("wrong token", code)
 	}
-	if code, out := k.request(""); code != 503 || !strings.Contains(out["message"], "Claude Terminus") {
+	if code, out := k.request(""); code != 503 || !strings.Contains(out["message"], "Terminus") {
 		t.Error(code, out)
 	}
 	st := k.v.Status()

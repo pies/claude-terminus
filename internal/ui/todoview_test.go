@@ -35,7 +35,7 @@ func TestSmallUIHelpers(t *testing.T) {
 		t.Error("plural")
 	}
 	if emptyText(true, true) != "Nothing found" || emptyText(false, true) != "Everything is done" ||
-		emptyText(false, false) != "Nothing here yet. Claude makes the list at the first update." {
+		emptyText(false, false) != "Nothing here yet. Terminus makes the list at the first update." {
 		t.Error("emptyText")
 	}
 	list := []string{"Shop"}
@@ -53,8 +53,8 @@ func TestRunningText(t *testing.T) {
 		want    string
 	}{
 		{0, nil, ""},
-		{1, nil, "Claude works in 1 session."},
-		{2, map[string]int{"agent": 1}, "Claude works in 2 sessions. 1 agent runs in the background."},
+		{1, nil, "Work goes on in 1 session."},
+		{2, map[string]int{"agent": 1}, "Work goes on in 2 sessions. 1 agent runs in the background."},
 		{0, map[string]int{"shell": 3}, "3 shells run in the background."},
 		{0, map[string]int{"workflow": 1, "agent": 2, "other": 5}, "2 agents, 1 workflow run in the background."},
 	} {

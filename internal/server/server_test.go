@@ -286,7 +286,7 @@ func TestClaudeStops(t *testing.T) {
 	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
 	f.says(t, askBash)
 	f.exit(1, "it broke")
-	shows(t, "> Hi\n? Bash Not answered\n- Claude stopped (exit code 1): it broke", d)
+	shows(t, "> Hi\n? Bash Not answered\n- The session stopped (exit code 1): it broke", d)
 	if _, err := d.Call(Call{Do: "interrupt", Key: id}); err == nil {
 		t.Error("interrupted a claude that does not run")
 	}

@@ -37,10 +37,10 @@ const maxOffered = 4
 func (a *App) offerMain(over gtk.Widgetter, found []server.Found, then func()) {
 	title, which := "Connect to “"+found[0].Name+"”?", "“"+found[0].Name+"” is"
 	if len(found) > 1 {
-		title, which = "Connect to a Main Server?", "Other Claude Terminus servers are"
+		title, which = "Connect to a Main Server?", "Other Terminus servers are"
 	}
 	d := adw.NewAlertDialog(title, which+" on your network.\n\n"+
-		"Connected, Claude's sessions here can be used, and commands run, from there and from every device paired with it. Whether this computer also gets its To Do list, AWS Vault and skills is chosen there.\n\n"+
+		"Connected, the sessions here can be used, and commands run, from there and from every device paired with it. Whether this computer also gets its To Do list, AWS Vault and skills is chosen there.\n\n"+
 		"On its own, this computer keeps its own list, and you can add others to it. You can change this in Preferences > Server.")
 	d.SetPreferWideLayout(true)
 	d.AddResponse("own", "Run as Its Own Main Server")
@@ -75,9 +75,9 @@ func (a *App) offerMain(over gtk.Widgetter, found []server.Found, then func()) {
 
 func computersCount(n int) string {
 	if n == 1 {
-		return "1 computer"
+		return "1 host"
 	}
-	return fmt.Sprintf("%d computers", n)
+	return fmt.Sprintf("%d hosts", n)
 }
 
 func sayOver(over gtk.Widgetter, title, text string) {
@@ -313,8 +313,8 @@ func newKindChoice(now server.Use) *kindChoice {
 		b.SetChild(about)
 		c.Append(b)
 	}
-	add(runs, "Only runs Claude", "It gets no To Do, AWS access, skills or shortcuts from this computer.")
-	add(c.work, "Work computer", "It uses this computer's To Do list and AWS Vault, and you can share skills and settings with it.")
+	add(runs, "Session host", "It runs sessions, and gets no To Do, AWS access, skills or shortcuts from this computer.")
+	add(c.work, "Work host", "It uses this computer's To Do list and AWS Vault, and you can share skills and settings with it.")
 	runs.SetActive(!now.Work)
 	c.work.SetActive(now.Work)
 	c.accounts = append([]string{""}, claude.Accounts()...)
@@ -341,7 +341,7 @@ func (g *computersGroup) showKind(c *computer) {
 	trust := gtk.NewCheckButton()
 	about := vbox(0)
 	about.Append(wrapped("Trust what comes from it"))
-	about.Append(wrapped("Its changes to skills, hooks and settings come here without asking, and Claude checks its tasks by itself. Who takes over that computer can then run programs here.", "dim-label", "caption"))
+	about.Append(wrapped("Its changes to skills, hooks and settings come here without asking, and its tasks are checked without asking. Who takes over that computer can then run programs here.", "dim-label", "caption"))
 	trust.SetChild(about)
 	trust.SetActive(c.Trust)
 	trust.SetMarginTop(12)
@@ -377,11 +377,11 @@ func (g *computersGroup) showKind(c *computer) {
 
 // useText says what a computer is for. tokens are the logins that can be lent, or nil if not known.
 func useText(k server.Known, tokens []server.Token) string {
-	text := "Only runs Claude"
+	text := "Session host"
 	if k.Trust {
-		text = "Work computer, trusted"
+		text = "Work host, trusted"
 	} else if k.Work {
-		text = "Work computer"
+		text = "Work host"
 	}
 	if k.Lends {
 		i := slices.IndexFunc(tokens, func(t server.Token) bool { return t.Account == k.Account })
@@ -419,7 +419,7 @@ func (a *App) needToken(over gtk.Widgetter, use server.Use) {
 
 func (a *App) askToken(over gtk.Widgetter, account, typed, problem string) {
 	name := claude.AccountLabel(account)
-	text := "Other computers get a token of “" + name + "”, not the login itself: it is good for Claude only, for a year. You do this once for all of them.\n\n" +
+	text := "Hosts get a token of “" + name + "”, not the login itself: it is good for Claude only, for a year. You do this once for all of them.\n\n" +
 		"1. Run “" + tokenCommand + "” in a terminal, and log in with that account in the browser.\n2. Copy the token that it shows, and paste it here."
 	if problem != "" {
 		text = strings.TrimRight(problem, ".") + "."
@@ -438,7 +438,7 @@ func (a *App) askToken(over gtk.Widgetter, account, typed, problem string) {
 	box := vbox(12)
 	box.Append(run)
 	box.Append(entry)
-	d := adw.NewAlertDialog("A Claude Login for Other Computers", text)
+	d := adw.NewAlertDialog("A Claude Login for Hosts", text)
 	d.SetExtraChild(box)
 	d.AddResponse("cancel", "Later")
 	d.AddResponse("save", "Save")
@@ -462,7 +462,7 @@ func (a *App) askToken(over gtk.Widgetter, account, typed, problem string) {
 					a.askToken(over, account, token, err.Error())
 					return
 				}
-				sayOver(over, "Saved", "Claude on the computers that you chose uses it from now on.")
+				sayOver(over, "Saved", "The hosts that you chose use it from now on.")
 			})
 		}()
 	})
@@ -493,7 +493,7 @@ func (a *App) mainRow(over func() gtk.Widgetter) (row *adw.ActionRow, show func(
 		if name := server.ListKeeper(); name != "" {
 			text, can = name+". To leave it, remove it below", false
 		} else if name := server.OnlyRunsFor(); name != "" {
-			text, can = "This computer only runs Claude for "+name+". To end that, remove it below", false
+			text, can = "This computer is a session host for "+name+". To end that, remove it below", false
 		} else if direct > 0 {
 			text, can = "This one, with "+computersCount(direct)+" added to it", false
 		}
@@ -519,7 +519,7 @@ func (a *App) mainRow(over func() gtk.Widgetter) (row *adw.ActionRow, show func(
 				case err != nil:
 					sayOver(o, "Can't Look for Servers", err.Error()+".")
 				case len(r.Found) == 0:
-					sayOver(o, "No Other Server Was Found", "On the main server, turn on “Let other devices connect” in Preferences > Server. If a firewall runs there, it has to let the port in for TCP and UDP. With ufw: sudo ufw allow 47821.\n\nIf the two can't find each other, add this computer there with “Add a Computer…”.")
+					sayOver(o, "No Other Server Was Found", "On the main server, turn on “Let other devices connect” in Preferences > Server. If a firewall runs there, it has to let the port in for TCP and UDP. With ufw: sudo ufw allow 47821.\n\nIf the two can't find each other, add this computer there with “Add a Host…”.")
 				default:
 					a.offerMain(o, r.Found, show)
 				}

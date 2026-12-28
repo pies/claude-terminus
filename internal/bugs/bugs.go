@@ -24,7 +24,7 @@ const (
 	keep      = 20               // reports
 	hangs     = 10 * time.Second // without a sign of life
 	tooSoon   = 30               // seconds: an app that crashes right after its start is not started again
-	crashed   = "Claude Terminus crashed"
+	crashed   = "Terminus crashed"
 	timeStyle = "2006-01-02 15:04:05"
 )
 
@@ -288,11 +288,11 @@ func WatchLoop() {
 				buf := make([]byte, 1<<20)
 				buf = buf[:runtime.Stack(buf, true)]
 				slog.Error("the app does not respond")
-				r, since = write("hang", "Claude Terminus stopped responding", string(buf), false), last
+				r, since = write("hang", "Terminus stopped responding", string(buf), false), last
 			case r != nil && last > since:
 				path := strings.TrimSuffix(r.Path, ".new") + ".txt"
 				old := r.Title
-				r.Title = fmt.Sprintf("Claude Terminus did not respond for %d seconds", int((last - since).Seconds()))
+				r.Title = fmt.Sprintf("Terminus did not respond for %d seconds", int((last - since).Seconds()))
 				r.Text = strings.Replace(r.Text, old, r.Title, 1)
 				if os.WriteFile(path, []byte(r.Text), 0o600) == nil {
 					os.Remove(r.Path)

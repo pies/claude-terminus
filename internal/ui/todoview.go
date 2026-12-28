@@ -704,7 +704,7 @@ func emptyText(searched, hasItems bool) string {
 	case hasItems:
 		return "Everything is done"
 	}
-	return "Nothing here yet. Claude makes the list at the first update."
+	return "Nothing here yet. Terminus makes the list at the first update."
 }
 
 // plural is "1 change", "3 changes".

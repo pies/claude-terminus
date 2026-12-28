@@ -302,7 +302,7 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 		return nil, errStranger
 	}
 	if n.s.others.onlyRuns(peerKey(k.c)) {
-		return nil, errors.New("This computer only runs Claude for the other one, and can't use it")
+		return nil, errors.New("This computer is only a session host for the other one, and can't use it")
 	}
 	now := time.Now()
 	if a.Code != "" {
@@ -449,7 +449,7 @@ func certificate(dir string) (*tls.Certificate, error) {
 		return nil, err
 	}
 	// Devices know it by its fingerprint: nobody looks at the name or the dates.
-	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Claude Terminus"},
+	template := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Terminus"},
 		NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().AddDate(50, 0, 0),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)

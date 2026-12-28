@@ -31,7 +31,7 @@ type devicesGroup struct {
 	paired  func()
 }
 
-const devicesText = "Phones and computers that you pair, on your local network. They can do what you can: use Claude, and run commands, here."
+const devicesText = "Phones and computers that you pair, on your local network. They can do what you can: use sessions, and run commands, here."
 
 func newDevicesGroup(w *Window) *devicesGroup {
 	g := &devicesGroup{PreferencesGroup: adw.NewPreferencesGroup(), w: w, on: adw.NewSwitchRow(), pair: adw.NewActionRow(),
@@ -197,7 +197,7 @@ func (g *devicesGroup) showCode(link string, png []byte) {
 		copyIt.SetLabel("Copied")
 	})
 	box.Append(copyIt)
-	d := adw.NewAlertDialog("Pair a Device", "Scan this with Claude Terminus on the other device. It works once, for 10 minutes. Don't share it: who has it can use this computer.")
+	d := adw.NewAlertDialog("Pair a Device", "Scan this with Terminus on the other device. It works once, for 10 minutes. Don't share it: who has it can use this computer.")
 	d.SetExtraChild(box)
 	d.AddResponse("close", "Close")
 	open := true

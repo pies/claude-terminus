@@ -486,7 +486,7 @@ func (p *pane) closePage(page *adw.TabPage) {
 		p.view.ClosePageFinish(page, yes)
 	}
 	if c != nil && c.Working() && c.computer == nil && !p.win.app.sync.quiet {
-		p.win.confirm("Close this tab?", "Claude is still working here. You can open the session again later.", finish)
+		p.win.confirm("Close this tab?", "The session is still working. You can open the session again later.", finish)
 		return
 	}
 	finish(true)

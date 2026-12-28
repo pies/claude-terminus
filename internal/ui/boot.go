@@ -67,9 +67,9 @@ func (a *App) askServer() {
 		choose()
 		return
 	}
-	d := adw.NewAlertDialog("Start the Server?", "Claude's sessions, To Do and New run in a server on this computer. None is running.\n\n"+
-		"Installed, it starts with the computer. Claude goes on when you close the app, and your other devices can connect at any time. No administrator is needed.\n\n"+
-		"Started for now, it ends when you close the app, and stops what Claude is doing.")
+	d := adw.NewAlertDialog("Start the Server?", "Sessions, To Do and New run in a server on this computer. None is running.\n\n"+
+		"Installed, it starts with the computer. Sessions go on when you close the app, and your other devices can connect at any time. No administrator is needed.\n\n"+
+		"Started for now, it ends when you close the app, and stops what the sessions are doing.")
 	d.SetPreferWideLayout(true)
 	d.AddResponse("now", "Start for Now")
 	d.AddResponse("install", "Install and Start")
@@ -196,7 +196,7 @@ func (a *App) installRow() *adw.SwitchRow {
 	}
 	row := adw.NewSwitchRow()
 	row.SetTitle("Run all the time")
-	row.SetSubtitle("It starts with the computer, and Claude goes on when you close the app. Else it ends with the app")
+	row.SetSubtitle("It starts with the computer, and sessions go on when you close the app. Else it ends with the app")
 	row.SetActive(installed.Load())
 	setting := false
 	onProperty(row, "active", func() {

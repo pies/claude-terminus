@@ -2,17 +2,18 @@
 
 ## 2.0.0
 
-- **Sessions keep running.** Claude goes on when you close the app, if you have its server installed: the app asks when none is running. Else the server ends with the app.
-- **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Or as a flat list. Pause, continue or close one there.
+- **The app is called Terminus now.** It was Claude Terminus. "Claude" stays only where Anthropic's product is meant, such as your Claude login.
+- **Sessions keep running.** They go on when you close the app, if you have its server installed: the app asks when none is running. Else the server ends with the app.
+- **See all running sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Or as a flat list. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are listed with yours in Running and in Open a Session. Pair with one main server to reach all behind it.
 - **Computers find each other.** A new one offers to connect to the main server on your network. You type the code of each on the other, so nobody else can join.
-- **Choose what each computer is for.** One that only runs Claude gets nothing from yours. A work computer shares To Do, AWS Vault and skills.
-- **Log in to Claude once.** Computers that only run Claude can use your login. They get a token for Claude only, not the login itself.
+- **Choose what each added computer is for.** A session host only runs sessions, and gets nothing from yours. A work host shares To Do, AWS Vault and skills.
+- **Log in to Claude once.** Hosts can use your login. They get a token for Claude only, not the login itself.
 - **Other computers can't run code on yours.** Changes to skills and hooks made there wait for your OK, and so do checks of tasks written there.
 - **Move a session to another computer.** In the tab's menu. The conversation goes on there, in the folder you choose. It tells you which changes are not committed or pushed.
-- **One AWS Vault login for all computers.** Unlock it on the main server, and sessions on work computers have access too. Keys and passphrase stay there.
-- **The same skills and settings on all computers.** CLAUDE.md, skills, hooks, plugins, MCP servers, settings and memory: turn it on in Preferences > Server, for work computers.
-- **To Do and New go on with the app closed.** The main server keeps them up to date. Sessions on your work computers use the same list.
+- **One AWS Vault login for all computers.** Unlock it on the main server, and sessions on work hosts have access too. Keys and passphrase stay there.
+- **The same skills and settings on all computers.** CLAUDE.md, skills, hooks, plugins, MCP servers, settings and memory: turn it on in Preferences > Server, for work hosts.
+- **To Do and New go on with the app closed.** The main server keeps them up to date. Sessions on your work hosts use the same list.
 - **To-do checks run in auto mode.** They no longer wait for hours for a permission. None starts by itself while the server waits to restart.
 - **The server keeps your projects.** With their tabs and unsent prompts, so that every app you connect shows the same.
 - **Notifications come with the app closed too.** Click one to open the session, or press Allow. It goes away once you answer elsewhere.

@@ -122,7 +122,7 @@ func runningFlat(all []*running.Session) (out []runningLine) {
 func newRunningView(w *Window, tw *toolWindow) *runningView {
 	v := &runningView{w: w, total: label("", "todo-quiet"), uses: label("", "todo-quiet"), flat: gtk.NewToggleButton(), list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
 		groups: map[string]*groupRow{}, folded: map[string]bool{},
-		empty: wrapped("No Claude session runs.", "dim-label", "running-empty")}
+		empty: wrapped("No session runs.", "dim-label", "running-empty")}
 	name := label("Running", "heading", "tool-title")
 	tw.head.Append(name)
 	for _, l := range []*gtk.Label{v.total, v.uses} {
@@ -403,7 +403,7 @@ func (v *runningView) newRow() *runningRow {
 		l.SetEllipsize(pango.EllipsizeEnd)
 	}
 	line.Append(texts)
-	r.pause = iconButton("media-playback-pause-symbolic", "Pause: stop what Claude does now, like Esc", func() { v.pause(r) })
+	r.pause = iconButton("media-playback-pause-symbolic", "Pause: stop what it does now, like Esc", func() { v.pause(r) })
 	r.play = iconButton("media-playback-start-symbolic", "Go on: send “continue”", func() { v.goOn(r) })
 	r.stop = iconButton("window-close-symbolic", "Close: stop this session. Its conversation is kept", func() { v.stop(r, false) })
 	buttons := hbox(2)

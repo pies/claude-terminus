@@ -447,7 +447,7 @@ func (a *App) askQuit() {
 		a.Quit()
 		return
 	}
-	w.ask("Quit Claude Terminus?", text+"\n\nQuitting stops that. The tabs come back the next time you start the app.", "Quit", func(yes bool) {
+	w.ask("Quit Terminus?", text+"\n\nQuitting stops that. The tabs come back the next time you start the app.", "Quit", func(yes bool) {
 		if yes {
 			a.Quit()
 		}

@@ -377,7 +377,7 @@ func (l *list) askForeign(now time.Time) {
 	for _, f := range l.t.ForeignChecks(now) {
 		id := "foreign/" + l.id + "/" + f.Item
 		asks[id] = true
-		body := f.Computer + " wrote this task. Claude would check it here, with this computer's logins"
+		body := f.Computer + "wrote this task. A session would check it here, with this computer's logins"
 		if f.What != "" {
 			body += ": has it happened: " + f.What
 		}

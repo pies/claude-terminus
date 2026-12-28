@@ -91,13 +91,13 @@ func (h *Session) checkState() (state, result string, asks bool) {
 		return "failed", "It was stopped before it was done.", false
 	case len(s.Pending) > 0:
 		if p := s.Pending[0]; p.CanAllow() {
-			return "waiting", "Claude asks for permission: " + p.Detail(), true
+			return "waiting", "It asks for permission: " + p.Detail(), true
 		}
 		return "waiting", s.WaitingText(), false
 	case s.Busy || h.starting:
 		return "running", "", false
 	case h.run == nil:
-		return "failed", "Claude stopped before it was done.", false
+		return "failed", "The session stopped before it was done.", false
 	case s.Error != "":
 		return "failed", s.Error, false
 	case s.Interrupted:
@@ -112,7 +112,7 @@ func (h *Session) checkState() (state, result string, asks bool) {
 			return "done", todo.ShortResult(t.Text), false
 		}
 	}
-	return "failed", "Claude gave no answer.", false
+	return "failed", "There was no answer.", false
 }
 
 func (l *list) allowCheck(id string) {

@@ -232,13 +232,13 @@ func (u *claudeCode) renew(all bool) string {
 	case later == 0:
 		return "Sessions were reloaded to use the new version"
 	case now == 0:
-		return "Sessions reload to use the new version once Claude is done in them"
+		return "Sessions reload to use the new version once they are done"
 	}
 	sessions := "sessions"
 	if now == 1 {
 		sessions = "session"
 	}
-	return fmt.Sprintf("%d %s reloaded to use the new version, %d more once Claude is done", now, sessions, later)
+	return fmt.Sprintf("%d %s reloaded to use the new version, %d more once they are done", now, sessions, later)
 }
 
 // call does "claude-update" and "claude-renew", here or on the computer that is named.

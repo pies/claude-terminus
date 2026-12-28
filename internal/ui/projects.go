@@ -303,7 +303,7 @@ func (w *Window) projectSettings(then func()) {
 	accounts.SetVAlign(gtk.AlignCenter)
 	account := adw.NewActionRow()
 	account.SetTitle("Claude account")
-	account.SetSubtitle("Open tabs change to it once Claude is idle")
+	account.SetSubtitle("Open tabs change to it once their session is idle")
 	account.AddSuffix(accounts)
 	account.SetActivatableWidget(accounts)
 	sessions.Add(account)
@@ -311,7 +311,7 @@ func (w *Window) projectSettings(then func()) {
 	// AWS Vault, where the app has a command for it or this project has one.
 	on := adw.NewSwitchRow()
 	on.SetTitle("AWS Vault")
-	on.SetSubtitle("Claude's sessions here can ask for access to AWS")
+	on.SetSubtitle("Sessions here can ask for access to AWS")
 	on.SetActive(w.app.vault.On)
 	if p.Vault != nil {
 		on.SetActive(*p.Vault)
@@ -328,7 +328,7 @@ func (w *Window) projectSettings(then func()) {
 
 	list := adw.NewPreferencesGroup()
 	list.SetTitle("To Do")
-	list.SetDescription("With a file of its own, the project has a list of its own. Claude makes it from that file, which is only read, and the project's sessions.")
+	list.SetDescription("With a file of its own, the project has a list of its own. Terminus makes it from that file, which is only read, and the project's sessions.")
 	list.Add(w.todoFileRow("To-do file", "The one in Preferences", func() (source, target string) {
 		if p.Todo != "" {
 			source, target = todo.Files(p.Todo)

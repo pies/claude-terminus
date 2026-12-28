@@ -211,7 +211,7 @@ func (s *Session) Stopped() {
 	}
 }
 
-var errStopped = errors.New("Claude is not running")
+var errStopped = errors.New("The session is not running")
 
 // Query asks Claude Code for something; f gets the answer.
 func (s *Session) Query(subtype string, fields map[string]any, f func(json.RawMessage, error)) {
@@ -479,9 +479,9 @@ func (s *Session) WaitingText() string {
 		return ""
 	}
 	if s.Pending[0].IsQuestion() {
-		return "Claude has a question"
+		return "There is a question for you"
 	}
-	return "Claude needs your permission to use " + s.Pending[0].Name()
+	return "Needs your permission to use " + s.Pending[0].Name()
 }
 
 // --- state for the interface --------------------------------------------------------

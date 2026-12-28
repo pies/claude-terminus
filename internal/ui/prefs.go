@@ -29,7 +29,7 @@ var shortcuts = []struct {
 		{"New session here (in the project's folder)", "win.new-here", []string{"<Ctrl>t"}},
 		{"Open the tab closed last again", "win.reopen-tab", []string{"<Ctrl><Shift>t"}},
 		{"Open a session, or go to an open tab in any window", "win.launch", []string{"<Ctrl>o"}},
-		{"Reload the session: settings, MCP servers, skills (while Claude works: once it is done)", "win.reload-session", []string{"<Ctrl><Shift>r", "F5"}},
+		{"Reload the session: settings, MCP servers, skills (while it works: once it is done)", "win.reload-session", []string{"<Ctrl><Shift>r", "F5"}},
 		{"All sessions", "win.all-sessions", []string{"<Ctrl><Shift>s"}},
 		{"Projects", "win.projects", []string{"<Ctrl><Shift>p"}},
 		{"To do", "win.todo", []string{"<Ctrl><Shift>k"}},
@@ -37,8 +37,8 @@ var shortcuts = []struct {
 	}},
 	{"Conversation", []shortcut{
 		{"New line in the prompt", "prompt.new-line", []string{"<Shift>Return", "<Alt>Return", "<Ctrl>j"}},
-		{"Stop Claude. Twice, with nothing typed: go back to an earlier prompt", "prompt.stop", []string{"Escape"}},
-		{"Run Claude's command in the background", "prompt.background", []string{"<Ctrl>b"}},
+		{"Stop the session. Twice, with nothing typed: go back to an earlier prompt", "prompt.stop", []string{"Escape"}},
+		{"Run the session's command in the background", "prompt.background", []string{"<Ctrl>b"}},
 		{"Permission mode", "prompt.mode", []string{"<Shift>Tab"}},
 		{"Switch model", "prompt.model", []string{"<Alt>p"}},
 		{"Thinking on or off", "prompt.thinking", []string{"<Alt>t"}},
@@ -206,11 +206,11 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	onProperty(on, "active", func() { a.vault.On = on.Active(); a.vaultChanged() })
 	aws := adw.NewPreferencesGroup()
 	aws.SetTitle("AWS")
-	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when Claude needs it and you are there.")
+	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when a session needs it and you are there.")
 	addVaultRows(aws, on, a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
 	list := adw.NewPreferencesGroup()
 	list.SetTitle("To Do")
-	list.SetDescription("A list that Claude keeps up to date from your sessions. With a file of your own notes, it reads those too, and never changes them. A project can have another list.")
+	list.SetDescription("A list that Terminus keeps up to date from your sessions. With a file of your own notes, it reads those too, and never changes them. A project can have another list.")
 	list.Add(w.todoFileRow("Your own notes", "None", func() (string, string) { c := todo.LoadConfig(); return c.Source, c.Target }, func(path string) {
 		if err := todo.SetFile(path); err != nil {
 			w.say("The File Was Not Changed", err.Error())
@@ -223,7 +223,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	sessions.Add(modeRow())
 	icons := adw.NewSwitchRow()
 	icons.SetTitle("Icons for tabs")
-	icons.SetSubtitle("Claude (Haiku) picks an emoji from the title of each tab that has no icon")
+	icons.SetSubtitle("Terminus picks an emoji from the title of each tab that has no icon")
 	icons.SetActive(autoTabIcons)
 	onProperty(icons, "active", func() {
 		autoTabIcons = icons.Active()

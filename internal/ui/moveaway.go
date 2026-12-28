@@ -47,10 +47,10 @@ func nameOf(on *computer) string {
 func (w *Window) moveAway(c *Conversation) {
 	switch {
 	case len(w.app.computers) == 0:
-		w.say("There Is No Other Computer", "Add one in Preferences > Server first. Its sessions can then be used from here, and moved.")
+		w.say("There Is No Host", "Add one in Preferences > Server first. Its sessions can then be used from here, and moved.")
 		return
 	case c.Working() || len(c.S.Pending)+len(c.S.Background)+len(c.S.Agents) > 0:
-		c.hint("Claude is still working: wait until it is done, or stop it", 3000)
+		c.hint("The session is still working: wait until it is done, or stop it", 3000)
 		return
 	}
 	m := &mover{AlertDialog: adw.NewAlertDialog("Move Session to Another Computer", ""), w: w, c: c, path: gtk.NewEntry(), about: wrapped("", "dim-label")}
@@ -118,7 +118,7 @@ func askServer(on *computer, call server.Call, done func(*server.Reply, error)) 
 		case !k.Moves && on == nil:
 			err = errOldServer
 		case !k.Moves:
-			err = fmt.Errorf("Update Claude Terminus on %s first", nameOf(on))
+			err = fmt.Errorf("Update Terminus on %s first", nameOf(on))
 		default:
 			r, err = k.Call(call)
 		}

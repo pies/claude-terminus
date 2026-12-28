@@ -83,7 +83,7 @@ func TestTurn(t *testing.T) {
 	if s.Title != "Fix it" || v.texts["m1"] != "On it." || s.ContextUsed != 152 || s.Tokens() != 182 {
 		t.Errorf("title %q, text %q, context %d, tokens %d", s.Title, v.texts["m1"], s.ContextUsed, s.Tokens())
 	}
-	if s.State() != "waiting" || s.WaitingText() != "Claude needs your permission to use Write" || v.cards[0].Detail() != "Write: /w/a.txt" {
+	if s.State() != "waiting" || s.WaitingText() != "Needs your permission to use Write" || v.cards[0].Detail() != "Write: /w/a.txt" {
 		t.Error("not waiting:", s.State(), s.WaitingText())
 	}
 	s.Allow(v.cards[0], true)
@@ -304,7 +304,7 @@ func TestQuery(t *testing.T) {
 	feed(`{"type":"control_response","response":{"subtype":"error","request_id":"get_plan-2","error":"no"}}`)
 	s.Query("get_plan", nil, func(_ json.RawMessage, err error) { got += " " + err.Error() })
 	s.Stopped()
-	if got != `{"a":1}<nil> no Claude is not running` || len(v.log) != 0 {
+	if got != `{"a":1}<nil> no The session is not running` || len(v.log) != 0 {
 		t.Error(got, v.log)
 	}
 }

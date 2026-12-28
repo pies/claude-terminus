@@ -278,7 +278,7 @@ func (s *Server) mcpHere(list, session string) string {
 func AskMCP(socket, list, session, tool string, args map[string]string) (string, error) {
 	c, err := net.Dial("unix", socket)
 	if err != nil {
-		return "", errors.New("the Claude Terminus server doesn't run")
+		return "", errors.New("the Terminus server doesn't run")
 	}
 	k, err := Connect(c, func(*Update, *Overview) {}, func() {})
 	if err != nil {
@@ -423,7 +423,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 				from = ""
 			}
 			if now := s.others.find(r.Fingerprint); now == nil || !r.Work || !now.Work {
-				told.Error = "The main server gives this computer nothing: it only runs Claude"
+				told.Error = "The main server gives this computer nothing: it is a session host"
 			} else if u.Ask.Vault != nil {
 				told.AWS, err = s.askedVault(h, r.Name, u.Ask.Vault)
 				if err != nil {

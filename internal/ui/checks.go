@@ -81,7 +81,7 @@ func (v *todoView) check(k todo.Check, framed bool) *gtk.Box {
 	switch k.State {
 	case "running":
 		line.Append(adw.NewSpinner())
-		line.Append(label("Claude is looking into it…", "todo-quiet"))
+		line.Append(label("Looking into it…", "todo-quiet"))
 	case "waiting":
 		line.Append(wrapped(k.Result))
 		if k.Asks {

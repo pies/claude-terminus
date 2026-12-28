@@ -289,9 +289,9 @@ func changesView(all []shared.Change, there string) gtk.Widgetter {
 		box.Append(text)
 	}
 	for toHere, n := range notes {
-		text := "a note of Claude’s memory"
+		text := "a memory note"
 		if n > 1 {
-			text = fmt.Sprintf("%d notes of Claude’s memory", n)
+			text = fmt.Sprintf("%d memory notes", n)
 		}
 		if toHere {
 			from = append(from, text)

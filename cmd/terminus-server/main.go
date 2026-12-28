@@ -27,7 +27,7 @@ import (
 	"claude-terminus/internal/vault"
 )
 
-const usage = `terminus-server runs Claude sessions on this computer for Claude Terminus on another one.
+const usage = `terminus-server runs sessions on this computer for Terminus on another one.
 
   terminus-server install      start it now and with the computer, and pair the first device
   terminus-server pair         a link to pair another device with
@@ -35,13 +35,13 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server allow        on the main server: let the computer in that asks to join
   terminus-server devices      the paired devices
   terminus-server remove NAME  a device can't connect any more
-  terminus-server add LINK     use the sessions of another computer through this one
-  terminus-server computers    those computers
+  terminus-server add LINK     add a host: use the sessions of another computer through this one
+  terminus-server computers    those hosts
   terminus-server forget NAME  not that one any more
-  terminus-server use NAME FOR what for: claude (it only runs Claude, and gets nothing from
+  terminus-server use NAME FOR what for: sessions (it runs them, and gets nothing else from
                                here) or work (it gets the to-do list, AWS Vault and skills)
-  terminus-server token        make the Claude login that other computers can get from here
-  terminus-server login NAME FROM  which login Claude has there: mine (from here), or own
+  terminus-server token        make the Claude login that hosts can get from here
+  terminus-server login NAME FROM  which Claude login it has there: mine (from here), or own
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
                                add one to set it: vault 'aws-vault exec work', or off
   terminus-server claude       the version of Claude Code here and on those computers;
@@ -199,7 +199,7 @@ func pair(out io.Writer) error {
 	if code, err := qrcode.New(r.Link, qrcode.Low); err == nil {
 		fmt.Fprintln(out, code.ToSmallString(false))
 	}
-	fmt.Fprintf(out, "On the other computer: Claude Terminus > Preferences > Add a Computer…, and paste this link.\n"+
+	fmt.Fprintf(out, "On the other computer: Terminus > Preferences > Add a Host…, and paste this link.\n"+
 		"If that one has only the server: terminus-server add 'the link'\n"+
 		"It works once, for 10 minutes. Who has it can use this computer: don't share it.\n\n%s\n\n", r.Link)
 	fmt.Fprintf(out, "Waiting for the device (Ctrl+C stops waiting; the link stays good)…\n")
@@ -301,7 +301,7 @@ func add(out io.Writer, link string) error {
 	for _, c := range r.Computers {
 		if c.ID == l.Fingerprint {
 			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n"+
-				"It only runs Claude%s. If you work on it too: terminus-server use %q work\n", c.Name, withLogin(c.Lends), c.Name)
+				"It is a session host%s. If you work on it too: terminus-server use %q work\n", c.Name, withLogin(c.Lends), c.Name)
 		}
 	}
 	return nil
@@ -313,7 +313,7 @@ func computers(out io.Writer) error {
 		return err
 	}
 	if len(r.Computers) == 0 {
-		fmt.Fprintln(out, "No other computer. Add one with: terminus-server add LINK")
+		fmt.Fprintln(out, "No hosts. Add one with: terminus-server add LINK")
 	}
 	states := make([]string, len(r.Computers))
 	var all sync.WaitGroup
@@ -336,7 +336,7 @@ func computers(out io.Writer) error {
 		} else if c.Work {
 			via = ", for work"
 		} else {
-			via = ", only runs Claude"
+			via = ", session host"
 		}
 		if c.Lends {
 			via += ", with a login from here"
@@ -349,8 +349,8 @@ func computers(out io.Writer) error {
 // use says what a computer is for.
 func use(out io.Writer, words string) error {
 	i := strings.LastIndex(words, " ")
-	if i < 0 || words[i+1:] != "claude" && words[i+1:] != "work" {
-		return errors.New("which computer, and for what? For example: terminus-server use laptop work")
+	if i < 0 || words[i+1:] != "sessions" && words[i+1:] != "work" {
+		return errors.New("which host, and for what? For example: terminus-server use laptop work")
 	}
 	name, work := strings.TrimSpace(words[:i]), words[i+1:] == "work"
 	r, err := ask(server.Call{Do: "computers"})
@@ -367,11 +367,11 @@ func use(out io.Writer, words string) error {
 		if work {
 			fmt.Fprintf(out, "%s gets the to-do list and AWS Vault from here now. What skills it shares is chosen in the desktop app.\n", c.Name)
 		} else {
-			fmt.Fprintf(out, "%s only runs Claude now.\n", c.Name)
+			fmt.Fprintf(out, "%s is a session host now.\n", c.Name)
 		}
 		return nil
 	}
-	return fmt.Errorf("no computer is called %q here. See terminus-server computers", name)
+	return fmt.Errorf("no host is called %q here. See terminus-server computers", name)
 }
 
 func withLogin(lends bool) string {
@@ -395,7 +395,7 @@ func token(out io.Writer, account string) error {
 	if !atTerminal() {
 		return errors.New("run this in a terminal")
 	}
-	fmt.Fprintln(out, "Other computers get a token, not your login: it is good for Claude only, for a year.\nLog in in the browser, and copy the token that shows then.")
+	fmt.Fprintln(out, "Hosts get a token, not your login: it is good for Claude only, for a year.\nLog in in the browser, and copy the token that shows then.")
 	cmd := exec.Command(claude.Shell(), "-lc", "exec claude setup-token")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -408,14 +408,14 @@ func token(out io.Writer, account string) error {
 	if _, err := ask(server.Call{Do: "claude-token", Text: "check", Key: account, Code: text}); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Saved. Give it to a computer with: terminus-server login NAME mine")
+	fmt.Fprintln(out, "Saved. Give it to a host with: terminus-server login NAME mine")
 	return nil
 }
 
 func login(out io.Writer, words string) error {
 	i := strings.LastIndex(words, " ")
 	if i < 0 || words[i+1:] != "mine" && words[i+1:] != "own" {
-		return errors.New("which computer, and which login? For example: terminus-server login attic mine")
+		return errors.New("which host, and which login? For example: terminus-server login attic mine")
 	}
 	name, mine := strings.TrimSpace(words[:i]), words[i+1:] == "mine"
 	if mine && !newUse().Lends {
@@ -434,7 +434,7 @@ func login(out io.Writer, words string) error {
 			return err
 		}
 	}
-	return fmt.Errorf("no computer is called %q here. See terminus-server computers", name)
+	return fmt.Errorf("no host is called %q here. See terminus-server computers", name)
 }
 
 func forget(out io.Writer, name string) error {
@@ -455,7 +455,7 @@ func forget(out io.Writer, name string) error {
 		fmt.Fprintf(out, "Forgot %s.\n", c.Name)
 		return nil
 	}
-	return fmt.Errorf("no computer is called %q. See terminus-server computers", name)
+	return fmt.Errorf("no host is called %q. See terminus-server computers", name)
 }
 
 func status(out io.Writer) error {
@@ -475,7 +475,7 @@ func status(out io.Writer) error {
 		fmt.Fprintf(out, "The to-do list is on %s, the main server.\n", name)
 	}
 	if name := server.OnlyRunsFor(); name != "" {
-		fmt.Fprintf(out, "It runs Claude for %s, the main server.\n", name)
+		fmt.Fprintf(out, "It runs sessions for %s, the main server.\n", name)
 	}
 	if !service.On() {
 		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")

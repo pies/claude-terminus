@@ -243,7 +243,7 @@ func (l *launcher) addNew() {
 		in(from, "In the home folder")
 	}
 	l.add(launchRow("folder-open-symbolic", "In another folder…", "", "", ""), func() {
-		w.pickFolder("Start a Claude session in…", from, func(path string) { w.openNew(path, l.account, "", l.place) })
+		w.pickFolder("Start a session in…", from, func(path string) { w.openNew(path, l.account, "", l.place) })
 	})
 }
 

@@ -195,8 +195,8 @@ func (w *Window) reportBug(r *bugs.Report) {
 		d.Close()
 	})
 	if folder := sourceFolder(); folder != "" {
-		add("Fix with Claude", "Open a session in "+folder+", with the report in the prompt", func() {
-			prompt := "Claude Terminus has a bug. Find the cause, fix it and test it.\n\n" + title() + "\n\n"
+		add("Fix in a Session", "Open a session in "+folder+", with the report in the prompt", func() {
+			prompt := "Terminus has a bug. Find the cause, fix it and test it.\n\n" + title() + "\n\n"
 			if noticed {
 				prompt += "The whole report is in " + r.Path + ". In short:\n\n"
 			}

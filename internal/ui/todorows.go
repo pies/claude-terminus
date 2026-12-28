@@ -688,7 +688,7 @@ func (v *todoView) sessionDot(it *todo.Item) *gtk.Button {
 	return b
 }
 
-var dotTips = map[string]string{"working": "Claude is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}
+var dotTips = map[string]string{"working": "A session is working on it", "waiting": "Its session waits for you", "open": "Its session is open"}
 
 func showDot(b *gtk.Button, state string) {
 	for st, tip := range dotTips {

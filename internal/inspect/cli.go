@@ -101,7 +101,7 @@ func CLI(args []string, socket string, out, errOut io.Writer) int {
 func ask(socket, line string) (net.Conn, error) {
 	c, err := net.Dial("unix", socket)
 	if err != nil {
-		return nil, fmt.Errorf("Claude Terminus does not run, or is older than this command (%w)", err)
+		return nil, fmt.Errorf("Terminus does not run, or is older than this command (%w)", err)
 	}
 	_, err = io.WriteString(c, line)
 	return c, err

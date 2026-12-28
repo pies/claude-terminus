@@ -77,7 +77,7 @@ func TestClaudeUpdates(t *testing.T) {
 	ask(t, f, Call{Do: "prompt", Key: key, Prompt: &Prompt{Text: "Hi"}})
 	eventually(t, "claude starts", func() bool { return len(attic.f.starts()) == 1 })
 	text := ask(t, k, Call{Do: "claude-update", Text: name}).Text
-	if text != "Claude Code is now 2.1.10. Sessions reload to use the new version once Claude is done in them" {
+	if text != "Claude Code is now 2.1.10. Sessions reload to use the new version once they are done" {
 		t.Error(text)
 	}
 	eventually(t, "the attic's is new", func() bool { return strings.Contains(says(desk.Server), name+" 2.1.10> old 0") })

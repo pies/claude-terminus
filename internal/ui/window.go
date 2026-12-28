@@ -53,12 +53,12 @@ type Window struct {
 
 func (a *App) newWindow() *Window {
 	w := &Window{ApplicationWindow: adw.NewApplicationWindow(&a.Application.Application), app: a, id: newID(),
-		root: adw.NewBin(), title: adw.NewWindowTitle("Claude Terminus", ""), stack: gtk.NewStack()}
+		root: adw.NewBin(), title: adw.NewWindowTitle("Terminus", ""), stack: gtk.NewStack()}
 	a.windows = append(a.windows, w)
 	// The shell extension puts a window back where it was once it knows which one it is: tell
 	// it as soon as the window is on the screen, also when nothing else changes.
 	w.ConnectMap(a.publish)
-	w.SetTitle("Claude Terminus")
+	w.SetTitle("Terminus")
 	w.SetDefaultSize(1200, 850)
 
 	header := adw.NewHeaderBar()
@@ -72,7 +72,7 @@ func (a *App) newWindow() *Window {
 	w.vaultBtn = w.newVaultButton()
 	header.PackEnd(w.vaultBtn)
 	w.updateBtn = gtk.NewButtonWithLabel("Restart to Update")
-	w.updateBtn.SetTooltipText("There is a newer version of Claude Terminus. Every window and tab comes back")
+	w.updateBtn.SetTooltipText("There is a newer version of Terminus. Every window and tab comes back")
 	w.updateBtn.SetVisible(a.newer)
 	w.updateBtn.ConnectClicked(w.update)
 	header.PackEnd(w.updateBtn)
@@ -239,7 +239,7 @@ func (w *Window) showTitle() {
 	if w.todo != nil {
 		w.todo.redraw() // it marks the task of the tab that shows
 	}
-	title, folder := "Claude Terminus", ""
+	title, folder := "Terminus", ""
 	if t := w.tab(); t != nil {
 		title, folder = t.Label(), claude.ShortPath(t.folder())
 		if c, ok := t.(*Conversation); ok {
@@ -618,7 +618,7 @@ func (w *Window) tabIcon(c *Conversation) {
 	}))
 	auto := adw.NewActionRow()
 	auto.SetTitle("Choose Automatically")
-	auto.SetSubtitle("Claude (Haiku) picks one that fits the tab's title, and again after /clear")
+	auto.SetSubtitle("Terminus picks one that fits the tab's title, and again after /clear")
 	d := adw.NewDialog()
 	pick := gtk.NewButtonWithLabel("Choose")
 	pick.SetVAlign(gtk.AlignCenter)
@@ -651,7 +651,7 @@ func (w *Window) moveSession(c *Conversation) {
 		switch {
 		case path == c.S.Cwd || c.closed:
 		case c.Working():
-			d := adw.NewAlertDialog("Move This Session?", "Claude is still working. Moving stops it, and the conversation goes on in the new folder.")
+			d := adw.NewAlertDialog("Move This Session?", "The session is still working. Moving stops it, and the conversation goes on in the new folder.")
 			d.AddResponse("cancel", "Cancel")
 			d.AddResponse("move", "Move")
 			d.SetResponseAppearance("move", adw.ResponseDestructive)

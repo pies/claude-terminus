@@ -335,12 +335,12 @@ func (s *Server) lookForNotices() {
 		asked := v.State == vault.Asking || v.State == vault.Locked && v.Wanted
 		if asked && !here && (used[v.ID] || v.For != "") {
 			asks = &Notice{Kind: "vault", Title: "AWS Vault needs you", Urgent: true,
-				Body: "Claude needs access to AWS. It asks for your YubiKey or passphrase when you come to the window."}
+				Body: "A session needs access to AWS. It asks for your YubiKey or passphrase when you come to the window."}
 		}
 		if left := time.Until(v.Until); v.Ready && used[v.ID] && left > 0 && left < vaultEndsSoon {
 			at := v.Until.Local().Format("15:04") // not the minutes left: it would be news each minute
 			ends = &Notice{Kind: "vault-ends", Title: "AWS access ends at " + at, Vault: v.ID,
-				Body: "Renew it now, or Claude asks for it when it needs it. Sessions go on."}
+				Body: "Renew it now, or you are asked when a session needs it. Sessions go on."}
 		}
 	}
 	s.notices.set("vault", asks)

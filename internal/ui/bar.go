@@ -48,7 +48,7 @@ func newSessionBar(s *claude.Session, compact, closed func(), chosen func(model 
 	b.thinking.SetCSSClasses([]string{"flat", "session-mode", "dim-label"})
 	b.thinking.SetVAlign(gtk.AlignCenter)
 	b.thinking.SetFocusOnClick(false)
-	keyTip(b.thinking, "Claude doesn't think before it answers: click to turn thinking on", "prompt.thinking")
+	keyTip(b.thinking, "It doesn't think before it answers: click to turn thinking on", "prompt.thinking")
 	b.thinking.ConnectClicked(func() { s.SetThinking(true) })
 	b.context = label("", "numeric")
 	click := gtk.NewGestureClick()
@@ -207,7 +207,7 @@ func (b *sessionBar) fillModels() {
 		box.Append(item)
 	}
 	if len(b.s.Models) == 0 {
-		box.Append(label("Claude is not running.", "dim-label"))
+		box.Append(label("The session is not running.", "dim-label"))
 	}
 	pop.SetChild(box)
 	b.modelBtn.SetPopover(pop)

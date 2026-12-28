@@ -202,7 +202,7 @@ func busShow(bus *dbus.Conn, n Notice, gone <-chan struct{}, shown func()) (choi
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = desktop.CallWithContext(ctx, busNotices+".Notify", 0,
-		"Claude Terminus", uint32(0), appID, n.heading(), escape(n.Body), buttons, hints, int32(-1)).Store(&id)
+		"Terminus", uint32(0), appID, n.heading(), escape(n.Body), buttons, hints, int32(-1)).Store(&id)
 	if err != nil {
 		return "", "", err
 	}

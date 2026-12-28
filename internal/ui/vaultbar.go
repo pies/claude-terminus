@@ -257,21 +257,21 @@ func (b *vaultBar) show() {
 	}
 	switch st.State {
 	case vault.Touch:
-		text = "Touch your YubiKey" + on + " to give Claude access to AWS."
+		text = "Touch your YubiKey" + on + "to give sessions access to AWS."
 	case vault.Busy:
 		text = "Getting access to AWS" + on + "…"
 	case vault.Asking:
 		text, button = strings.TrimRight(st.Prompt, ": "), "Continue"
 		if strings.Contains(strings.ToLower(text), "passphrase") {
-			text, button = "Your AWS Vault passphrase"+on+". It is kept in memory only, until Claude Terminus or its server ends.", "Unlock"
+			text, button = "Your AWS Vault passphrase"+on+". It is kept in memory only, until Terminus or its server ends.", "Unlock"
 			if st.Message != "" {
 				text = st.Message + ". Try again."
 			}
 		}
 	default:
-		text, button = "Claude needs access to AWS"+on+".", "Unlock"
+		text, button = "A session needs access to AWS"+on+".", "Unlock"
 		if from := vaultFrom(b.v); from != "" {
-			text = "Claude needs access to AWS for a session on " + from + "."
+			text = "AWS access is needed for a session on " + from + "."
 		}
 		if st.Message != "" {
 			text, button = "No access to AWS"+on+". "+strings.TrimRight(st.Message, ".")+".", "Try Again"
@@ -321,7 +321,7 @@ func (w *Window) showVaultButton() {
 		return
 	}
 	st, css := v.Status(), []string{"flat"}
-	icon, text, tip := "ct-unlocked-symbolic", "", "No access to AWS yet: it is asked for when Claude needs it"
+	icon, text, tip := "ct-unlocked-symbolic", "", "No access to AWS yet: it is asked for when a session needs it"
 	if left := time.Until(st.Until); st.Ready {
 		icon, tip = "ct-locked-symbolic", "AWS access: "+vault.Left(left)
 		if left < endsSoon {
@@ -352,7 +352,7 @@ func (w *Window) vaultPopover() *gtk.Popover {
 	}
 	st := v.Status()
 	box.Append(label("AWS Vault", "heading"))
-	text, button, f := "No access to AWS yet. Claude's sessions can ask for it at any time.", "Unlock Now", func() { w.vaultBar.unlock(v.Unlock) }
+	text, button, f := "No access to AWS yet. Sessions can ask for it at any time.", "Unlock Now", func() { w.vaultBar.unlock(v.Unlock) }
 	if st.Ready {
 		text, button, f = "Sessions have access to AWS: "+vault.Left(time.Until(st.Until))+".", "Renew Now", func() { w.vaultBar.unlock(v.Renew) }
 	} else if st.Message != "" {

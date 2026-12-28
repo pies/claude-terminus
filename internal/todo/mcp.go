@@ -190,7 +190,7 @@ const kindArg = "what kind of task it is, if it isn't plain work to do: \"reply\
 const itemFormat = `An item's text is "title | details": the title says what is to be done in at most 6 words, starting with a capital letter; the details give the status and the next step in one or two short sentences. Jira keys and merge request links go at the very end, after " - ".`
 
 var mcpTools = []map[string]any{
-	tool("todo_list", "The user's To Do list of this project, as kept in the Claude Terminus app: themes, with their tasks indented under them, some in groups (a line that ends with \":\"); \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\"), and its priority, if it has one (\"[P2]\", P1 the most urgent). A tag before that says what kind of task it is, if not plain work: #reply, #judge, #test, #waiting, #later.", nil, nil),
+	tool("todo_list", "The user's To Do list of this project, as kept in the Terminus app: themes, with their tasks indented under them, some in groups (a line that ends with \":\"); \"+\" marks a done item. Each line ends with the item's ID (\" ^k3f9\"), after who it is from and how, if known (\"(from Marek via Slack)\"), and its priority, if it has one (\"[P2]\", P1 the most urgent). A tag before that says what kind of task it is, if not plain work: #reply, #judge, #test, #waiting, #later.", nil, nil),
 	tool("todo_add", "Adds a task to the user's To Do list, under a theme. Not for a next step of a task that is there (put it in that task's details), and not for testing what you built: test it yourself. Add one to judge only when it needs the user's opinion (how a new UI feels, whether a computed order makes sense), and one to test only when no test, script or device you can reach could do it (Android Auto in their car). When someone asked for it, say who (from), how (via) and where (link), not in the text. "+itemFormat, map[string]string{
 		"text":     "the task: \"title | details\"",
 		"theme":    "the theme or group it goes under, by its name (as todo_list shows it; \"Theme: Group\" when two groups have the same name); else it goes on top, and the app's next update finds it a theme",
@@ -269,7 +269,7 @@ func (s *mcpServer) instructions() string {
 			return text
 		}
 	}
-	text := "These tools read and change the user's To Do list in the Claude Terminus app, the one of this project. Use them, not files, for that list."
+	text := "These tools read and change the user's To Do list in the Terminus app, the one of this project. Use them, not files, for that list."
 	l, err := s.open()
 	if err != nil {
 		return text

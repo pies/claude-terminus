@@ -242,7 +242,7 @@ func (c *Conversation) composer() gtk.Widgetter {
 	c.toBack.SetVisible(false)
 	c.toBack.SetCSSClasses([]string{"flat", "caption"})
 	c.toBack.SetFocusOnClick(false)
-	keyTip(c.toBack, "Claude goes on without waiting for it", "prompt.background")
+	keyTip(c.toBack, "The session goes on without waiting for it", "prompt.background")
 	c.toBack.ConnectClicked(c.S.ToBackground)
 	line := hbox(6)
 	line.SetMarginStart(12)
@@ -419,7 +419,7 @@ func (c *Conversation) Label() string {
 
 // held says that another claude has the session open: both would write its transcript.
 func (c *Conversation) held(h *claude.Holder) {
-	text := fmt.Sprintf("Another Claude has this session open (process %d). Close it there to go on with it here.", h.Pid)
+	text := fmt.Sprintf("Another program has this session open (process %d). Close it there to go on with it here.", h.Pid)
 	if h.JobID != "" {
 		body := wrapped(fmt.Sprintf("It runs in the background as job %s. Stopping the job keeps the conversation, which then goes on here.", h.JobID), "dim-label")
 		var r *gtk.ListBoxRow
@@ -630,7 +630,7 @@ func (c *Conversation) askReload() {
 	const soon = 4 * time.Second
 	if c.runs && c.inUse() && time.Since(c.reloadAt) > soon {
 		c.reloadAt, c.stale = time.Now(), true
-		c.hint("Reloads once Claude is done; again to stop it and reload now", uint(soon.Milliseconds()))
+		c.hint("Reloads once the session is done; again to stop it and reload now", uint(soon.Milliseconds()))
 		return
 	}
 	c.reloadAt = time.Time{}
@@ -1290,7 +1290,7 @@ func (c *Conversation) submit() {
 		c.first = c.entry.text() // it goes once Claude runs
 		return
 	case c.S.Out == nil:
-		c.hint("Claude is not running", 2000)
+		c.hint("The session is not running", 2000)
 		return
 	}
 	if shell && c.running != nil {

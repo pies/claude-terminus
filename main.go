@@ -1,4 +1,4 @@
-// Claude Terminus shows Claude Code sessions in a native conversation view.
+// Terminus shows Claude Code sessions in a native conversation view.
 package main
 
 import (

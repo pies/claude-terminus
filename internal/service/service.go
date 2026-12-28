@@ -53,7 +53,7 @@ func text(onMac bool, program, log string) string {
 	}
 	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(program)
 	return `[Unit]
-Description=Claude Terminus server
+Description=Terminus server
 StartLimitIntervalSec=0
 
 [Service]

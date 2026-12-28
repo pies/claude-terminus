@@ -196,7 +196,7 @@ func (x *sharer) theirs(k *Client) (items, projects map[string]string, err error
 		return nil, nil, err
 	}
 	if r.Shared == nil {
-		return nil, nil, errors.New("Update Claude Terminus there")
+		return nil, nil, errors.New("Update Terminus there")
 	}
 	projects = shared.Match(x.store.Projects(), r.Shared.Projects)
 	return shared.Named(r.Shared.Items, projects), projects, nil
@@ -467,7 +467,7 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 			return nil, err
 		}
 		if r.Shared == nil {
-			return nil, errors.New("Update Claude Terminus there")
+			return nil, errors.New("Update Terminus there")
 		}
 		return &SharePreview{OwnHere: x.store.Own(), OwnThere: r.Shared.Own}, nil
 	case "show":
@@ -480,7 +480,7 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 			return nil, err
 		}
 		if r.Shared == nil {
-			return nil, errors.New("Update Claude Terminus there")
+			return nil, errors.New("Update Terminus there")
 		}
 		return &SharePreview{Here: here, There: r.Shared.Content}, nil
 	case "take": // all that the user saw in the list, and that is still like that
