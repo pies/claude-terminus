@@ -313,8 +313,8 @@ func newKindChoice(now server.Use) *kindChoice {
 		b.SetChild(about)
 		c.Append(b)
 	}
-	add(runs, "Session host", "It runs sessions, and gets no To Do, AWS access, skills or shortcuts from this computer.")
-	add(c.work, "Work host", "It uses this computer's To Do list and AWS Vault, and you can share skills and settings with it.")
+	add(runs, "Mini Host", "It runs sessions, and gets no To Do, AWS access, skills or shortcuts from this computer.")
+	add(c.work, "Full Host", "It uses this computer's To Do list and AWS Vault, and you can share skills and settings with it.")
 	runs.SetActive(!now.Work)
 	c.work.SetActive(now.Work)
 	c.accounts = append([]string{""}, claude.Accounts()...)
@@ -377,11 +377,11 @@ func (g *computersGroup) showKind(c *computer) {
 
 // useText says what a computer is for. tokens are the logins that can be lent, or nil if not known.
 func useText(k server.Known, tokens []server.Token) string {
-	text := "Session host"
+	text := "Mini Host"
 	if k.Trust {
-		text = "Work host, trusted"
+		text = "Full Host, trusted"
 	} else if k.Work {
-		text = "Work host"
+		text = "Full Host"
 	}
 	if k.Lends {
 		i := slices.IndexFunc(tokens, func(t server.Token) bool { return t.Account == k.Account })
@@ -493,7 +493,7 @@ func (a *App) mainRow(over func() gtk.Widgetter) (row *adw.ActionRow, show func(
 		if name := server.ListKeeper(); name != "" {
 			text, can = name+". To leave it, remove it below", false
 		} else if name := server.OnlyRunsFor(); name != "" {
-			text, can = "This computer is a session host for "+name+". To end that, remove it below", false
+			text, can = "This computer is a Mini Host for "+name+". To end that, remove it below", false
 		} else if direct > 0 {
 			text, can = "This one, with "+computersCount(direct)+" added to it", false
 		}

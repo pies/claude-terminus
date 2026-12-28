@@ -38,8 +38,8 @@ const usage = `terminus-server runs sessions on this computer for Terminus on an
   terminus-server add LINK     add a host: use the sessions of another computer through this one
   terminus-server computers    those hosts
   terminus-server forget NAME  not that one any more
-  terminus-server use NAME FOR what for: sessions (it runs them, and gets nothing else from
-                               here) or work (it gets the to-do list, AWS Vault and skills)
+  terminus-server use NAME AS  mini: a Mini Host runs sessions, and gets nothing else from
+                               here. full: a Full Host gets the to-do list, AWS Vault and skills
   terminus-server token        make the Claude login that hosts can get from here
   terminus-server login NAME FROM  which Claude login it has there: mine (from here), or own
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
@@ -302,7 +302,7 @@ func add(out io.Writer, link string) error {
 	for _, c := range r.Computers {
 		if c.ID == l.Fingerprint {
 			fmt.Fprintf(out, "Added %s. The apps that are paired with this server can use its sessions now.\n"+
-				"It is a session host%s. If you work on it too: terminus-server use %q work\n", c.Name, withLogin(c.Lends), c.Name)
+				"It is a Mini Host%s. If you work on it too: terminus-server use %q full\n", c.Name, withLogin(c.Lends), c.Name)
 		}
 	}
 	return nil
@@ -335,9 +335,9 @@ func computers(out io.Writer) error {
 		if c.Via != "" {
 			via = ", through " + c.Via
 		} else if c.Work {
-			via = ", for work"
+			via = ", Full Host"
 		} else {
-			via = ", session host"
+			via = ", Mini Host"
 		}
 		if c.Lends {
 			via += ", with a login from here"
@@ -350,10 +350,10 @@ func computers(out io.Writer) error {
 // use says what a computer is for.
 func use(out io.Writer, words string) error {
 	i := strings.LastIndex(words, " ")
-	if i < 0 || words[i+1:] != "sessions" && words[i+1:] != "work" {
-		return errors.New("which host, and for what? For example: terminus-server use laptop work")
+	if i < 0 || words[i+1:] != "mini" && words[i+1:] != "full" {
+		return errors.New("which host, and is it to be a full or a mini one? For example: terminus-server use laptop full")
 	}
-	name, work := strings.TrimSpace(words[:i]), words[i+1:] == "work"
+	name, work := strings.TrimSpace(words[:i]), words[i+1:] == "full"
 	r, err := ask(server.Call{Do: "computers"})
 	if err != nil {
 		return err
@@ -368,7 +368,7 @@ func use(out io.Writer, words string) error {
 		if work {
 			fmt.Fprintf(out, "%s gets the to-do list and AWS Vault from here now. What skills it shares is chosen in the desktop app.\n", c.Name)
 		} else {
-			fmt.Fprintf(out, "%s is a session host now.\n", c.Name)
+			fmt.Fprintf(out, "%s is a Mini Host now.\n", c.Name)
 		}
 		return nil
 	}

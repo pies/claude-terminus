@@ -423,7 +423,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 				from = ""
 			}
 			if now := s.others.find(r.Fingerprint); now == nil || !r.Work || !now.Work {
-				told.Error = "The main server gives this computer nothing: it is a session host"
+				told.Error = "The main server gives this computer nothing: it is a Mini Host"
 			} else if u.Ask.Vault != nil {
 				told.AWS, err = s.askedVault(h, r.Name, u.Ask.Vault)
 				if err != nil {

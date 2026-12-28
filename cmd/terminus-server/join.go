@@ -40,7 +40,7 @@ func chooseMain(out io.Writer, found []server.Found) (joined bool, err error) {
 		fmt.Fprintf(out, "  %d  connect to %s%s\n", i+1, f.Name, has)
 	}
 	fmt.Fprint(out, "  0  run as its own main server\n\n"+
-		"Connected, this computer is a session host: its sessions can be used, and commands run, from there. If you also work here, that\n"+
+		"Connected, this computer is a Mini Host: its sessions can be used, and commands run, from there. If you also work here, that\n"+
 		"is set on the main server; it then shares its to-do list, AWS Vault and skills.\n")
 	for {
 		answer, ok := say(out, "Which? ")
@@ -128,7 +128,7 @@ func allow(out io.Writer) error {
 			if no {
 				fmt.Fprintln(out, "Not allowed.")
 			} else {
-				fmt.Fprintf(out, "Now type this on %s:  %s\nIt will be a session host%s. If you work on it too: terminus-server use %q work\n", j.Name, r.Text, withLogin(use.Lends), j.Name)
+				fmt.Fprintf(out, "Now type this on %s:  %s\nIt will be a Mini Host%s. If you work on it too: terminus-server use %q full\n", j.Name, r.Text, withLogin(use.Lends), j.Name)
 			}
 			break
 		}

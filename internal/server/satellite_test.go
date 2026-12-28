@@ -12,7 +12,7 @@ import (
 	"terminus/internal/todo"
 )
 
-// A session host is given nothing by the main server, whatever it asks for.
+// A Mini Host is given nothing by the main server, whatever it asks for.
 func TestOnlyRuns(t *testing.T) {
 	withListFile(t, "- Shop\n  - Fix totals\n")
 	attic, desk := stationAt(t), stationAt(t)
@@ -32,7 +32,7 @@ func TestOnlyRuns(t *testing.T) {
 	secret := func() string {
 		for _, c := range []MCPCall{{Tool: "todo_list"}, {List: list, Tool: "todo_list"}, {Tool: ""}, {Tool: "todo_add", Args: map[string]string{"text": "Bad"}},
 			{Vault: &VaultCall{Do: "get", ID: "x"}}, {Vault: &VaultCall{Do: "present", Here: true}}} {
-			if text, err := attic.main.ask("desk", c); err == nil || !strings.Contains(err.Error(), "a session host") {
+			if text, err := attic.main.ask("desk", c); err == nil || !strings.Contains(err.Error(), "a Mini Host") {
 				return text + "?"
 			}
 		}
@@ -67,7 +67,7 @@ func TestOnlyRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pairAs(deskLink, "attic", own); err == nil || !strings.Contains(err.Error(), "a session host") {
+	if _, err := pairAs(deskLink, "attic", own); err == nil || !strings.Contains(err.Error(), "a Mini Host") {
 		t.Errorf("paired with the main server: %v", err)
 	}
 
@@ -82,11 +82,11 @@ func TestOnlyRuns(t *testing.T) {
 	if works() {
 		t.Error("it still has the list")
 	}
-	eventually(t, "it is a session host again", attic.main.onlyRuns)
+	eventually(t, "it is a Mini Host again", attic.main.onlyRuns)
 	eventually(t, "it is connected", func() bool { return secret() == "" })
 }
 
-// What a work computer changes waits for the user, unless they trust it.
+// What a Full Host changes waits for the user, unless they trust it.
 func TestSatelliteChangesWait(t *testing.T) {
 	attic, desk := stationAt(t), stationAt(t)
 	for _, s := range []*station{attic, desk} {

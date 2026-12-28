@@ -302,7 +302,7 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 		return nil, errStranger
 	}
 	if n.s.others.onlyRuns(peerKey(k.c)) {
-		return nil, errors.New("This computer is only a session host for the other one, and can't use it")
+		return nil, errors.New("This computer is only a Mini Host for the other one, and can't use it")
 	}
 	now := time.Now()
 	if a.Code != "" {
