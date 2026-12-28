@@ -37,6 +37,7 @@ type Server struct {
 	vaults *vault.Server // nil: none
 	icons  *iconStore
 	lists  *lists // nil: none
+	main   *mainServer
 
 	presentMu sync.Mutex
 	here      map[*conn]bool // clients whose user is there
@@ -50,6 +51,7 @@ func New() *Server {
 	s.net = newNetwork(s, networkDir())
 	s.others = newComputers()
 	s.icons = newIconStore()
+	s.main = newMainServer(s)
 	return s
 }
 
@@ -162,13 +164,17 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	if o.part { // from another device
 		_, o.Vault = SavedVault(o.Cwd)
-		if l := s.lists.find(o.List); l != nil {
-			o.MCP = l.mcp(o.ID)
-		}
+		o.MCP = s.mcpHere(o.List, o.ID)
 		o.part = false
 	}
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.onTurn = s.vaults, s.lists.turnEnded
+	h.mcp = func(session string) string {
+		if s.main.name() == "" {
+			return ""
+		}
+		return s.mcpHere(o.List, session)
+	}
 	if h.icon = s.icons.of(o.ID); h.icon == nil && o.Icon.check() == nil {
 		h.icon = o.Icon
 	}
@@ -371,6 +377,7 @@ func (k *conn) serve(greeted func()) {
 		c.Close()
 		s.present(k, false)
 		k.leaveLists()
+		s.main.gone(k)
 	}()
 	in := bufio.NewReaderSize(c, 64<<10)
 	known, most := false, maxCall
@@ -482,6 +489,15 @@ func (k *conn) slow(c *Call) bool {
 			err := k.listCall(c, &r)
 			k.answer(c, r, err)
 		}()
+	case "mcp":
+		go func() {
+			if c.MCP == nil {
+				k.answer(c, Reply{}, errors.New("No tool was named"))
+				return
+			}
+			text, err := k.s.mcp(*c.MCP)
+			k.answer(c, Reply{Text: text}, err)
+		}()
 	case "computers":
 		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
 	case "add-computer":
@@ -570,6 +586,13 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 	case "leave": // a device forgets this computer
 		if k.device {
 			return k.s.net.leave(k)
+		}
+		return nil
+	case "list-main": // it says that it has the to-do list
+		return k.s.main.claim(k, c.Text)
+	case "mcp-told":
+		if c.Told != nil {
+			k.s.main.told(k, c.Told)
 		}
 		return nil
 	case "vault":

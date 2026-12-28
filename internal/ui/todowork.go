@@ -159,10 +159,6 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 		return
 	}
 	w.Present()
-	if on := a.listComputer(from.list); on != nil {
-		w.workThere(on, from, it, text, fresh)
-		return
-	}
 	place := workPlace(from, w)
 	if id := from.list.SessionOf(it.ID); id != "" && !fresh {
 		if c := a.session(id); c != nil {
@@ -172,19 +168,26 @@ func (a *App) startWork(from *todoView, it *todo.Item, text string, fresh bool) 
 		if path := claude.FindTranscript(id); path != "" {
 			if i, err := claude.ReadInfo(path); err == nil && claude.IsDir(i.Cwd) {
 				w.openSession(i, w.Account(), "", func(c *Conversation) {
-					c.todoList = a.listKey(from.list)
+					c.todoList = from.list.Target
 					place(c)
 				})
 				return
 			}
 		}
 	}
-	c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
-	c.todoList = a.listKey(from.list)
-	from.list.LinkSession(it.ID, c.S.ID) // (its task bar looks when the tab shows)
-	c.first = text
-	c.entry.set(text, true)
-	place(c)
+	start := func() {
+		c := NewConversation(newID(), cmp.Or(from.list.Folder, w.projectFolder(), claude.Home), w.Account(), "", false)
+		c.todoList = from.list.Target
+		from.list.LinkSession(it.ID, c.S.ID) // (its task bar looks when the tab shows)
+		c.first = text
+		c.entry.set(text, true)
+		place(c)
+	}
+	if id := from.list.SessionOf(it.ID); id != "" && !fresh && len(a.computers) > 0 {
+		w.findThere(id, place, start)
+		return
+	}
+	start()
 }
 
 // workPlace puts a task's session in the pane used last.

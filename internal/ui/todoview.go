@@ -113,7 +113,7 @@ func (a *App) todoOf(p *project.Project) *todo.Compiler {
 		if cfg.Project != "" {
 			want.Project, want.Folder, want.File = p.Name, p.Folder, cfg.Source
 		}
-		t = a.newFarList(&a.link, nil, server.ListID(cfg.Target), want, cfg)
+		t = a.newFarList(&a.link, server.ListID(cfg.Target), want, cfg)
 	}
 	if t == nil {
 		t = a.newTodo(cfg)
@@ -123,11 +123,6 @@ func (a *App) todoOf(p *project.Project) *todo.Compiler {
 }
 
 func (w *Window) todoList() *todo.Compiler {
-	if w.todoOn != "" {
-		if t := w.app.listThere(w.todoOn); t != nil {
-			return t
-		}
-	}
 	return w.app.todoOf(w.project)
 }
 
@@ -431,7 +426,7 @@ func (v *todoView) Label() string {
 func (v *todoView) showStatus() {
 	t := v.list
 	var parts []string
-	if place := v.placeText(); place != "" {
+	if place := v.troubleText(); place != "" {
 		parts = append(parts, place)
 	}
 	items := todo.Parse(t.Text())

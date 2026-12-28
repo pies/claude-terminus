@@ -49,7 +49,6 @@ type Window struct {
 	// To Do (todoside.go)
 	todo       *todoView  // nil until it is first shown
 	todoName   *gtk.Label // To Do's name in its header
-	todoOn     string     // the list of another computer it shows (listThere)
 	todoWanted bool       // a To Do tab came back from before it was a sidebar
 }
 
@@ -839,7 +838,7 @@ func (w *Window) state() windowState {
 		}
 	}
 	st := windowState{ID: w.id, Project: w.project, Maximized: w.IsMaximized(), Layout: w.layout.state(w.active),
-		Tools: w.tools.state(), TodoOn: w.todoOn}
+		Tools: w.tools.state()}
 	if v := w.agent; v != nil {
 		st.Tools.Agent = &agentRef{Session: v.c.S.ID, ID: v.a.ID, ToolUse: v.a.ToolUseID, Kind: v.a.Kind, Text: v.a.Text}
 	}
@@ -859,7 +858,6 @@ func (w *Window) restore(st windowState) {
 	if st.Maximized {
 		w.Maximize()
 	}
-	w.todoOn = st.TodoOn
 	tools := st.Tools
 	if tools == nil {
 		tools = toolsFrom(st)

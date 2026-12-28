@@ -116,7 +116,7 @@ func (f *feedView) update() {
 	items := list.Feed()
 	f.spinner.SetVisible(looking)
 	status := feedStatus(at, looking, failed)
-	if place := f.v.placeText(); place != "" {
+	if place := f.v.troubleText(); place != "" {
 		status = place + " · " + status
 	}
 	f.status.SetText(status)

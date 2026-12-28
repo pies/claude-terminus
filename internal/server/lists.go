@@ -26,7 +26,8 @@ import (
 // copy (todo.NewCopy), which gets the parts that change; what the user does there comes as actions.
 //
 // Which lists: those that the app here has asked for, as long as their projects are open. Another
-// device can use these, but name no files. Without the app, it is the one in todo.json.
+// device can use these, but name no files. Without the app, it is the one in todo.json. A computer
+// that was added to a main server has none (mainlist.go).
 
 // ListFor is a list as the app asks for it: a project's own, or else the app's.
 type ListFor struct {
@@ -119,7 +120,7 @@ func listsHere() bool {
 func (s *Server) startLists() {
 	ls := &lists{s: s, file: filepath.Join(claude.StateHome(), "claude-terminus", "lists.json"), all: map[string]*list{}}
 	s.lists = ls
-	if !listsHere() {
+	if !listsHere() || s.main.name() != "" {
 		return
 	}
 	var saved []ListFor
@@ -183,6 +184,9 @@ func (ls *lists) each() (out []*list) {
 
 // open gives the list, as the app asks for it.
 func (ls *lists) open(f ListFor) (*list, error) {
+	if name := ls.s.main.name(); name != "" {
+		return nil, fmt.Errorf("The to-do list is on %s, the main server", name)
+	}
 	c := f.config()
 	if c.Target == "" {
 		return nil, errors.New("There is no to-do list yet")

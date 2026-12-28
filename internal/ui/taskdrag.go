@@ -85,9 +85,9 @@ func (c *Conversation) work(t *taskDrag) bool {
 		return false
 	}
 	text := t.from.workText(t.it, t.theme)
-	if t.it.ID != "" && theApp.listComputer(t.from.list) == c.computer { // else the list can't tell that session
+	if t.it.ID != "" {
 		t.from.list.LinkSession(t.it.ID, c.S.ID)
-		c.todoList = theApp.listKey(t.from.list)
+		c.todoList = t.from.list.Target
 		c.task.update()
 	}
 	if c.S.Out != nil {

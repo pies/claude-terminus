@@ -155,7 +155,7 @@ func TestDeviceMayNot(t *testing.T) {
 	}
 	const other = "11111111-2222-3333-4444-666666666666"
 	ask(t, k, Call{Do: "open", Open: &Open{ID: other, Setup: Setup{Cwd: t.TempDir(), Env: []string{"A=b"}, MCP: "{}", Allow: []string{"Bash"}, Model: "haiku"}}})
-	if o := s.find(other).setup; o.Env != nil || o.MCP != "" || o.Allow != nil || o.Model != "haiku" {
+	if o := s.find(other).setup; o.Env != nil || strings.Contains(o.MCP, "{}") || !strings.Contains(o.MCP, "CLAUDE_TERMINUS_SERVER") || o.Allow != nil || o.Model != "haiku" {
 		t.Errorf("%+v", o)
 	}
 }

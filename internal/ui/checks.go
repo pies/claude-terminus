@@ -136,10 +136,6 @@ func (v *todoView) showCheck(k todo.Check) {
 	if w == nil {
 		return
 	}
-	if on := v.app.listComputer(v.list); on != nil {
-		w.showCheckThere(on, v.list, k)
-		return
-	}
 	if c := v.app.checkSession(k.Session); c != nil {
 		if c.pane == nil {
 			w.inTab(c)

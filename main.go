@@ -34,11 +34,15 @@ func main() {
 	// the running app what it uses memory and CPU for.
 	if len(os.Args) > 1 && os.Args[1] == "todo" {
 		cwd, _ := os.Getwd()
+		if name := server.ListKeeper(); name != "" {
+			fmt.Fprintf(os.Stderr, "terminus todo: the to-do list is on %s, the main server\n", name)
+			os.Exit(1)
+		}
 		os.Exit(todo.CLI(os.Args[2:], cwd, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		cwd, _ := os.Getwd()
-		if err := todo.MCP(os.Stdin, os.Stdout, cwd); err != nil {
+		if err := todo.MCP(os.Stdin, os.Stdout, cwd, server.AskMCP); err != nil {
 			fmt.Fprintln(os.Stderr, "terminus mcp:", err)
 			os.Exit(1)
 		}

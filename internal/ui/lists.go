@@ -1,29 +1,25 @@
 package ui
 
 import (
-	"cmp"
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 )
 
-// To-do lists (with New) that a server keeps (internal/server/lists.go): this computer's, when it
-// runs the sessions, or another's. The app has a copy of each, and sends what the user does to it.
+// To-do lists (with New) that the server on this computer keeps (internal/server/lists.go), when it
+// runs the sessions. The app has a copy of each, and sends what the user does to it.
 
 // farList is one of them. All of it is for the main loop.
 type farList struct {
 	link *link
-	on   *computer // nil: this one
 	id   string
-	want *server.ListFor // from this computer's server, which may not have it yet
+	want *server.ListFor
 	t    *todo.Compiler
 
 	all, news todo.Parts // what the server said, and what of it the copy doesn't have yet
@@ -52,24 +48,14 @@ func (a *App) farList(t *todo.Compiler) *farList {
 	return nil
 }
 
-// listComputer is where a list is kept; nil: here.
-func (a *App) listComputer(t *todo.Compiler) *computer {
-	if f := a.farList(t); f != nil {
-		return f.on
-	}
-	return nil
-}
-
-func (a *App) newFarList(l *link, on *computer, id string, want *server.ListFor, cfg *todo.Config) *todo.Compiler {
-	f := &farList{link: l, on: on, id: id, want: want, all: todo.Parts{}, news: todo.Parts{}, order: make(chan todo.Action, 256)}
+func (a *App) newFarList(l *link, id string, want *server.ListFor, cfg *todo.Config) *todo.Compiler {
+	f := &farList{link: l, id: id, want: want, all: todo.Parts{}, news: todo.Parts{}, order: make(chan todo.Action, 256)}
 	t, err := todo.NewCopy(f.send)
 	if err != nil {
 		warn("no copy of the to-do list", err)
 		return nil
 	}
-	if cfg != nil {
-		*t.Config = *cfg
-	}
+	*t.Config = *cfg
 	t.Changed = func() { a.listChanged(t) }
 	f.t = t
 	a.lists = append(a.lists, f)
@@ -84,45 +70,25 @@ func (a *App) newFarList(l *link, on *computer, id string, want *server.ListFor,
 	return t
 }
 
-// listKey names a list among todos: Claude's file, or for another computer's what listThere takes.
-func (a *App) listKey(t *todo.Compiler) string {
-	if t == nil {
-		return ""
-	}
-	if f := a.farList(t); f != nil && f.on != nil {
-		return f.on.id() + "/" + f.id
-	}
-	return t.Target
-}
-
-// listThere is the ID of the list whose task the session works on, on another computer: that one
-// gives it the list's tools.
-func (c *Conversation) listThere() string {
+// mainList is the ID of the list that the session's Terminus MCP works on, when it runs on another
+// computer: its task's, or the window's.
+func (c *Conversation) mainList() string {
 	if c.computer == nil {
 		return ""
 	}
 	if c.todoList == "" {
-		c.todoList = theApp.listKey(c.taskList())
+		if t := c.taskList(); t != nil {
+			c.todoList = t.Target
+		} else if c.pane != nil {
+			if t := c.pane.win.todoList(); t != nil {
+				return server.ListID(t.Target)
+			}
+		}
 	}
-	_, id, _ := strings.Cut(c.todoList, "/")
-	return id
-}
-
-// listThere is another computer's list: key is that computer's ID and the list's.
-func (a *App) listThere(key string) *todo.Compiler {
-	c, id, _ := strings.Cut(key, "/")
-	on := a.computer(c)
-	if on == nil || !keepRunning {
-		return nil
+	if c.todoList == "" {
+		return ""
 	}
-	if t := a.todos[key]; t != nil {
-		return t
-	}
-	t := a.newFarList(&on.link, on, id, nil, nil)
-	if t != nil {
-		a.todos[key] = t
-	}
-	return t
+	return server.ListID(c.todoList)
 }
 
 // open has the server send the list, all of it first.
@@ -264,7 +230,7 @@ func (a *App) listsMoved() {
 	there := keepRunning && a.link.serverLists()
 	var old []*todo.Compiler
 	for key, t := range a.todos {
-		if a.listComputer(t) != nil || t.IsCopy() == there {
+		if t.IsCopy() == there {
 			continue
 		}
 		if !t.IsCopy() && t.Busy() { // once its update is done
@@ -295,23 +261,6 @@ func (a *App) dropList(f *farList) {
 	a.lists = slices.DeleteFunc(a.lists, func(o *farList) bool { return o == f })
 }
 
-// dropLists is for a computer that is no longer one of the user's. The windows show this one's.
-func (a *App) dropLists(c *computer) {
-	for _, f := range slices.Clone(a.lists) {
-		if f.on != c {
-			continue
-		}
-		delete(a.todos, c.id()+"/"+f.id)
-		for _, w := range a.windows {
-			if strings.HasPrefix(w.todoOn, c.id()+"/") {
-				w.showListOf("")
-			}
-		}
-		a.dropList(f)
-		f.t.Retire()
-	}
-}
-
 // waitText is what the view shows in place of a list that isn't there yet.
 func (v *todoView) waitText() string {
 	f := v.app.farList(v.list)
@@ -324,124 +273,54 @@ func (v *todoView) waitText() string {
 	return "Getting the list…"
 }
 
-// placeText says where the list is, for its status: "" for here.
-func (v *todoView) placeText() string {
-	f := v.app.farList(v.list)
-	if f == nil || f.on == nil {
-		return ""
+// troubleText says that the list shown is not what the server has now; "": it is.
+func (v *todoView) troubleText() string {
+	if f := v.app.farList(v.list); f != nil && f.came && f.problem != "" {
+		return "no connection: " + f.problem
 	}
-	if f.problem != "" {
-		return "no connection to " + f.on.Name
-	}
-	return "on " + f.on.Name
+	return ""
 }
 
-// listRows are for choosing the list that the window shows, if other computers have some.
-func (v *todoView) listRows(pop *gtk.Popover, box *gtk.Box) {
-	a, w := v.app, v.win
-	if !keepRunning || w == nil {
-		return
+// findThere looks for a task's session on the other computers, and opens it. If none has it, it calls none.
+func (w *Window) findThere(id string, place placer, none func()) {
+	type found struct {
+		on *computer
+		e  server.Earlier
+		no error
 	}
-	open := true
-	pop.ConnectClosed(func() { open = false })
-	row := func(text, key string) {
-		if w.todoOn == key {
-			text = "✓ " + text
-		}
-		menuRow(pop, box, text, func() { w.showListOf(key) })
-	}
-	headed := false
-	head := func() {
-		if !headed {
-			headed = true
-			box.Append(separator())
-			box.Append(label("The list of", "dim-label", "caption-heading", "menu-heading"))
-			row("This Computer", "")
-		}
-	}
-	if w.todoOn != "" { // the way back, also without a connection
-		head()
-	}
-	a.readComputers(false, func(error) {
-		for _, c := range a.computers {
-			go func() {
-				r, err := c.call(server.Call{Do: "lists"})
-				idle(func() {
-					if !open || err != nil {
-						return
-					}
-					for _, l := range r.Lists {
-						name := c.Name
-						if l.Project != "" {
-							name += " · " + l.Project
-						}
-						head()
-						row(name, c.id()+"/"+l.ID)
-					}
-				})
-			}()
-		}
-	})
-}
-
-// showListOf shows another computer's list in the window; "" the one of here.
-func (w *Window) showListOf(key string) {
-	w.todoOn = key
-	w.refreshTodo()
-	w.app.Save()
-}
-
-// workThere opens the session of another computer's task there, or starts one.
-func (w *Window) workThere(on *computer, from *todoView, it *todo.Item, text string, fresh bool) {
-	list, id := from.list, from.list.SessionOf(it.ID)
-	if fresh {
-		id = ""
-	}
-	if c := w.app.session(id); id != "" && c != nil {
-		w.app.focus(c)
-		return
-	}
-	go func() {
-		about, err := on.itself()
-		cwd, title := "", ""
-		if err == nil && id != "" { // where was it?
-			var r *server.Reply
-			if r, err = on.call(server.Call{Do: "earlier"}); err == nil {
-				if i := slices.IndexFunc(r.Earlier, func(e server.Earlier) bool { return e.ID == id }); i >= 0 {
-					cwd, title = r.Earlier[i].Cwd, r.Earlier[i].Title
-				}
-			}
-		}
-		idle(func() {
-			switch {
-			case err != nil:
-				w.say("The Session Was Not Opened", err.Error())
-				return
-			case cwd != "":
-				w.openThere(on, id, cwd, title, "", workPlace(from, w))
-				return
-			}
-			c := NewConversation(newID(), cmp.Or(list.Folder, about.Home), "", "", false)
-			c.elsewhere(on)
-			c.todoList = w.app.listKey(list)
-			list.LinkSession(it.ID, c.S.ID)
-			c.first = text
-			c.entry.set(text, true)
-			workPlace(from, w)(c)
-		})
-	}()
-}
-
-// showCheckThere opens the session of a check that ran on another computer.
-func (w *Window) showCheckThere(on *computer, list *todo.Compiler, k todo.Check) {
-	go func() {
-		about, err := on.itself()
-		idle(func() {
+	all := slices.Clone(w.app.computers)
+	results := make(chan *found, len(all))
+	for _, on := range all {
+		go func() {
+			r, err := on.call(server.Call{Do: "earlier"})
 			if err != nil {
-				w.say("The Session Was Not Opened", err.Error())
+				results <- &found{on: on, no: err}
 				return
 			}
-			w.openThere(on, k.Session, cmp.Or(list.Folder, about.Home), k.About, "", w.inTab)
+			if i := slices.IndexFunc(r.Earlier, func(e server.Earlier) bool { return e.ID == id }); i >= 0 {
+				results <- &found{on: on, e: r.Earlier[i]}
+				return
+			}
+			results <- nil
+		}()
+	}
+	go func() {
+		var missing *found
+		for range all {
+			f := <-results
+			if f != nil && f.no != nil {
+				missing = f
+			} else if f != nil {
+				idle(func() { w.openThere(f.on, id, f.e.Cwd, f.e.Title, "", place) })
+				return
+			}
+		}
+		idle(func() {
+			if missing != nil {
+				w.say("The Task's Session Was Not Found", "It may be on "+missing.on.Name+": "+missing.no.Error()+". “Start a Session for This” starts another one.")
+				return
+			}
+			none()
 		})
 	}()
 }

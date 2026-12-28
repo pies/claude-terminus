@@ -317,6 +317,18 @@ func (n *network) admit(k *conn, a *Auth) (paired *Paired, err error) {
 	return nil, errStranger
 }
 
+func (n *network) deviceOf(k *conn) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.conns[k]
+}
+
+func (n *network) has(id string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.ContainsFunc(n.set.Devices, func(d Device) bool { return d.ID == id })
+}
+
 func (n *network) gone(k *conn) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

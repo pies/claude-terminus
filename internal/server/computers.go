@@ -54,6 +54,13 @@ func SavedComputers() []Known {
 	return c.known(false)
 }
 
+// direct are those this server is paired with.
+func (c *computers) direct() []Known {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.known(true)
+}
+
 // known lists them; direct: without those behind them. mu is held.
 func (c *computers) known(direct bool) []Known {
 	out := []Known{}

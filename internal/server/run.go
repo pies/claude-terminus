@@ -61,6 +61,9 @@ func Run() int {
 	go s.watchIcons()
 	s.startLists()
 	s.net.open()
+	over := make(chan struct{})
+	defer close(over)
+	go s.serveLists(2*time.Second, over)
 	go s.Tidy(time.Minute, 10)
 	slog.Info("the server runs", "socket", Socket())
 	if err := s.Serve(l); err != nil {

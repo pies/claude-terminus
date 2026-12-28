@@ -55,9 +55,13 @@ func main() {
 	case "serve":
 		os.Exit(server.Run())
 	case "todo":
+		if name := server.ListKeeper(); name != "" {
+			fmt.Fprintf(os.Stderr, "terminus-server todo: the to-do list is on %s, the main server\n", name)
+			os.Exit(1)
+		}
 		os.Exit(todo.CLI(words[1:], cwd, os.Stdout, os.Stderr))
 	case "mcp": // for the sessions of a to-do list
-		if err := todo.MCP(os.Stdin, os.Stdout, cwd); err != nil {
+		if err := todo.MCP(os.Stdin, os.Stdout, cwd, server.AskMCP); err != nil {
 			fmt.Fprintln(os.Stderr, "terminus-server mcp:", err)
 			os.Exit(1)
 		}
@@ -345,6 +349,9 @@ func status(out io.Writer) error {
 		fmt.Fprintf(out, "It runs. Other devices can't connect: %s.\n", n.Error)
 	default:
 		fmt.Fprintf(out, "It runs. Other devices can connect on port %d.\n", n.Port)
+	}
+	if name := server.ListKeeper(); name != "" {
+		fmt.Fprintf(out, "The to-do list is on %s, the main server.\n", name)
 	}
 	if !service.On() {
 		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")

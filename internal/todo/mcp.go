@@ -23,6 +23,7 @@ const (
 	EnvList    = "CLAUDE_TERMINUS_LIST"      // the list's Target, when the app knows it
 	EnvProject = "CLAUDE_TERMINUS_PROJECT"   // the window's project, else the folder decides
 	EnvSession = "CLAUDE_TERMINUS_SESSION"   // the session's ID: its task is linked to it
+	envServer  = "CLAUDE_TERMINUS_SERVER"    // a server's socket: the list is there, not in a file here
 	envNewer   = "CLAUDE_TERMINUS_MCP_NEWER" // set when the server started again on a newer program
 )
 
@@ -41,13 +42,37 @@ func MCPConfig(exe, list, project, session string) string {
 	return string(data)
 }
 
+// MCPThrough is MCPConfig for a session whose tools go through a server; list is an ID of the server's.
+func MCPThrough(exe, socket, list, session string) string {
+	data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"terminus": map[string]any{"type": "stdio", "command": exe, "args": []string{"mcp"},
+			"env": map[string]string{EnvSession: session, EnvList: list, envServer: socket}},
+	}})
+	return string(data)
+}
+
+// Through asks a server for what a tool gives; no tool: the MCP's instructions.
+type Through func(socket, list, session, tool string, args map[string]string) (string, error)
+
+// CallTool is what a server does for another computer's session. target "": the app's list.
+func CallTool(target, session, tool string, args map[string]string) (string, error) {
+	s := &mcpServer{list: target, session: session}
+	if tool == "" {
+		return s.instructions(), nil
+	}
+	return s.call(tool, args)
+}
+
 type mcpServer struct {
+	socket                      string // "": the list is here
+	through                     Through
 	list, project, session, cwd string
 }
 
-// MCP serves the Terminus MCP on in and out until in ends.
-func MCP(in io.Reader, out io.Writer, cwd string) error {
-	s := &mcpServer{os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd}
+// MCP serves the Terminus MCP on in and out until in ends. through is used when the list is on
+// another computer.
+func MCP(in io.Reader, out io.Writer, cwd string, through Through) error {
+	s := &mcpServer{os.Getenv(envServer), through, os.Getenv(EnvList), os.Getenv(EnvProject), os.Getenv(EnvSession), cwd}
 	// The list shows which sessions have their server running.
 	if l, err := s.open(); err == nil {
 		l.s.serverStarted(os.Getpid(), s.session)
@@ -213,6 +238,9 @@ func tool(name, about string, args map[string]string, required []string) map[str
 }
 
 func (s *mcpServer) open() (*listDB, error) {
+	if s.socket != "" {
+		return nil, errNoList
+	}
 	var cfg *Config
 	if s.list != "" {
 		cfg = listOf(s.list)
@@ -235,6 +263,11 @@ func (s *mcpServer) task(l *listDB) string {
 }
 
 func (s *mcpServer) instructions() string {
+	if s.socket != "" {
+		if text, err := s.through(s.socket, s.list, s.session, "", nil); err == nil && text != "" {
+			return text
+		}
+	}
 	text := "These tools read and change the user's To Do list in the Claude Terminus app, the one of this project. Use them, not files, for that list."
 	l, err := s.open()
 	if err != nil {
@@ -252,6 +285,9 @@ func (s *mcpServer) instructions() string {
 }
 
 func (s *mcpServer) call(name string, args map[string]string) (string, error) {
+	if s.socket != "" {
+		return s.through(s.socket, s.list, s.session, name, args)
+	}
 	l, err := s.open()
 	if err != nil {
 		return "", err

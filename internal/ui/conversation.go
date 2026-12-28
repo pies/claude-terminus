@@ -72,7 +72,7 @@ type Conversation struct {
 	scroll       *gtk.ScrolledWindow
 	allow        []string  // tools it may use without asking (a check's)
 	first        string    // sent once claude has started (until then it is in the prompt)
-	todoList     string    // the To Do list (its listKey) of the task it was started for, if any
+	todoList     string    // the To Do list (its Target) of the task it was started for, if any
 	task         *taskBar  // at the top: the To Do task it works on
 	loading      bool      // its history is being read
 	taskShown    string    // its taskState as the To Do lists last heard it

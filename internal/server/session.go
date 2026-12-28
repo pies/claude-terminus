@@ -72,7 +72,8 @@ type Session struct {
 	picks    [2]int
 	ended    int
 	icon     *Icon
-	onTurn   func(session string) // one ended
+	mcp      func(session string) string // its --mcp-config, if the to-do list is elsewhere
+	onTurn   func(session string)        // one ended
 	watchers map[chan struct{}]bool
 }
 
@@ -287,6 +288,9 @@ func (h *Session) launch() error {
 	o := h.setup
 	if o.Account != "" && !claude.LoggedIn(o.Account) {
 		return errors.New("Not logged in to Claude")
+	}
+	if h.mcp != nil {
+		o.MCP = cmp.Or(h.mcp(h.s.ID), o.MCP)
 	}
 	claude.PrepareAccount(o.Account)
 	var run Runner

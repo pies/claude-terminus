@@ -27,7 +27,7 @@ func TestMCP(t *testing.T) {
 		`{"jsonrpc":"2.0","id":8,"method":"nothing"}`,
 	}
 	var out strings.Builder
-	if err := MCP(strings.NewReader(strings.Join(calls, "\n")+"\n"), &out, dir); err != nil {
+	if err := MCP(strings.NewReader(strings.Join(calls, "\n")+"\n"), &out, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	var replies []map[string]any
@@ -80,7 +80,7 @@ func TestMCPOrigin(t *testing.T) {
 	t.Setenv(EnvSession, "")
 	run := func(calls ...string) string {
 		var out strings.Builder
-		if err := MCP(strings.NewReader(strings.Join(calls, "\n")+"\n"), &out, dir); err != nil {
+		if err := MCP(strings.NewReader(strings.Join(calls, "\n")+"\n"), &out, dir, nil); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -128,7 +128,7 @@ func TestHistory(t *testing.T) {
 	t.Setenv(EnvSession, "sess-9")
 	var out strings.Builder
 	MCP(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_done","arguments":{"id":"`+task.ID+`"}}}`+"\n"+
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_get","arguments":{"id":"`+task.ID+`"}}}`+"\n"), &out, dir)
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_get","arguments":{"id":"`+task.ID+`"}}}`+"\n"), &out, dir, nil)
 	var whats []string
 	for _, h := range c.History(task.ID) {
 		whats = append(whats, h.Who+": "+h.What)
@@ -159,7 +159,7 @@ func TestPriorities(t *testing.T) {
 	t.Setenv(EnvSession, "")
 	var out strings.Builder
 	MCP(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"todo_update","arguments":{"id":"`+task.ID+`","priority":"P2"}}}`+"\n"+
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_list","arguments":{}}}`+"\n"), &out, dir)
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"todo_list","arguments":{}}}`+"\n"), &out, dir, nil)
 	if c.Priorities()[task.ID] != 2 || !strings.Contains(out.String(), `Fix totals [P2] ^`+task.ID) {
 		t.Errorf("%v %s", c.Priorities(), out.String())
 	}

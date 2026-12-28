@@ -62,6 +62,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(&Update{List: r.List}, nil)
 				continue
 			}
+			if r.Ask != nil {
+				onNews(&Update{Ask: r.Ask}, nil)
+				continue
+			}
 			k.mu.Lock()
 			w := k.waiting[r.ID]
 			delete(k.waiting, r.ID)

@@ -125,7 +125,9 @@ type Update struct {
 	State   *State   `json:"state,omitempty"`
 	Choices *Choices `json:"choices,omitempty"`
 
-	List *ListNews `json:"-"` // or it is news of a to-do list, and nothing else is set
+	// Or one of these is set, and nothing else:
+	List *ListNews `json:"-"` // news of a to-do list
+	Ask  *MCPCall  `json:"-"` // to the main server: a tool of the Terminus MCP is to be used
 }
 
 // Overview is the open sessions, and the accounts' usage limits as far as they are known.
@@ -159,8 +161,10 @@ type Call struct {
 	Icon     *Icon             `json:"icon,omitempty"`
 	For      *ListFor          `json:"for,omitempty"`    // list: which one, from the app here; else its ID is in Key
 	Action   *todo.Action      `json:"action,omitempty"` // list-do
-	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
-	Now      bool              `json:"now,omitempty"`    // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
+	MCP      *MCPCall          `json:"mcp,omitempty"`
+	Told     *MCPTold          `json:"told,omitempty"` // mcp-told: what came of a Reply.Ask
+	Pid      int               `json:"pid,omitempty"`  // end: of one of the running sessions, whose ID is in Text
+	Now      bool              `json:"now,omitempty"`  // reload: also if that stops something; retire: also if apps show sessions; end: by force; present: the user is there
 }
 
 // Open says which session to open: one there is, or a new one.
@@ -174,7 +178,7 @@ type Open struct {
 	Color      string `json:"color,omitempty"`
 	Mode       string `json:"mode,omitempty"`
 	NoThinking bool   `json:"noThinking,omitempty"`
-	List       string `json:"list,omitempty"` // from another device: the to-do list whose tools it gets
+	List       string `json:"list,omitempty"` // from another device: the main server's list whose tools it gets
 	Icon       *Icon  `json:"icon,omitempty"` // if the server knows none
 	Setup
 }
@@ -254,5 +258,7 @@ type Reply struct {
 	Update    json.RawMessage    `json:"update,omitempty"`
 	List      *ListNews          `json:"list,omitempty"` // news, after "list"
 	Lists     []ListInfo         `json:"lists,omitempty"`
+	Ask       *MCPCall           `json:"ask,omitempty"`     // news, after "list-main"
+	Text      string             `json:"text,omitempty"`    // mcp
 	History   []todo.Change      `json:"history,omitempty"` // of a task
 }
