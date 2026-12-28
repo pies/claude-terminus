@@ -39,6 +39,7 @@ type Server struct {
 	icons   *iconStore
 	lists   *lists // nil: none
 	main    *mainServer
+	sharer  *sharer
 
 	moves sync.Map // sessions that this server moves now, from and to wherever
 	moved sync.Map // that came here, and were not opened yet
@@ -56,6 +57,7 @@ func New() *Server {
 	s.others = newComputers()
 	s.icons = newIconStore()
 	s.main = newMainServer(s)
+	s.sharer = newSharer(s)
 	return s
 }
 
@@ -300,7 +302,7 @@ func (s *Server) Overview() *Overview {
 	s.newsMu.Lock()
 	limits := maps.Clone(s.limits)
 	s.newsMu.Unlock()
-	return &Overview{Sessions: s.states(), Limits: limits, Vaults: s.vaultStates()}
+	return &Overview{Sessions: s.states(), Limits: limits, Vaults: s.vaultStates(), Differ: s.sharer.differ()}
 }
 
 func (s *Server) states() []*State {
@@ -454,7 +456,7 @@ func (k *conn) serve(greeted func()) {
 // they are when a device changes the rest.
 func (c *Call) fromDevice() error {
 	switch c.Do {
-	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer":
+	case "retire", "network", "pair", "unpair", "add-computer", "forget-computer", "sharing", "share":
 		return errors.New("Only an app on the computer itself can do this")
 	case "start", "reload":
 		if c.Setup != nil {
@@ -504,6 +506,18 @@ func (k *conn) slow(c *Call) bool {
 			var r Reply
 			err := k.s.moveCall(c, &r)
 			k.answer(c, r, err)
+		}()
+	case "sharing":
+		go func() { k.answer(c, Reply{Sharing: k.s.sharer.list()}, nil) }()
+	case "share":
+		go func() {
+			p, err := k.s.sharer.do(c.Share)
+			k.answer(c, Reply{Preview: p}, err)
+		}()
+	case "shared-list", "shared-get", "shared-put":
+		go func() {
+			r, err := k.s.sharedCall(k, c)
+			k.answer(c, Reply{Shared: r}, err)
 		}()
 	case "vault": // it can be the main server's
 		go func() { k.answer(c, Reply{}, k.s.vaultCall(c.Vault)) }()

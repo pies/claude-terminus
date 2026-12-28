@@ -134,7 +134,11 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 		return
 	}
 	if o != nil {
-		l.vaultsIn(l.over.Swap(o), o)
+		before := l.over.Swap(o)
+		l.vaultsIn(before, o)
+		if l.way == nil && (before == nil && o.Differ > 0 || before != nil && before.Differ != o.Differ) {
+			idle(func() { theApp.differs(before, o) })
+		}
 		return
 	}
 	v, ok := l.far.Load(u.Key)

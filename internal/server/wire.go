@@ -136,6 +136,7 @@ type Overview struct {
 	Sessions []*State                  `json:"sessions"`
 	Limits   map[string][]claude.Limit `json:"limits,omitempty"`
 	Vaults   []VaultState              `json:"vaults,omitempty"`
+	Differ   int                       `json:"differ,omitempty"` // items that two computers changed: the user has to choose
 }
 
 // Call is what a client asks for. The fields used depend on Do.
@@ -166,6 +167,8 @@ type Call struct {
 	MCP      *MCPCall          `json:"mcp,omitempty"`
 	Told     *MCPTold          `json:"told,omitempty"` // mcp-told: what came of a Reply.Ask
 	Move     *Move             `json:"move,omitempty"`
+	Share    *ShareCall        `json:"share,omitempty"`
+	Shared   *SharedCall       `json:"shared,omitempty"`
 	Moving   *Moving           `json:"moving,omitempty"` // move-begin, move-in, move-out
 	Part     *Part             `json:"part,omitempty"`   // move-read, move-write
 	Pid      int               `json:"pid,omitempty"`    // end: of one of the running sessions, whose ID is in Text
@@ -266,6 +269,9 @@ type Reply struct {
 	Update    json.RawMessage    `json:"update,omitempty"`
 	List      *ListNews          `json:"list,omitempty"` // news, after "list"
 	Lists     []ListInfo         `json:"lists,omitempty"`
+	Sharing   []Sharing          `json:"sharing,omitempty"`
+	Preview   *SharePreview      `json:"preview,omitempty"` // share
+	Shared    *SharedReply       `json:"shared,omitempty"`
 	Ask       *MCPCall           `json:"ask,omitempty"`  // news, after "list-main"
 	Text      string             `json:"text,omitempty"` // mcp
 	Folder    *Folder            `json:"folder,omitempty"`

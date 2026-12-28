@@ -388,6 +388,7 @@ func (h *holding) hold(s *Server, r Remote, every time.Duration) {
 		k.Close()
 		return
 	}
+	go s.sharer.hold(k, r.Fingerprint, 5*every, lost)
 	s.shareVaults(k, every, lost)
 }
 

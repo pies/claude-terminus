@@ -1,0 +1,317 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"claude-terminus/internal/server"
+	"claude-terminus/internal/shared"
+)
+
+// The part of the Preferences that has skills, CLAUDE.md, hooks and settings be the same on other
+// computers (internal/server/sharing.go).
+
+const sharingText = "CLAUDE.md, skills, hooks, agents, commands and the settings of Claude Code are the same here and there: what you change on one computer goes to all. Logins, keys, environment variables and plugins stay each computer's own."
+
+type sharingGroup struct {
+	*adw.PreferencesGroup
+	a       *App
+	over    gtk.Widgetter
+	rows    map[string]*adw.SwitchRow // by computer
+	choices map[string]*adw.ActionRow // by computer and item
+	setting bool                      // the switches are changed by us
+	busy    map[string]bool
+	gone    bool
+}
+
+func newSharingGroup(a *App) *sharingGroup {
+	g := &sharingGroup{PreferencesGroup: adw.NewPreferencesGroup(), a: a, rows: map[string]*adw.SwitchRow{}, choices: map[string]*adw.ActionRow{}, busy: map[string]bool{}}
+	g.SetTitle("The Same on All Computers")
+	g.SetDescription(sharingText)
+	g.SetVisible(false)
+	return g
+}
+
+func (g *sharingGroup) follow() {
+	tick := func() bool {
+		if !g.gone && keepRunning && len(g.a.computers) > 0 {
+			g.read()
+		}
+		return !g.gone
+	}
+	tick()
+	after(2000, tick)
+}
+
+func (g *sharingGroup) read() {
+	go func() {
+		r, err := g.a.link.ask(server.Call{Do: "sharing"})
+		if err != nil {
+			return // an older server doesn't know it
+		}
+		idle(func() {
+			if !g.gone {
+				g.show(r.Sharing)
+			}
+		})
+	}()
+}
+
+func (g *sharingGroup) show(all []server.Sharing) {
+	g.SetVisible(len(all) > 0)
+	have := map[string]bool{}
+	for _, s := range all {
+		have[s.ID] = true
+		r := g.rows[s.ID]
+		if r == nil {
+			r = adw.NewSwitchRow()
+			r.SetTitle(escape(s.Name))
+			onProperty(r, "active", func() {
+				if g.setting {
+					return
+				}
+				if r.Active() {
+					g.preview(s)
+				} else {
+					g.do(server.ShareCall{ID: s.ID, Do: "off"}, nil)
+				}
+			})
+			g.rows[s.ID] = r
+			g.Add(r)
+		}
+		if !g.busy[s.ID] {
+			g.setting = true
+			r.SetActive(s.On)
+			g.setting = false
+			r.SetSensitive(s.There || s.On)
+		}
+		if text := escape(sharingState(s)); r.Subtitle() != text {
+			r.SetSubtitle(text)
+		}
+		for _, c := range s.Differ {
+			key := s.ID + " " + c.Name
+			have[key] = true
+			if g.choices[key] == nil {
+				row := adw.NewActionRow()
+				row.SetTitle(escape(capital(itemText(c.Name))))
+				row.SetSubtitle(escape(differText(c, s.Name)))
+				row.SetActivatable(true)
+				row.AddSuffix(label("Choose…", "dim-label"))
+				row.AddSuffix(gtk.NewImageFromIconName("go-next-symbolic"))
+				row.ConnectActivated(func() { g.choose(s, c) })
+				g.choices[key] = row
+				g.Add(row)
+			}
+		}
+	}
+	for id, r := range g.rows {
+		if !have[id] {
+			g.Remove(r)
+			takeApart(r)
+			delete(g.rows, id)
+		}
+	}
+	for key, r := range g.choices {
+		if !have[key] {
+			g.Remove(r)
+			takeApart(r)
+			delete(g.choices, key)
+		}
+	}
+}
+
+func sharingState(s server.Sharing) string {
+	switch {
+	case !s.On && !s.There:
+		return "Not connected"
+	case !s.On:
+		return "Each has its own"
+	case len(s.Differ) == 1:
+		return "All the same but one: choose which to keep"
+	case len(s.Differ) > 1:
+		return fmt.Sprintf("All the same but %d: choose which to keep", len(s.Differ))
+	case !s.There:
+		return "Not connected: changes go over once it is"
+	case s.Problem != "":
+		return capital(s.Problem)
+	case s.Same.IsZero():
+		return "Comparing…"
+	}
+	return "The same"
+}
+
+// itemText is "the skill tea".
+func itemText(name string) string {
+	kind, rest, ok := strings.Cut(name, "/")
+	if !ok {
+		return name
+	}
+	if kind == "settings" {
+		return "the setting “" + rest + "”"
+	}
+	return "the " + strings.TrimSuffix(strings.ReplaceAll(kind, "-", " "), "s") + " “" + rest + "”"
+}
+
+func differText(c shared.Change, there string) string {
+	switch {
+	case c.Here == "":
+		return "Removed here, and still on " + there
+	case c.There == "":
+		return "Removed on " + there + ", and still here"
+	}
+	return "Not the same here and on " + there
+}
+
+// do asks the server. done is called in the main loop when it went well.
+func (g *sharingGroup) do(c server.ShareCall, done func(*server.SharePreview)) {
+	g.busy[c.ID] = true
+	go func() {
+		r, err := g.a.link.ask(server.Call{Do: "share", Share: &c})
+		idle(func() {
+			if g.gone {
+				return
+			}
+			delete(g.busy, c.ID)
+			if err != nil {
+				g.say("That Didn't Work", err.Error()+".")
+			} else if done != nil {
+				done(r.Preview)
+			}
+			g.read()
+		})
+	}()
+}
+
+func (g *sharingGroup) say(title, text string) {
+	d := adw.NewAlertDialog(title, text)
+	d.AddResponse("ok", "OK")
+	d.Present(g.over)
+}
+
+// preview shows what would change before it does for the first time.
+func (g *sharingGroup) preview(s server.Sharing) {
+	g.do(server.ShareCall{ID: s.ID, Do: "preview"}, func(p *server.SharePreview) {
+		if p == nil {
+			return
+		}
+		g.busy[s.ID] = true // the switch stays as the user left it
+		d := adw.NewAlertDialog("Share With “"+s.Name+"”?", "Hooks and skills can run programs. What is replaced is kept in a folder on that computer.")
+		d.SetExtraChild(changesView(p.Changes, s.Name))
+		d.AddResponse("cancel", "Cancel")
+		d.AddResponse("on", "Share")
+		d.SetResponseAppearance("on", adw.ResponseSuggested)
+		d.SetDefaultResponse("on")
+		d.SetCloseResponse("cancel")
+		d.ConnectResponse(func(r string) {
+			delete(g.busy, s.ID)
+			if g.gone {
+				return
+			}
+			if r == "on" {
+				g.do(server.ShareCall{ID: s.ID, Do: "on"}, nil)
+			} else {
+				g.read()
+			}
+		})
+		d.Present(g.over)
+	})
+}
+
+// changesView lists what goes where.
+func changesView(all []shared.Change, there string) gtk.Widgetter {
+	to, from, differ := []string{}, []string{}, []string{}
+	for _, c := range all {
+		name := itemText(c.Name)
+		switch {
+		case c.Differ:
+			differ = append(differ, name)
+		case c.ToHere:
+			from = append(from, name)
+		default:
+			to = append(to, name)
+		}
+	}
+	box := vbox(6)
+	add := func(title string, names []string) {
+		if len(names) == 0 {
+			return
+		}
+		head := label(title, "heading")
+		head.SetXAlign(0)
+		box.Append(head)
+		text := wrapped(capital(strings.Join(names, ", ")), "dim-label")
+		text.SetMarginBottom(6)
+		box.Append(text)
+	}
+	add(fmt.Sprintf("To %s: %d", there, len(to)), to)
+	add(fmt.Sprintf("To this computer: %d", len(from)), from)
+	add(fmt.Sprintf("Not the same: %d. You choose afterwards", len(differ)), differ)
+	if len(all) == 0 {
+		box.Append(wrapped("Nothing changes now: both have the same.", "dim-label"))
+	}
+	return scrolling(box)
+}
+
+func scrolling(child gtk.Widgetter) *gtk.ScrolledWindow {
+	s := gtk.NewScrolledWindow()
+	s.SetChild(child)
+	s.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	s.SetMaxContentHeight(420)
+	s.SetPropagateNaturalHeight(true)
+	return s
+}
+
+// choose shows both, and keeps the one that the user wants on all computers.
+func (g *sharingGroup) choose(s server.Sharing, c shared.Change) {
+	g.do(server.ShareCall{ID: s.ID, Do: "show", Name: c.Name}, func(p *server.SharePreview) {
+		if p == nil {
+			return
+		}
+		d := adw.NewAlertDialog(capital(itemText(c.Name)), differText(c, s.Name)+". Red is what only this computer has, green what only "+s.Name+" has. The one you keep goes to all computers.")
+		view := scrolling(diffView(shared.Diff(c.Name, p.Here, p.There), ""))
+		view.SetSizeRequest(560, -1)
+		d.SetExtraChild(view)
+		here, there := "Keep This Computer’s", "Keep "+s.Name+"’s"
+		if c.Here == "" {
+			here = "Remove It There Too"
+		}
+		if c.There == "" {
+			there = "Remove It Here Too"
+		}
+		d.AddResponse("cancel", "Later")
+		d.AddResponse("there", there)
+		d.AddResponse("here", here)
+		d.SetCloseResponse("cancel")
+		d.ConnectResponse(func(r string) {
+			if (r == "here" || r == "there") && !g.gone {
+				g.do(server.ShareCall{ID: s.ID, Do: r, Name: c.Name}, nil)
+			}
+		})
+		d.Present(g.over)
+	})
+}
+
+// differs tells the user, once, that there is something to choose.
+func (a *App) differs(before, now *server.Overview) {
+	had := 0
+	if before != nil {
+		had = before.Differ
+	}
+	switch {
+	case now.Differ > 0 && (had == 0 || before == nil):
+		n := gio.NewNotification("Your computers don't have the same")
+		what := "One item was"
+		if now.Differ > 1 {
+			what = fmt.Sprintf("%d items were", now.Differ)
+		}
+		n.SetBody(what + " changed on two computers. Choose which to keep, in Preferences > Server.")
+		n.SetDefaultAction("app.preferences")
+		a.SendNotification("sharing", n)
+	case now.Differ == 0 && had > 0:
+		a.WithdrawNotification("sharing")
+	}
+}

@@ -257,10 +257,12 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	kept.SetTitle("Sessions")
 	kept.Add(keep)
 	computers := newComputersGroup(a)
+	sharing := newSharingGroup(a)
 	serving := adw.NewPreferencesPage()
 	serving.Add(kept)
 	serving.Add(devices.PreferencesGroup)
 	serving.Add(computers.PreferencesGroup)
+	serving.Add(sharing.PreferencesGroup)
 	keys := newKeysPage(a)
 	a.onKeys = keys.show
 	page.Add(list)
@@ -283,7 +285,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 		d.Add(p.page)
 	}
 	d.SetContentHeight(840)
-	devices.over, computers.over, keys.over = d, d, d
+	devices.over, computers.over, sharing.over, keys.over = d, d, d, d
 	built := false
 	keys.ConnectMap(func() {
 		if !built {
@@ -292,7 +294,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 		}
 	})
 	d.ConnectClosed(func() {
-		devices.gone, computers.gone, keys.gone = true, true, true
+		devices.gone, computers.gone, sharing.gone, keys.gone = true, true, true, true
 		a.onKeys = nil
 		w.refocus()
 		after(1000, func() bool { letGo(d); return false }) // it is still seen to close
@@ -300,6 +302,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	d.Present(w)
 	devices.follow()
 	computers.follow()
+	sharing.follow()
 	return d, keys
 }
 

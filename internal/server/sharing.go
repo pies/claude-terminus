@@ -1,0 +1,401 @@
+package server
+
+import (
+	"errors"
+	"log/slog"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"claude-terminus/internal/claude"
+	"claude-terminus/internal/shared"
+)
+
+// The skills, CLAUDE.md, hooks and settings of Claude Code are the same on all computers, for those
+// that the user turned it on for. The main server compares its own with those of each computer, over
+// the connection it holds: what changed on one since they were the same goes to the other, and from
+// there to the rest. What changed on both is the user's to choose.
+
+// Sharing is how it is with one computer.
+type Sharing struct {
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	On      bool            `json:"on,omitempty"`
+	There   bool            `json:"there,omitempty"`   // it is connected
+	Differ  []shared.Change `json:"differ,omitempty"`  // the user has to choose
+	Problem string          `json:"problem,omitempty"` // of the last time
+	Same    time.Time       `json:"same,omitzero"`     // when all was the same last, but for these
+}
+
+// ShareCall is what the app here wants.
+type ShareCall struct {
+	ID   string `json:"id"`
+	Do   string `json:"do"` // preview, on, off, here (keep what is here), there, show
+	Name string `json:"name,omitempty"`
+}
+
+// SharePreview is what turning it on would change, or an item as it is here and there.
+type SharePreview struct {
+	Changes []shared.Change `json:"changes,omitempty"`
+	Here    *shared.Content `json:"here,omitempty"`
+	There   *shared.Content `json:"there,omitempty"`
+}
+
+// SharedCall is between the two servers: shared-list, shared-get, shared-put.
+type SharedCall struct {
+	Name    string          `json:"name,omitempty"`
+	Was     string          `json:"was,omitempty"`
+	Content *shared.Content `json:"content,omitempty"`
+}
+
+// SharedReply is the answer.
+type SharedReply struct {
+	Items   map[string]string `json:"items,omitempty"`
+	Content *shared.Content   `json:"content,omitempty"`
+}
+
+type sharer struct {
+	s     *Server
+	store *shared.Store
+	file  string
+
+	mu    sync.Mutex
+	on    map[string]*sharedWith // by computer, as saved
+	now   map[string]*Sharing    // of those that it is on for
+	links map[string]*Client
+	wake  map[string]chan struct{}
+}
+
+type sharedWith struct {
+	Base map[string]string `json:"base"` // the hashes when both had the same
+}
+
+func newSharer(s *Server) *sharer {
+	x := &sharer{s: s, store: shared.Here(), file: filepath.Join(claude.StateHome(), "claude-terminus", "sharing.json"),
+		on: map[string]*sharedWith{}, now: map[string]*Sharing{}, links: map[string]*Client{}, wake: map[string]chan struct{}{}}
+	claude.ReadJSON(x.file, &x.on)
+	for id, w := range x.on {
+		if w == nil {
+			delete(x.on, id)
+		} else if w.Base == nil {
+			w.Base = map[string]string{}
+		}
+	}
+	return x
+}
+
+// save is called with mu held.
+func (x *sharer) save() {
+	if err := writeJSON(x.file, x.on); err != nil {
+		slog.Error("what the computers share was not saved", "error", err)
+	}
+}
+
+// list is for the Preferences.
+func (x *sharer) list() []Sharing {
+	out := []Sharing{}
+	for _, c := range x.s.others.direct() {
+		x.mu.Lock()
+		one := Sharing{ID: c.ID, Name: c.Name, On: x.on[c.ID] != nil}
+		if n := x.now[c.ID]; n != nil && one.On {
+			one.Differ, one.Problem, one.Same = n.Differ, n.Problem, n.Same
+		}
+		one.There = x.links[c.ID] != nil
+		x.mu.Unlock()
+		out = append(out, one)
+	}
+	return out
+}
+
+// differ is how many items wait for the user.
+func (x *sharer) differ() (n int) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for id, s := range x.now {
+		if x.on[id] != nil {
+			n += len(s.Differ)
+		}
+	}
+	return n
+}
+
+// hold keeps a computer the same until its connection is lost.
+func (x *sharer) hold(k *Client, id string, every time.Duration, lost <-chan struct{}) {
+	wake := make(chan struct{}, 1)
+	x.mu.Lock()
+	x.links[id], x.wake[id] = k, wake
+	x.mu.Unlock()
+	defer func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.links[id] == k {
+			delete(x.links, id)
+			delete(x.wake, id)
+		}
+	}()
+	for {
+		if x.isOn(id) {
+			x.pass(k, id)
+		}
+		select {
+		case <-time.After(every):
+		case <-wake:
+		case <-lost:
+			return
+		}
+	}
+}
+
+func (x *sharer) isOn(id string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.on[id] != nil
+}
+
+func theirs(k *Client) (map[string]string, error) {
+	r, err := k.Call(Call{Do: "shared-list"})
+	if err != nil {
+		return nil, err
+	}
+	if r.Shared == nil {
+		return nil, errors.New("Update Claude Terminus there")
+	}
+	return r.Shared.Items, nil
+}
+
+// pass compares once, and carries over what changed.
+func (x *sharer) pass(k *Client, id string) {
+	there, err := theirs(k)
+	if errors.Is(err, ErrLost) {
+		return
+	}
+	var differ []shared.Change
+	problem := ""
+	if err != nil {
+		problem = err.Error()
+	} else {
+		here := x.store.Items()
+		x.mu.Lock()
+		w := x.on[id]
+		if w == nil { // turned off meanwhile
+			x.mu.Unlock()
+			return
+		}
+		base := maps.Clone(w.Base)
+		x.mu.Unlock()
+		same := map[string]string{} // what both have now
+		for name, h := range here {
+			if there[name] == h && h != shared.Unknown {
+				same[name] = h
+			}
+		}
+		for _, c := range shared.Compare(here, there, base) {
+			if c.Differ {
+				differ = append(differ, c)
+				continue
+			}
+			if err := x.carry(k, c, c.ToHere); errors.Is(err, ErrLost) {
+				return
+			} else if err != nil {
+				if !errors.Is(err, shared.ErrChanged) && err.Error() != shared.ErrChanged.Error() { // else the next pass sees to it
+					problem = itemName(c.Name) + ": " + err.Error()
+				}
+				continue
+			}
+			same[c.Name] = c.Here
+			if c.ToHere {
+				same[c.Name] = c.There
+			}
+		}
+		for name := range base {
+			if here[name] == "" && there[name] == "" {
+				same[name] = ""
+			}
+		}
+		x.agree(id, same)
+	}
+	x.mu.Lock()
+	n := x.now[id]
+	if n == nil {
+		n = &Sharing{}
+		x.now[id] = n
+	}
+	news := problem != n.Problem || !slices.Equal(n.Differ, differ) || n.Same.IsZero()
+	if problem != n.Problem && problem != "" {
+		slog.Warn("a computer doesn't share all", "problem", problem)
+	}
+	n.Problem, n.Differ = problem, differ
+	if err == nil {
+		n.Same = time.Now()
+	}
+	x.mu.Unlock()
+	if news {
+		x.s.changed()
+	}
+}
+
+// agree keeps what both have the same now; "": neither has it.
+func (x *sharer) agree(id string, same map[string]string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	w := x.on[id]
+	if w == nil {
+		return
+	}
+	changed := false
+	for name, h := range same {
+		if w.Base[name] != h {
+			changed = true
+			if w.Base[name] = h; h == "" {
+				delete(w.Base, name)
+			}
+		}
+	}
+	if changed {
+		x.save()
+	}
+}
+
+// carry brings one item over, if it still is as it was compared.
+func (x *sharer) carry(k *Client, c shared.Change, toHere bool) error {
+	if toHere {
+		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: c.Name}})
+		if err != nil {
+			return err
+		}
+		if r.Shared == nil || r.Shared.Content == nil || r.Shared.Content.Hash() != c.There {
+			return shared.ErrChanged
+		}
+		return x.store.Put(c.Name, c.Here, r.Shared.Content)
+	}
+	content, err := x.store.Get(c.Name)
+	if err != nil {
+		return err
+	}
+	if content.Hash() != c.Here {
+		return shared.ErrChanged
+	}
+	_, err = k.Call(Call{Do: "shared-put", Shared: &SharedCall{Name: c.Name, Was: c.There, Content: content}})
+	return err
+}
+
+// itemName is "the skill tea".
+func itemName(name string) string {
+	kind, rest, _ := strings.Cut(name, "/")
+	switch kind {
+	case "CLAUDE.md":
+		return kind
+	case "settings":
+		return "the setting " + rest
+	}
+	return "the " + strings.TrimSuffix(kind, "s") + " " + rest
+}
+
+// do is for the calls of the app here.
+func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
+	if c == nil || !slices.ContainsFunc(x.s.others.direct(), func(k Known) bool { return k.ID == c.ID }) {
+		return nil, errors.New("This server is not paired with that computer")
+	}
+	x.mu.Lock()
+	k := x.links[c.ID]
+	x.mu.Unlock()
+	if k == nil && c.Do != "off" {
+		return nil, errors.New("It is not connected now")
+	}
+	switch c.Do {
+	case "off":
+		x.mu.Lock()
+		delete(x.on, c.ID)
+		delete(x.now, c.ID)
+		x.save()
+		x.mu.Unlock()
+		x.s.changed()
+		return nil, nil
+	case "on":
+		x.mu.Lock()
+		if x.on[c.ID] == nil {
+			x.on[c.ID] = &sharedWith{Base: map[string]string{}}
+			x.save()
+		}
+		if w := x.wake[c.ID]; w != nil {
+			select {
+			case w <- struct{}{}:
+			default:
+			}
+		}
+		x.mu.Unlock()
+		return nil, nil
+	case "preview":
+		there, err := theirs(k)
+		if err != nil {
+			return nil, err
+		}
+		return &SharePreview{Changes: shared.Compare(x.store.Items(), there, nil)}, nil
+	case "show":
+		here, err := x.store.Get(c.Name)
+		if err != nil {
+			return nil, err
+		}
+		r, err := k.Call(Call{Do: "shared-get", Shared: &SharedCall{Name: c.Name}})
+		if err != nil {
+			return nil, err
+		}
+		if r.Shared == nil {
+			return nil, errors.New("Update Claude Terminus there")
+		}
+		return &SharePreview{Here: here, There: r.Shared.Content}, nil
+	case "here", "there":
+		x.mu.Lock()
+		var change *shared.Change
+		if n := x.now[c.ID]; n != nil {
+			if i := slices.IndexFunc(n.Differ, func(d shared.Change) bool { return d.Name == c.Name }); i >= 0 {
+				d := n.Differ[i]
+				change = &d
+			}
+		}
+		x.mu.Unlock()
+		if change == nil {
+			return nil, errors.New("There is nothing to choose any more")
+		}
+		if err := x.carry(k, *change, c.Do == "there"); err != nil {
+			return nil, err
+		}
+		hash := change.Here
+		if c.Do == "there" {
+			hash = change.There
+		}
+		x.agree(c.ID, map[string]string{change.Name: hash})
+		x.mu.Lock()
+		if n := x.now[c.ID]; n != nil {
+			n.Differ = slices.DeleteFunc(slices.Clone(n.Differ), func(d shared.Change) bool { return d.Name == c.Name })
+		}
+		x.mu.Unlock()
+		x.s.changed()
+		return nil, nil
+	}
+	return nil, errors.New("Unknown call about what is shared")
+}
+
+// sharedCall is what the main server asks of this one.
+func (s *Server) sharedCall(k *conn, c *Call) (*SharedReply, error) {
+	s.main.mu.Lock()
+	ok := s.main.k == k
+	s.main.mu.Unlock()
+	if !ok {
+		return nil, errors.New("Only the main server can share these")
+	}
+	if c.Do == "shared-list" {
+		return &SharedReply{Items: s.sharer.store.Items()}, nil
+	}
+	if c.Shared == nil {
+		return nil, errors.New("No item was named")
+	}
+	if c.Do == "shared-get" {
+		content, err := s.sharer.store.Get(c.Shared.Name)
+		return &SharedReply{Content: content}, err
+	}
+	return &SharedReply{}, s.sharer.store.Put(c.Shared.Name, c.Shared.Was, c.Shared.Content)
+}
