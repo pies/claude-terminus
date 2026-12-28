@@ -36,9 +36,7 @@ const usage = `terminus-server runs Claude sessions on this computer for Claude 
   terminus-server forget NAME  not that one any more
   terminus-server vault        the aws-vault command that gives sessions access to AWS;
                                add one to set it: vault 'aws-vault exec work', or off
-  terminus-server todo-file    the file of the to-do list that it keeps, with New; add one to
-                               set it, or off
-  terminus-server todo         that list: see terminus-server todo --help
+  terminus-server todo         the to-do list that it keeps: see terminus-server todo --help
   terminus-server status       whether it runs, and on what port
   terminus-server uninstall    stop it, and don't start it any more
   terminus-server serve        run it here, until Ctrl+C
@@ -75,7 +73,7 @@ func run(words []string, out io.Writer) error {
 	now := slices.Contains(words, "--now")
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return w == "--now" })
 	name := strings.Join(words[1:], " ")
-	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault", "todo-file"}, words[0]) {
+	if name != "" && !slices.Contains([]string{"remove", "add", "forget", "vault"}, words[0]) {
 		return fmt.Errorf("%q takes no %q. See terminus-server help", words[0], name)
 	}
 	switch words[0] {
@@ -97,8 +95,6 @@ func run(words []string, out io.Writer) error {
 		return forget(out, name)
 	case "vault":
 		return setVault(out, name)
-	case "todo-file":
-		return todoFile(out, name)
 	case "status":
 		return status(out)
 	case "version", "--version":
@@ -387,38 +383,4 @@ func setVault(out io.Writer, command string) error {
 func appHere() bool {
 	_, err := os.Stat(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"))
 	return err == nil
-}
-
-// todoFile says or sets the file whose to-do list the server keeps.
-func todoFile(out io.Writer, file string) error {
-	if file != "" {
-		if appHere() {
-			return errors.New("the desktop app is used here: choose the file in its To Do")
-		}
-		chosen := ""
-		if file != "off" {
-			var err error
-			if chosen, err = filepath.Abs(file); err != nil {
-				return err
-			}
-			if i, err := os.Stat(filepath.Dir(chosen)); err != nil || !i.IsDir() {
-				return fmt.Errorf("there is no folder %s", filepath.Dir(chosen))
-			}
-		}
-		if err := todo.SetFile(chosen); err != nil {
-			return err
-		}
-		if chosen != "" && runs() == nil {
-			if _, err := ask(server.Call{Do: "list", For: &server.ListFor{}}); err != nil {
-				return err
-			}
-		}
-	}
-	c := todo.LoadConfig()
-	if c.Target == "" {
-		fmt.Fprintln(out, "No to-do list is kept here.")
-		return nil
-	}
-	fmt.Fprintf(out, "The to-do list is kept in: %s\nYour own notes are only read: %s\n", c.Target, c.Source)
-	return nil
 }

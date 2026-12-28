@@ -88,7 +88,9 @@ func withListFile(t *testing.T, text string) {
 	t.Cleanup(func() { claude.Home = home })
 	target := filepath.Join(dir, "todo-claude.md")
 	os.WriteFile(target, []byte(text), 0o600)
-	if err := todo.SetFile(filepath.Join(dir, "todo.md")); err != nil {
+	os.MkdirAll(filepath.Join(dir, "claude-terminus"), 0o700)
+	if err := writeJSON(filepath.Join(dir, "claude-terminus", "todo.json"), map[string]string{
+		"source": filepath.Join(dir, "todo.md"), "target": target}); err != nil {
 		t.Fatal(err)
 	}
 }

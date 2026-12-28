@@ -75,7 +75,7 @@ Most settings are in Preferences (Ctrl+,) and in a project's settings.
 
 The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. Your passphrase is kept in memory only. With **Keep sessions running** on, all this runs in the server, so sessions keep their access while the app is closed, and any connected app or computer with a tab of such a session can answer what aws-vault asks (the YubiKey is touched where the session runs).
 
-**To Do** needs a file: choose your own list, such as `todo.md`, in Preferences. It is only read. Claude's version is `todo-claude.md` next to it. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
+**To Do** needs no setup: add tasks, or let sessions add them. Claude updates the list from your sessions after the first **Update Now** (in its ⋮ menu), and New is read by itself after you first refreshed it. If you keep notes of your own, such as `todo.md`, choose the file in Preferences: Claude reads them too, starts by itself, and never changes them. When it offers to check something for you, a session does that in the background. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
 A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Claude keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a session (its conversation or its tab) to work on it there: it gets the same message as a double click. The session of a task shows it at its top, with a tick for done and a button that finds it in the list.
 
@@ -87,11 +87,10 @@ The list also gets shorter by itself. Sessions test what they build, so that is 
 
 A project can have another file, in its settings. Its list is made from that file and the project's own sessions and memories, without the sources below.
 
-The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. Only `target` is required:
+The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. All of it is optional:
 
 ```json
 {
- "target": "~/work/todo-claude.md",
  "source": "~/work/todo.md",
  "folder": "~/work",
  "vault": "~/notes",
@@ -106,8 +105,8 @@ The rest of the app's list is set up in `~/.config/claude-terminus/todo.json`. O
 
 | Setting | |
 |---|---|
-| `target` | Claude's list, the only one of these files that the app writes |
-| `source` | your own list, which is only read |
+| `target` | the name of the list, from before it was apart from your notes. Another name is another list |
+| `source` | your own notes, which are only read |
 | `folder` | where you work: the sessions and memories of this folder count |
 | `vault` | a folder with other notes in Markdown |
 | `about` | who you are, for Claude |
@@ -136,7 +135,7 @@ To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated 
     chmod +x terminus-server-linux-x86_64
     ./terminus-server-linux-x86_64 install
 
-This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server vault 'aws-vault exec my-profile'` gives its sessions access to AWS. `terminus-server todo-file ~/todo.md` has it keep a To Do list, with New, for the apps that are connected; `terminus-server todo` shows and changes that. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
+This copies it to `~/.local/bin/terminus-server`, starts it now and with the computer (a systemd user service; on a Mac, when you log in), and shows the link to paste in **Add a Computer…**. `install` of a newer file updates it. `terminus-server vault 'aws-vault exec my-profile'` gives its sessions access to AWS. It has a To Do list too, with New, for the apps that are connected; `terminus-server todo` shows and changes it. `terminus-server pair` makes another link; `devices`, `remove`, `status` and `uninstall` do what they say.
 
 **One main server**: make one computer the main one, best one that is always on, and add the others to it only: with **Add a Computer…** there, or `terminus-server add 'LINK'` with the link that `terminus-server pair` shows on each. Then pair every device with the main one: it reaches all the computers through it. The main server passes the connection on, and removing a device from it cuts the device off from all of them. While the main server is off, the sessions on the others go on, but can't be reached through it. `terminus-server computers` lists them, and `forget NAME` removes one.
 

@@ -136,7 +136,7 @@ func (v *todoView) optionsButton() *gtk.MenuButton {
 		refresh := menuRow(pop, items, "Update Now", list.Refresh)
 		refresh.SetTooltipText("Read Jira, the notes and the sessions again")
 		refresh.SetSensitive(!list.Paused() && !list.Busy())
-		if v.app.listComputer(list) == nil {
+		if v.app.listComputer(list) == nil && list.Source != "" {
 			menuRow(pop, items, "Open My Notes", func() { openPath(list.Source, 0, v) })
 		}
 		menuRow(pop, items, "Undo Last Update", list.Undo).SetSensitive(list.CanUndo())

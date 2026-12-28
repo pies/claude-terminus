@@ -196,10 +196,13 @@ func feedInterval(counts [7][24]int, weeks float64, at time.Time) time.Duration 
 
 // FeedRhythm is how often the feed looks now, and the busiest hours of the week, the busiest first.
 func (t *Compiler) FeedRhythm() (every time.Duration, busy []string) {
+	return t.feedRhythm(time.Now())
+}
+
+func (t *Compiler) feedRhythm(now time.Time) (every time.Duration, busy []string) {
 	if t.store == nil {
 		return feedEvery, nil
 	}
-	now := time.Now()
 	counts, weeks := t.store.feedStats(now)
 	type slot struct{ d, h, n int }
 	var slots []slot
@@ -388,6 +391,9 @@ func (t *Compiler) readFeed(now bool) {
 	}
 	last, _ := time.Parse(time.RFC3339, t.store.feedState("at"))
 	tried, _ := time.Parse(time.RFC3339, t.store.feedState("tried"))
+	if !now && t.Source == "" && last.IsZero() && tried.IsZero() {
+		return // as with updates: once the user asked for it
+	}
 	counts, weeks := t.store.feedStats(time.Now())
 	every := feedInterval(counts, weeks, time.Now())
 	if !now && (time.Since(last) < every || time.Since(tried) < every) {

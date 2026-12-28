@@ -65,7 +65,6 @@ func (w *Window) hideTodo() { w.tools.hide("todo") }
 func (w *Window) ensureTodo() bool {
 	if w.todo == nil || w.todo.list != w.todoList() {
 		if w.todoList() == nil {
-			w.noTodoFile()
 			return false
 		}
 		w.setTodo(w.newTodoView())

@@ -201,10 +201,17 @@ func (ls *lists) open(f ListFor) (*list, error) {
 		ls.all[id] = l
 		go l.run()
 		ls.save()
-	} else if l.asked != f {
-		l.asked = f
-		l.post(func() { l.t.Project, l.t.Folder = c.Project, c.Folder })
-		ls.save()
+	} else {
+		l.post(func() { // the project or the user's notes can be others now
+			if l.t.Project != c.Project || l.t.Folder != c.Folder || l.t.Source != c.Source {
+				l.t.Project, l.t.Folder, l.t.Source = c.Project, c.Folder, c.Source
+				l.changed = true
+			}
+		})
+		if l.asked != f {
+			l.asked = f
+			ls.save()
+		}
 	}
 	return l, nil
 }

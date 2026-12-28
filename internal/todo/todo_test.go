@@ -229,7 +229,7 @@ func TestSetFile(t *testing.T) {
 	if err := SetFile("/w/b.md"); err != nil {
 		t.Fatal(err)
 	}
-	if c := LoadConfig(); c.Source != "/w/b.md" || c.Target != "/w/b-claude.md" || !c.GitLab || c.PausedBy != "" || c.Import != "" {
+	if c := LoadConfig(); c.Source != "/w/b.md" || c.Target != "/w/a-claude.md" || !c.GitLab || c.PausedBy != "x.y" || c.Import != "/i" {
 		t.Errorf("%+v", c)
 	}
 	if p := LoadConfig().ForProject("A", "/w", "/w/a.md"); p.PausedBy != "x.y" {
@@ -238,12 +238,8 @@ func TestSetFile(t *testing.T) {
 	if p := LoadConfig().ForProject("C", "/w", "/w/c.md"); p.PausedBy != "" {
 		t.Error("nothing else keeps this one")
 	}
-	SetFile("/w/a.md") // back: the other app keeps that one
-	if c := LoadConfig(); c.Target != "/w/a-claude.md" || c.PausedBy != "x.y" || c.Import != "/i" {
-		t.Errorf("%+v", c)
-	}
 	SetFile("")
-	if c := LoadConfig(); c.Target != "" || !c.GitLab {
+	if c := LoadConfig(); c.Source != "" || c.Target != "/w/a-claude.md" || !c.GitLab {
 		t.Errorf("%+v", c)
 	}
 	write(`{"target": oops`)
@@ -325,5 +321,37 @@ func TestPlainSpaces(t *testing.T) {
 		if got := plainSpaces(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
+	}
+}
+
+func TestListWithoutNotes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	first := LoadConfig()
+	if first.Target == "" || first.Source != "" || first.PausedBy != "" {
+		t.Fatalf("%+v", first)
+	}
+	c := quiet(NewCompiler(first))
+	c.Add("Buy tea")
+	if c.started() {
+		t.Error("it would be updated though nobody asked")
+	}
+	// Notes are read for the same list, and taking them away takes no tasks away.
+	if err := SetFile(filepath.Join(dir, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	with := quiet(NewCompiler(LoadConfig()))
+	if with.Source == "" || !strings.Contains(with.Text(), "Buy tea") || !with.started() {
+		t.Errorf("%+v, %q", with.Config, with.Text())
+	}
+	notes := "- Buy tea"
+	with.State.Notes, with.State.NotesFile = &notes, with.Source
+	if m := with.message("- Buy milk", with.Text()); !strings.Contains(m, "changes since") {
+		t.Error("no changes of the notes")
+	}
+	with.Source = ""
+	if m := with.message("", with.Text()); strings.Contains(m, "changes since") || !strings.Contains(m, "keeps no such list") {
+		t.Error("the notes look emptied")
 	}
 }

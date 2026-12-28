@@ -210,8 +210,8 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	aws.Add(a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
 	list := adw.NewPreferencesGroup()
 	list.SetTitle("To Do")
-	list.SetDescription("A list that Claude keeps up to date from your own file, which is only read, and your sessions. A project can have another one.")
-	list.Add(w.todoFileRow("To-do file", "None", func() (string, string) { c := todo.LoadConfig(); return c.Source, c.Target }, func(path string) {
+	list.SetDescription("A list that Claude keeps up to date from your sessions. With a file of your own notes, it reads those too, and never changes them. A project can have another list.")
+	list.Add(w.todoFileRow("Your own notes", "None", func() (string, string) { c := todo.LoadConfig(); return c.Source, c.Target }, func(path string) {
 		if err := todo.SetFile(path); err != nil {
 			w.say("The File Was Not Changed", err.Error())
 		}

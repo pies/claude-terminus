@@ -133,7 +133,14 @@ func (w *Window) todoList() *todo.Compiler {
 
 // todoChanged is called after another file was chosen: open tabs show the new list.
 func (a *App) todoChanged() {
-	a.todoConfig = nil
+	a.todoConfig = todo.LoadConfig()
+	if t := a.todos[a.todoConfig.Target]; t != nil && t.Source != a.todoConfig.Source { // other notes for the same list
+		t.Source = a.todoConfig.Source
+		if f := a.farList(t); f != nil {
+			f.open()
+		}
+		t.Changed()
+	}
 	for _, w := range a.windows {
 		w.showProject()
 		w.refreshTodo()
@@ -149,9 +156,9 @@ func (w *Window) todoFileRow(title, what string, files func() (source, target st
 	row.SetSubtitleLines(2)
 	var none *gtk.Button
 	show := func() {
-		source, target := files()
-		none.SetVisible(target != "")
-		if target == "" {
+		source, _ := files()
+		none.SetVisible(source != "")
+		if source == "" {
 			row.SetSubtitle(what)
 			return
 		}
@@ -162,8 +169,8 @@ func (w *Window) todoFileRow(title, what string, files func() (source, target st
 		d := gtk.NewFileDialog()
 		d.SetTitle(title)
 		from := w.projectFolder()
-		if _, target := files(); target != "" {
-			from = filepath.Dir(target)
+		if source, _ := files(); source != "" {
+			from = filepath.Dir(source)
 		}
 		d.SetInitialFolder(gio.NewFileForPath(cmp.Or(from, claude.Home)))
 		d.Open(context.Background(), &w.ApplicationWindow.Window, func(res gio.AsyncResulter) {
@@ -278,14 +285,6 @@ func (a *App) todoViews() (out []*todoView) {
 		}
 	}
 	return out
-}
-
-// noTodoFile says that To Do needs a file first.
-func (w *Window) noTodoFile() {
-	t := adw.NewToast("To Do has no to-do file yet: choose one in Preferences")
-	t.SetButtonLabel("Preferences")
-	t.ConnectButtonClicked(w.app.showPreferences)
-	w.toasts.AddToast(t)
 }
 
 // --- the view ---------------------------------------------------------------------------

@@ -168,7 +168,7 @@ func TestFeedRhythm(t *testing.T) {
 	if got := feedInterval(counts, weeks, mon10.Add(3*time.Hour)); got != 15*time.Minute {
 		t.Errorf("Monday 13: %v", got)
 	}
-	if _, busy := c.FeedRhythm(); len(busy) != 2 || busy[0] != "Mon 10:00" {
+	if _, busy := c.feedRhythm(mon10.Add(time.Hour)); len(busy) != 2 || busy[0] != "Mon 10:00" {
 		t.Errorf("busy %v", busy)
 	}
 	// Made from the archive the first time.

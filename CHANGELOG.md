@@ -6,6 +6,7 @@
 - **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are in Running and in Open a Session, and open in tabs. Pair with one main server to reach all behind it.
 - **To Do and New go on with the app closed.** The server keeps them up to date. To Do's ⋮ menu also shows the lists of your other computers.
+- **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.
 - **Choose your own shortcuts.** They are in the new tabs of Preferences, and the same on all your paired computers.
 - **New stays open after a restart.** It closed when Agent had the same place.

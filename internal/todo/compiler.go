@@ -107,6 +107,7 @@ type State struct {
 	Compiled   float64                 `json:"compiled_at,omitempty"`
 	StaleAsked float64                 `json:"stale_asked,omitempty"` // when the user last said what of the untouched tasks to keep
 	Notes      *string                 `json:"notes,omitempty"`       // the user's list then
+	NotesFile  string                  `json:"notes_file,omitempty"`  // which file that was
 	Sort       string                  `json:"sort,omitempty"`        // how the tab sorts it: oldest, smallest, biggest; else newest first
 	Seen       map[string]float64      `json:"seen,omitempty"`        // when each item was first seen, by its text
 	SeenText   map[string]string       `json:"seen_text,omitempty"`   // the text of the items in Seen known by ID
@@ -376,6 +377,9 @@ func (t *Compiler) Look() {
 	}
 	now := time.Now()
 	t.readFeed(false)
+	if !t.started() {
+		return
+	}
 	if now.Sub(t.jiraAt) > jiraEvery {
 		t.readJira()
 	}
@@ -414,6 +418,10 @@ func (t *Compiler) Look() {
 		}()
 	}
 }
+
+// started: the list is updated by itself. Without notes of the user's own, only once they asked for
+// an update: it costs tokens.
+func (t *Compiler) started() bool { return t.Source != "" || t.State.Compiled > 0 || t.forced }
 
 func (t *Compiler) notesChanged(now time.Time) bool {
 	st, err := os.Stat(t.Source)
@@ -617,7 +625,8 @@ func (t *Compiler) compile() {
 		}
 		offsets = nil
 	}
-	notes, old := read(t.Source), t.Text()
+	source := t.Source
+	notes, old := read(source), t.Text()
 	head, issues, scope := t.message(notes, old), t.jiraNow(), t.Scope()
 	states := map[string]string{}
 	for r, m := range s.MRs {
@@ -658,7 +667,7 @@ func (t *Compiler) compile() {
 			}
 			s.Added = nil // they are in the list now
 			maps.Copy(s.Offsets, ends)
-			s.Compiled, s.Notes, s.Jira = stamp(start), &notes, issues
+			s.Compiled, s.Notes, s.NotesFile, s.Jira = stamp(start), &notes, source, issues
 			t.save()
 			t.Changed()
 			t.checkLinks()
@@ -859,6 +868,9 @@ func (t *Compiler) message(notes, old string) string {
 	if old == "" {
 		old = "(empty: make it)"
 	}
+	if t.Source == "" {
+		notes = "(The user keeps no such list. That says nothing about the tasks in the file.)"
+	}
 	parts := []string{"Now: " + time.Now().Format("Monday 2006-01-02 15:04"),
 		"## The file as it is now, its lines numbered for the edits\n\n" + numbered(tagged(old, t.Kinds())),
 		"## notes.md, the user's own list\n\n" + notes}
@@ -872,7 +884,7 @@ func (t *Compiler) message(notes, old string) string {
 	if c := crowded(items); len(c) > 0 {
 		parts = append(parts, "## Too many open items in one place (more than "+strconv.Itoa(maxLevel)+"): put them in groups there\n\n"+strings.Join(c, "\n"))
 	}
-	if s.Notes != nil {
+	if s.Notes != nil && t.Source != "" && (s.NotesFile == "" || s.NotesFile == t.Source) { // else all of it would be gone or new
 		changes := changedLines(*s.Notes, notes)
 		if changes == "" {
 			changes = "(none)"

@@ -46,7 +46,11 @@ type Config struct {
 
 func configFile() string { return filepath.Join(claude.ConfigHome(), "claude-terminus", "todo.json") }
 
-// LoadConfig is the app's list. Without a target there is none.
+// ownList names the app's list when the settings don't. (Those from before the list was apart from
+// the user's notes do: its name was a file next to them.)
+func ownList() string { return filepath.Join(dir(), "list.md") }
+
+// LoadConfig is the app's list. There always is one, with or without notes of the user's own.
 func LoadConfig() *Config {
 	c := &Config{}
 	claude.ReadJSON(configFile(), c)
@@ -56,6 +60,7 @@ func LoadConfig() *Config {
 		}
 	}
 	c.PausedTarget = cmp.Or(c.PausedTarget, c.Target)
+	c.Target = cmp.Or(c.Target, ownList())
 	c.other = &Config{PausedBy: c.PausedBy, PausedState: c.PausedState, PausedTarget: c.PausedTarget}
 	if c.PausedTarget != c.Target { // the other app keeps another list
 		c.PausedBy, c.PausedState, c.Import = "", "", ""
@@ -87,24 +92,17 @@ func (c *Config) ForProject(name, folder, chosen string) *Config {
 	return p
 }
 
-// SetFile changes the file of the app's list ("": no list), and nothing else in the settings.
+// SetFile changes the file with the user's own notes ("": none). The list stays the same one.
 func SetFile(chosen string) error {
-	if c := LoadConfig(); chosen != "" && (chosen == c.Source || chosen == c.Target) {
-		return nil // Claude's file may have any name
-	}
 	all := map[string]any{}
 	if data, err := os.ReadFile(configFile()); err == nil {
 		if err := json.Unmarshal(data, &all); err != nil {
 			return fmt.Errorf("%s: %w", configFile(), err) // not to lose what is in it
 		}
 	}
-	if _, ok := all["paused_by"]; ok && all["paused_target"] == nil {
-		all["paused_target"] = all["target"]
-	}
 	delete(all, "source")
-	delete(all, "target")
 	if chosen != "" {
-		all["source"], all["target"] = Files(chosen)
+		all["source"], _ = Files(chosen)
 	}
 	data, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
