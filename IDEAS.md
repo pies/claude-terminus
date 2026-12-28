@@ -22,6 +22,7 @@ One idea that takes in several. Use it for a while before settling the details.
   - **The security key.** It can stay in the laptop. AWS's temporary credentials work on any computer, and sessions already get theirs from the app's credential address (`AWS_CONTAINER_CREDENTIALS_FULL_URI` with a token), not from the key. A server elsewhere gets an SSH tunnel to the laptop's address, on its own `localhost` (AWS's tools only take plain http from `localhost`). The touch prompt shows in the client the user is at. The laptop must be on when credentials run out (every 12 hours); a second key is the fallback. The other computer needs the company's NetBird VPN too, for whatever only allows company addresses.
   The two ideas below are both this.
 - **Sessions on a second machine** (wanted). They look and work exactly like local ones: tabs, cards, To Do. Herdr does it with a headless core that owns the sessions, and the app attaches over SSH.
+- **Add a computer through SSH** (wanted). Type `user@host` on the main server, and it does the rest: copies `terminus-server` there, installs it, and links the two. SSH already proves who both are, so no codes to type. It has to pick the right build (Linux or Mac, processor), and Claude Code may have to be installed too.
 - **Phone access** (wanted). See an open tab, answer cards and questions, write a prompt. Over SSH for security; Tailscale or a similar private network would make it work safely away from home too.
 
 ## Automation
