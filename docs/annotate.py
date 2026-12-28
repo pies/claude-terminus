@@ -1,4 +1,4 @@
-# Puts a screenshot of the window (1400x850) on a transparent background, with arrows to its features.
+# Puts a screenshot of the window (1720x900) on a transparent background, with arrows to its features.
 # Usage: python3 docs/annotate.py docs/fragments/window.png docs/conversation.png (positions are for that screenshot)
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -18,13 +18,13 @@ def width(lines):
     return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
 
 # The bubbles at the sides are all as wide, and close to the window.
-WORK = ["Tool calls,", "folded"]
-PICTURES = ["Pictures", "in prompts"]
-TABLES = ["Tables, and", "files that open", "in a tab"]
+NEEDS = ["What needs you", "comes first"]
+NEW = ["What came in by", "mail, chat, Jira"]
 DOCK = ["Goes to any side", "of the window"]
 QUESTION = ["Checks Terminus", "offers to run"]
 TODO = ["A list Terminus", "keeps up to date"]
-SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DOCK, QUESTION, TODO))
+RUNNING = ["All sessions, on", "all computers"]
+SIDE = max(width(l) for l in (NEEDS, NEW, DOCK, QUESTION, TODO, RUNNING))
 GAP = 22  # between the side bubbles and the window
 L = R = round(SIDE + GAP + 12)
 T, Bm = 110, 30
@@ -116,21 +116,27 @@ def right(s, y, target_x):
 
 # top
 down(["Projects with their own", "folder and account"], 80, 10, "rb", tx=60)
-down("Tabs come back after a restart", 300, 56)
-down("Split the window", 925, 58)
-down("Usage limits of your plan", 1188, 10, "lb", tx=1205)
+down("Tabs come back after a restart", 560, 56)
+down("Split the window", 1245, 58)
+down("Usage limits of your plan", 1505, 10, "lb", tx=1522)
 # left
-left(PICTURES, 295, 58)
-left(WORK, 482, 62)
-left(TABLES, 647, 62)
+left(NEEDS, 126, 48)
+left(NEW, 285, 48)
 # inside, where it is empty
-x0, y0, x1, y1 = bubble(["The time of", "each answer"], L + 940, T + 470, "rt")
-arrow((L + 912, y1), (L + 912, T + 566))
+x0, y0, x1, y1 = bubble(["Pictures", "in prompts"], L + 660, T + 324, "lm")
+arrow((x0, T + 324), (L + 602, T + 324))
+x0, y0, x1, y1 = bubble(["Tool calls,", "folded"], L + 740, T + 531, "lm")
+arrow((x0, T + 531), (L + 572, T + 531))
+x0, y0, x1, y1 = bubble(["The time of", "each answer"], L + 1258, T + 500, "rt")
+arrow((L + 1232, y1), (L + 1232, T + 594))
+x0, y0, x1, y1 = bubble(["Tables, and files", "that open in a tab"], L + 336, T + 687, "rm")
+arrow((x1, T + 687), (L + 398, T + 687))
 # right; the first arrow goes under To Do's header, and up to its layout button
 x0, y0, x1, y1 = bubble(DOCK, L + W + GAP, T + 135, "lm", SIDE)
-arrow((x0, T + 135), (L + 1345, T + 135), (L + 1345, T + 80))
-right(QUESTION, 285, 1346)
-right(TODO, 476, 1346)
+arrow((x0, T + 135), (L + 1665, T + 135), (L + 1665, T + 80))
+right(QUESTION, 285, 1666)
+right(TODO, 476, 1666)
+right(RUNNING, 686, 1674)
 draw_bubbles()
 draw_arrows()  # over the bubbles' borders, so that nothing closes them off
 small = big.resize((cw, ch), Image.LANCZOS)
