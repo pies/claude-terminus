@@ -146,6 +146,7 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 	if o != nil {
 		before := l.over.Swap(o)
 		l.vaultsIn(before, o)
+		l.usageIn(before, o)
 		return
 	}
 	v, ok := l.far.Load(u.Key)

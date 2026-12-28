@@ -19,8 +19,8 @@ GAP = 36  # between cutouts
 # same everywhere. Each cutout: (file, what it is, where on it the arrow points: x from its left)
 CUTS = {
     "project": (["Each project has a name, an icon, a folder, a Claude account,", "a To Do file, and AWS Vault. Defaults are in the settings."], 320),
-    "prefs": (["Preferences: the font and the default permission", "mode, and further down the To Do file, the browser", "for links, and AWS Vault"], 320),
-    "perm": (["Claude asks before it changes", "something, and shows the change"], 290),
+    "prefs": (["Preferences: the app, the server with your other", "computers, and shortcuts that you can change"], 320),
+    "perm": (["You are asked before a file is", "changed, and see the change"], 290),
     "usage": (["Session and weekly limits,", "and when they reset"], 134),
     "projmenu": (["Switch projects,", "or make a new one"], 64),
     "colors": (["The prompt in one of 24 colors,", "or any other"], 170),

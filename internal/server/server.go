@@ -60,8 +60,9 @@ type Server struct {
 
 	leaving atomic.Bool // a new version waits until no session works: nothing starts by itself
 
-	limits map[string][]claude.Limit // by account
-	news   map[chan struct{}]bool    // those who follow the overview
+	limits     map[string][]claude.Limit                   // by account
+	keepLimits func(account string, limits []claude.Limit) // for the apps, and for after a restart
+	news       map[chan struct{}]bool                      // those who follow the overview
 }
 
 func New() *Server {
@@ -299,6 +300,9 @@ func (s *Server) setLimits(account string, limits []claude.Limit) {
 	s.newsMu.Lock()
 	s.limits[account] = limits
 	s.newsMu.Unlock()
+	if s.keepLimits != nil {
+		s.keepLimits(account, limits)
+	}
 	s.changed()
 }
 

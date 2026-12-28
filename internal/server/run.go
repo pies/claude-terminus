@@ -60,6 +60,7 @@ func Run() int {
 		l.Close()
 	}()
 	claude.LentToken = s.main.lentLogin
+	s.keepLimits = claude.SaveUsage
 	s.startWithApp()
 	s.startVaults()
 	go s.watchIcons()

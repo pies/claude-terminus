@@ -3,12 +3,14 @@ package ui
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"time"
 
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"terminus/internal/claude"
+	"terminus/internal/server"
 )
 
 // usage is an account's limits as Claude Code last reported them (with each answer).
@@ -33,12 +35,15 @@ func (a *App) usageOf(account string) *usage {
 	return u
 }
 
-// setUsage takes the limits a session of the account just reported.
-func (a *App) setUsage(account string, limits []claude.Limit) {
-	a.usage[account] = &usage{claude.SaveUsage(account, limits)}
-	for _, w := range a.windows {
-		w.showUsage()
+// usageIn is for a new overview of this computer's server: an account's limits may have changed.
+func (l *link) usageIn(before, now *server.Overview) {
+	if l.way != nil || before != nil && reflect.DeepEqual(before.Limits, now.Limits) || len(now.Limits) == 0 {
+		return
 	}
+	idle(func() {
+		clear(theApp.usage) // the server has saved them
+		theApp.readUsage()
+	})
 }
 
 // usageAccount is the current tab's.
@@ -83,6 +88,7 @@ func (w *Window) usagePopover() *gtk.Popover {
 	box.SetMarginStart(6)
 	box.SetMarginEnd(6)
 	account, now := w.usageAccount(), time.Now()
+	delete(w.app.usage, account) // the same numbers may have been reported again since
 	u := w.app.usageOf(account)
 	if len(claude.Accounts()) > 0 {
 		box.Append(label(claude.AccountLabel(account), "caption", "dim-label"))

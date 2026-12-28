@@ -135,13 +135,6 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c := &Conversation{Box: vbox(0, "conversation"), Account: account, resume: resume, model: model, tabKey: newKey(), stick: true,
 		histI: -1, OnChange: func() {}, OnAttention: func() {}}
 	c.S = claude.NewSession(id, cwd, c)
-	c.S.OnLimits = func(limits []claude.Limit) {
-		idle(func() {
-			if c.pane != nil {
-				c.pane.win.app.setUsage(c.Account, limits)
-			}
-		})
-	}
 	c.S.Mode = cmp.Or(newMode, claude.DefaultMode(cwd))
 	c.forget()
 	c.list = gtk.NewListBox()

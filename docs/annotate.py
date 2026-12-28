@@ -18,12 +18,12 @@ def width(lines):
     return max(font.getlength(l) for l in lines) / S + 2 * PAD_X
 
 # The bubbles at the sides are all as wide, and close to the window.
-WORK = ["Claude's work,", "folded"]
+WORK = ["Tool calls,", "folded"]
 PICTURES = ["Pictures", "in prompts"]
 TABLES = ["Tables, and", "files that open", "in a tab"]
 DOCK = ["Goes to any side", "of the window"]
-QUESTION = ["Checks Claude", "offers to run"]
-TODO = ["A list Claude", "keeps up to date"]
+QUESTION = ["Checks Terminus", "offers to run"]
+TODO = ["A list Terminus", "keeps up to date"]
 SIDE = max(width(l) for l in (WORK, PICTURES, TABLES, DOCK, QUESTION, TODO))
 GAP = 22  # between the side bubbles and the window
 L = R = round(SIDE + GAP + 12)
@@ -117,15 +117,15 @@ def right(s, y, target_x):
 # top
 down(["Projects with their own", "folder and account"], 80, 10, "rb", tx=60)
 down("Tabs come back after a restart", 300, 56)
-down("Split the window", 970, 58)
+down("Split the window", 925, 58)
 down("Usage limits of your plan", 1188, 10, "lb", tx=1205)
 # left
-left(PICTURES, 214, 58)
-left(WORK, 360, 62)
-left(TABLES, 605, 62)
+left(PICTURES, 295, 58)
+left(WORK, 482, 62)
+left(TABLES, 647, 62)
 # inside, where it is empty
-x0, y0, x1, y1 = bubble(["When Claude", "answered"], L + 983, T + 290, "rt")
-arrow((L + 957, y1), (L + 957, T + 404))
+x0, y0, x1, y1 = bubble(["The time of", "each answer"], L + 940, T + 470, "rt")
+arrow((L + 912, y1), (L + 912, T + 566))
 # right; the first arrow goes under To Do's header, and up to its layout button
 x0, y0, x1, y1 = bubble(DOCK, L + W + GAP, T + 135, "lm", SIDE)
 arrow((x0, T + 135), (L + 1345, T + 135), (L + 1345, T + 80))

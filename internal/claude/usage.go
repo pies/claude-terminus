@@ -137,13 +137,11 @@ func ReadUsage(account string) UsageState {
 	return u
 }
 
-// SaveUsage keeps the account's limits as just reported.
-func SaveUsage(account string, limits []Limit) UsageState {
-	u := UsageState{Limits: limits, At: time.Now()}
-	if data, err := json.Marshal(u); err == nil {
+// SaveUsage keeps the account's limits as just reported. The server calls it, and the app reads them.
+func SaveUsage(account string, limits []Limit) {
+	if data, err := json.Marshal(UsageState{Limits: limits, At: time.Now()}); err == nil {
 		WriteFile(usagePath(account), data, 0o600)
 	}
-	return u
 }
 
 // RateLimits reads the limits from a rate_limit_event's rate_limit_info: its unifiedWindows, with

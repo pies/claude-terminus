@@ -433,6 +433,8 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	is("another opened", "1", "2")
+	kept := make(chan []claude.Limit, 1)
+	lastServer.keepLimits = func(_ string, l []claude.Limit) { kept <- l }
 	desk.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
 	is("one works", "1working", "2")
 	f.says(t, `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5}}}}`)
@@ -442,6 +444,9 @@ func TestOverview(t *testing.T) {
 		l := phone.over.Limits[""]
 		return len(l) == 1 && l[0].Key == "session" && l[0].Percent == 50
 	})
+	if l := <-kept; len(l) != 1 || l[0].Percent != 50 {
+		t.Errorf("kept %v", l)
+	}
 	if _, err := desk.Call(Call{Do: "close", Key: other}); err != nil {
 		t.Fatal(err)
 	}
