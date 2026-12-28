@@ -78,7 +78,6 @@ func withListFile(t *testing.T, text string) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("TERMINUS_NO_FEED", "1")
 	t.Setenv("SHELL", "/bin/false") // updates ask no real Claude
-	t.Setenv("TERMINUS_KEEP_RUNNING", "")
 	home := claude.Home
 	claude.Home = dir
 	t.Cleanup(func() { claude.Home = home })
@@ -202,7 +201,7 @@ func TestListsOfApp(t *testing.T) {
 		os.MkdirAll(filepath.Join(claude.StateHome(), "claude-terminus"), 0o700)
 		os.WriteFile(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), []byte(text), 0o600)
 	}
-	open := `{"keepRunning":true,"windows":[{"project":{"name":"Shop","folder":"/","todo":"` + own + `","sessions":["s1"]}}]}`
+	open := `{"windows":[{"project":{"name":"Shop","folder":"/","todo":"` + own + `","sessions":["s1"]}}]}`
 	state(open)
 	s.startLists()
 	if n := len(s.lists.each()); n != 0 {
@@ -231,12 +230,6 @@ func TestListsOfApp(t *testing.T) {
 	s.startLists()
 	if all := s.lists.each(); len(all) != 1 || all[0].asked.File != "" {
 		t.Error("the list of a closed project", len(all))
-	}
-	s.lists.close()
-	state(`{"windows":[]}`) // the app runs its sessions itself, and has the lists
-	s.startLists()
-	if n := len(s.lists.each()); n != 0 {
-		t.Error("lists of the app", n)
 	}
 	s.lists.close()
 	if _, err := local(t, path).Call(Call{Do: "list", Key: id}); err == nil || errors.Is(err, ErrLost) {

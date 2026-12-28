@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
@@ -629,7 +628,6 @@ func (w *Window) tabIcon(c *Conversation) {
 	pick.ConnectClicked(func() {
 		c.autoIcon, c.noIcon, c.iconSession = true, false, ""
 		c.tellIcon()
-		w.app.icons.retryAt = time.Time{}
 		w.app.checkIcons()
 		d.Close()
 	})
@@ -815,15 +813,12 @@ func (w *Window) end() {
 	delete(copiedNotes, glib.InternObject(w).Native())
 	for _, t := range w.tabs() {
 		if c, ok := t.(*Conversation); ok {
-			c.goesOn = true // what runs in the server goes on
+			c.goesOn = true
 		}
 		w.drop(t)
 	}
 	w.app.windows = slices.DeleteFunc(w.app.windows, func(o *Window) bool { return o == w })
 	if len(w.app.windows) == 0 {
-		for _, c := range w.app.hidden() {
-			w.app.endHidden(c)
-		}
 		idle(w.app.Application.Quit) // also with a picture open
 	}
 }

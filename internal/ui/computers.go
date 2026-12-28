@@ -265,7 +265,7 @@ func (l *link) again() {
 					f.offline(err)
 				case over:
 					f.unstop()
-					if f.first && f.c.proc == nil { // as it was before
+					if f.first && !f.c.runs { // as it was before
 						f.stopped("Claude stopped.", "")
 					}
 					f.open()

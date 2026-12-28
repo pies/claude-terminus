@@ -215,5 +215,5 @@ func (c *Conversation) window() *Window {
 	if c.pane != nil {
 		return c.pane.win
 	}
-	return c.home
+	return nil
 }

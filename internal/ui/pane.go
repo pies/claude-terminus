@@ -417,7 +417,7 @@ func (p *pane) put(t tab, at int) *adw.TabPage {
 
 // enter makes p the pane that the conversation is in and reports to.
 func (c *Conversation) enter(p *pane) {
-	c.pane, c.home = p, nil
+	c.pane = p
 	c.OnChange = func() {
 		if c.pane != nil { // (nil while its tab is dragged)
 			c.pane.update(c)

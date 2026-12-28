@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -147,8 +146,7 @@ func (v *todoView) optionsButton() *gtk.MenuButton {
 }
 
 // tick, each second while the view is in a window, shows the list again when it changed, and
-// the feed; each half minute, it looks for changes in the sources, and starts the checks and
-// events that are due.
+// the feed.
 func (v *todoView) tick() {
 	list := v.list
 	open, seen, ticks := true, -1, 0
@@ -163,25 +161,10 @@ func (v *todoView) tick() {
 			v.app.showTaskBars(list)
 		}
 		v.feed.update()
-		if ticks++; ticks%30 == 3 && list.IsCopy() { // its server does the rest
-			v.showStatus()
-			if v.byNext() {
-				v.render()
-			}
-		} else if ticks%30 == 3 {
-			list.Look()
+		if ticks++; ticks%30 == 3 {
 			v.showStatus()
 			if v.byNext() {
 				v.render() // what was put back returns in the morning
-			}
-			if q, ok := list.NextResolve(time.Now()); ok {
-				v.startCheck(q) // a task that may be done: a session checks it
-			}
-			for _, e := range list.DueEvents(time.Now()) { // a time came
-				v.app.eventHappened(list, e)
-			}
-			if q, ok := list.NextEventCheck(time.Now()); ok {
-				v.startCheck(q) // has what a task waits for happened?
 			}
 		}
 		return true

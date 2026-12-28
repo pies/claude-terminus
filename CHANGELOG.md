@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-- **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences. Their server starts with the computer, updates itself when no session works, and keeps their AWS access.
+- **Sessions keep running.** Claude goes on when you close a window or the app. Their server starts with the computer, updates itself when no session works, and keeps their AWS access.
 - **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Or as a flat list. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are listed with yours in Running and in Open a Session. Pair with one main server to reach all behind it.
 - **Move a session to another computer.** In the tab's menu. The conversation goes on there, in the folder you choose. It tells you which changes are not committed or pushed.

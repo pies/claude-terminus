@@ -36,7 +36,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	e, waits := v.list.Events()[it.ID]
 	item("Wait For…", func() { v.askEvent(it, e) })
 	if waits && e.ToCheck() && !it.Done {
-		item("Check If It Happened", func() { v.startCheck(v.list.EventCheck(it, e)) })
+		item("Check If It Happened", func() { v.list.RunCheck(v.list.EventCheck(it, e)) })
 	}
 	if waits {
 		item("Stop Waiting", func() { v.list.ClearEvent(it.ID) })
@@ -44,7 +44,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 	if todo.CanResolve(it) {
 		// What the app does by itself for a task once its MRs are merged, now. It runs hidden,
 		// with its card in the list; the task is ticked, or says why it is not done.
-		item("Check If It's Done", func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
+		item("Check If It's Done", func() { v.list.RunCheck(v.list.ResolveNow(it, time.Now())) })
 	}
 	first := true
 	for _, w := range v.app.windows {

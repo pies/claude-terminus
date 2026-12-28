@@ -12,8 +12,7 @@ import (
 	"claude-terminus/internal/todo"
 )
 
-// To-do lists (with New) that the server on this computer keeps (internal/server/lists.go), when it
-// runs the sessions. The app has a copy of each, and sends what the user does to it.
+// To-do lists (with New), which the server keeps (internal/server/lists.go). The app has a copy of each, and sends what the user does to it.
 
 // farList is one of them. All of it is for the main loop.
 type farList struct {
@@ -25,20 +24,11 @@ type farList struct {
 	all, news todo.Parts // what the server said, and what of it the copy doesn't have yet
 	came      bool
 	problem   string // it can't be had
-	gone      bool
-	sent      int // actions on their way: what comes meanwhile waits for them
+	sent      int    // actions on their way: what comes meanwhile waits for them
 	order     chan todo.Action
 }
 
-// serverLists is whether this computer's server keeps lists: not one from before that, which still
-// runs. Before the first connection, it is taken to.
-func (l *link) serverLists() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.client == nil || l.client.Lists
-}
-
-// farList is the one that a copy is of; nil: the app keeps the list itself.
+// farList is the one that a copy is of.
 func (a *App) farList(t *todo.Compiler) *farList {
 	for _, f := range a.lists {
 		if f.t == t {
@@ -111,7 +101,7 @@ func (f *farList) open() {
 
 // trouble says why the list can't be had; "": it can.
 func (f *farList) trouble(why string) {
-	if f.problem != why && !f.gone {
+	if f.problem != why {
 		f.problem = why
 		f.t.Changed()
 	}
@@ -158,9 +148,6 @@ func (l *link) hasLists() (any bool) {
 }
 
 func (f *farList) send(a todo.Action) {
-	if f.gone {
-		return
-	}
 	f.sent++
 	f.order <- a
 }
@@ -194,7 +181,7 @@ func (l *link) listNews(n *server.ListNews) {
 }
 
 func (f *farList) take() {
-	if f.gone || f.sent > 0 || len(f.all) == 0 {
+	if f.sent > 0 || len(f.all) == 0 {
 		return
 	}
 	before := map[string]string{}
@@ -219,43 +206,6 @@ func (f *farList) take() {
 	}) {
 		theApp.markTodo(f.t)
 	}
-}
-
-// listsMoved is for a new connection to this computer's server: the lists go to it, or, if it is one
-// from before it kept any, stay in the app.
-func (a *App) listsMoved() {
-	there := keepRunning && a.link.serverLists()
-	var old []*todo.Compiler
-	for key, t := range a.todos {
-		if t.IsCopy() == there {
-			continue
-		}
-		if !t.IsCopy() && t.Busy() { // once its update is done
-			after(5000, func() bool { a.listsMoved(); return false })
-			continue
-		}
-		old = append(old, t)
-		delete(a.todos, key)
-	}
-	if len(old) == 0 {
-		return
-	}
-	for _, w := range a.windows {
-		w.refreshTodo()
-	}
-	for _, t := range old {
-		if f := a.farList(t); f != nil {
-			a.dropList(f)
-		}
-		t.Retire()
-	}
-}
-
-func (a *App) dropList(f *farList) {
-	f.link.lists.CompareAndDelete(f.id, f)
-	close(f.order)
-	f.gone = true
-	a.lists = slices.DeleteFunc(a.lists, func(o *farList) bool { return o == f })
 }
 
 // waitText is what the view shows in place of a list that isn't there yet.

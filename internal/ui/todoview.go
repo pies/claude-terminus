@@ -14,7 +14,6 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
-	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/graphene"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -104,21 +103,17 @@ func (a *App) todoOf(p *project.Project) *todo.Compiler {
 		}
 		return t
 	}
-	var t *todo.Compiler
-	if keepRunning && a.link.serverLists() {
-		want := &server.ListFor{Account: a.account}
-		if p != nil {
-			want.Account = p.Account
-		}
-		if cfg.Project != "" {
-			want.Project, want.Folder, want.File = p.Name, p.Folder, cfg.Source
-		}
-		t = a.newFarList(&a.link, server.ListID(cfg.Target), want, cfg)
+	want := &server.ListFor{Account: a.account}
+	if p != nil {
+		want.Account = p.Account
 	}
-	if t == nil {
-		t = a.newTodo(cfg)
+	if cfg.Project != "" {
+		want.Project, want.Folder, want.File = p.Name, p.Folder, cfg.Source
 	}
-	a.todos[cfg.Target] = t
+	t := a.newFarList(&a.link, server.ListID(cfg.Target), want, cfg)
+	if t != nil {
+		a.todos[cfg.Target] = t
+	}
 	return t
 }
 
@@ -182,66 +177,6 @@ func (w *Window) todoFileRow(title, what string, files func() (source, target st
 	return row
 }
 
-func (a *App) newTodo(cfg *todo.Config) *todo.Compiler {
-	t := todo.NewCompiler(cfg)
-	t.Post = func(f func()) { idle(f) }
-	t.After = func(d time.Duration, f func()) {
-		after(uint(d.Milliseconds()), func() bool { f(); return false })
-	}
-	t.Changed = func() { a.listChanged(t) }
-	t.OnEvent = func(e todo.Event) { a.eventHappened(t, e) }
-	t.Scope = func() todo.Scope {
-		s := todo.Scope{Yes: map[string]bool{}, No: map[string]bool{}, Open: map[string]bool{}}
-		add := func(p *project.Project, ids []string) {
-			for _, id := range append(ids, p.Sessions...) {
-				if a.todoOf(p) == t && (cfg.Project != "" || cfg.IsWork(p.Folder)) {
-					s.Yes[id] = true
-				} else {
-					s.No[id] = true
-				}
-			}
-		}
-		for _, w := range a.windows {
-			var ids []string
-			for _, c := range w.conversations() {
-				ids = append(ids, c.S.ID)
-				s.Open[c.S.ID] = true
-			}
-			if w.project != nil {
-				add(w.project, ids)
-			}
-		}
-		for _, st := range a.closed {
-			add(st.Project, nil)
-		}
-		for _, k := range t.State.Checks {
-			s.Yes[k.Session] = true
-			if !k.Over() {
-				s.Open[k.Session] = true
-			}
-		}
-		for id := range s.Yes {
-			delete(s.No, id)
-		}
-		return s
-	}
-	t.Account = func() string {
-		if w := a.workWindow(t); w != nil {
-			return w.project.Account
-		}
-		for _, v := range a.todoViews() {
-			if v.win != nil && v.list == t {
-				return v.win.Account()
-			}
-		}
-		return ""
-	}
-	if cfg.PausedBy != "" {
-		t.Other = func() bool { return a.onBus(cfg.PausedBy) && cfg.ShownThere() }
-	}
-	return t
-}
-
 // listChanged shows a list as it is now.
 func (a *App) listChanged(t *todo.Compiler) {
 	for _, v := range a.todoViews() {
@@ -250,17 +185,6 @@ func (a *App) listChanged(t *todo.Compiler) {
 		}
 	}
 	a.showTaskBars(t)
-}
-
-// onBus says whether an app runs.
-func (a *App) onBus(name string) bool {
-	bus := a.DBusConnection()
-	if bus == nil {
-		return false
-	}
-	v, err := bus.CallSync(context.Background(), "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
-		glibv2.NewVariantTuple([]*glibv2.Variant{glibv2.NewVariantString(name)}), nil, gio.DBusCallFlagsNone, 1000)
-	return err == nil && v.ChildValue(0).Boolean()
 }
 
 // workWindow is the open project of a list, or nil.
@@ -518,7 +442,7 @@ func (v *todoView) render() {
 	t := v.list
 	text := t.Text()
 	v.showStatus()
-	if t.IsCopy() && v.showNav != nil {
+	if v.showNav != nil {
 		v.showNav()
 		v.showSort()
 	}
@@ -984,37 +908,6 @@ func withOthers(items []*todo.Item) []*todo.Item {
 }
 
 // --- events: what a task waits for ----------------------------------------------------------
-
-// eventHappened tells the user that what a task waited for happened.
-func (a *App) eventHappened(list *todo.Compiler, e todo.Event) {
-	title := "A task can go on"
-	for _, theme := range todo.Parse(list.Text()) {
-		var find func([]*todo.Item)
-		find = func(items []*todo.Item) {
-			for _, it := range items {
-				if it.ID == e.Item {
-					title, _ = todo.Split(it.Text)
-				}
-				find(it.Children)
-			}
-		}
-		find([]*todo.Item{theme})
-	}
-	n := gio.NewNotification(title)
-	body := "It's time: " + e.Label()
-	if !e.ToCheck() && e.At.IsZero() {
-		body = "Its turn: " + e.Label()
-	}
-	if e.ToCheck() {
-		body = "Happened: " + e.Label()
-		if e.Note != "" {
-			body += "\n" + e.Note
-		}
-	}
-	n.SetBody(body)
-	n.SetPriority(gio.NotificationPriorityHigh)
-	a.SendNotification("todo-event-"+e.Item, n)
-}
 
 // taskOfAsk is the ID of the shown task that a check or question is about, "" if none: a
 // check of the app's own has the task's ID in its own, one of Claude's names the task.

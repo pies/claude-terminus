@@ -56,14 +56,13 @@ func newDevicesGroup(w *Window) *devicesGroup {
 	g.pair.ConnectActivated(g.showLink)
 	g.pair.SetVisible(false)
 	g.Add(g.pair)
-	g.keepChanged()
 	return g
 }
 
 // follow reads the state each second, until the Preferences close.
 func (g *devicesGroup) follow() {
 	tick := func() bool {
-		if !g.gone && (keepRunning || g.on.Active()) {
+		if !g.gone {
 			g.call(server.Call{Do: "network"})
 		}
 		return !g.gone
@@ -72,23 +71,10 @@ func (g *devicesGroup) follow() {
 	after(1000, tick)
 }
 
-// keepChanged: without a server there is nothing to connect to.
-func (g *devicesGroup) keepChanged() {
-	g.on.SetSensitive(keepRunning || g.on.Active())
-	if !keepRunning && !g.on.Active() {
-		g.on.SetSubtitle("Needs “Keep sessions running”")
-	} else {
-		g.on.SetSubtitle("")
-	}
-}
-
 // call asks the server, and shows what it says.
 func (g *devicesGroup) call(call server.Call) {
 	go func() {
 		n, err := theApp.link.network(call)
-		if err == nil && call.Text != "" {
-			matchBoot()
-		}
 		idle(func() {
 			if !g.gone {
 				g.show(n, err)
@@ -108,7 +94,7 @@ func (g *devicesGroup) show(n *server.Network, err error) {
 	g.setting = true
 	g.on.SetActive(n.On)
 	g.setting = false
-	g.keepChanged()
+	g.on.SetSubtitle("")
 	if n.On && n.Error != "" {
 		g.on.SetSubtitle(escape(n.Error))
 	} else if n.On {

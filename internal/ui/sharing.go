@@ -39,7 +39,7 @@ func newSharingGroup(a *App) *sharingGroup {
 
 func (g *sharingGroup) follow() {
 	tick := func() bool {
-		if !g.gone && keepRunning && len(g.a.computers) > 0 {
+		if !g.gone && len(g.a.computers) > 0 {
 			g.read()
 		}
 		return !g.gone

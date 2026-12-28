@@ -25,7 +25,6 @@ import (
 	"claude-terminus/internal/project"
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
-	"claude-terminus/internal/vault"
 )
 
 // App has the windows and remembers their tabs for the next start.
@@ -36,10 +35,8 @@ type App struct {
 	vault       *vaultSettings
 	browser     string // for links: an app's id; "": GNOME's default
 	imported    bool
-	checked     bool          // the programs the app runs, at the first start
-	seen        string        // the version whose news were offered last
-	vaults      *vault.Server // for sessions that run in the app; made when needed
-	noVaults    bool
+	checked     bool   // the programs the app runs, at the first start
+	seen        string // the version whose news were offered last
 	vaultQueued atomic.Bool
 	here        atomic.Bool            // the user is at a window
 	looksAt     atomic.Pointer[string] // at the session in it, "" for none
@@ -71,7 +68,6 @@ type App struct {
 	dropOn         func() *pane        // a tab was dropped on its conversation
 	link           link                // to the server
 	computers      []*computer         // others, whose sessions can be used here
-	icons          tabIcons            // Claude chooses tabs' icons
 	sync           spaceSync           // the projects, with the server
 }
 
@@ -104,12 +100,11 @@ type state struct {
 	Zoom      float64        `json:"zoom,omitempty"`
 	Vault     *vaultSettings `json:"aws_vault,omitempty"`
 	Browser   string         `json:"browser,omitempty"`
-	Mode      string         `json:"mode,omitempty"`        // of new tabs
-	Keep      bool           `json:"keepRunning,omitempty"` // sessions run in the server
-	AutoIcons bool           `json:"autoIcons,omitempty"`   // Claude chooses the icons of tabs without one
-	Imported  bool           `json:"imported,omitempty"`    // Claude Terminal's projects were copied
-	Checked   bool           `json:"checked,omitempty"`     // see checkSetup
-	Seen      string         `json:"seen,omitempty"`        // see offerWhatsNew
+	Mode      string         `json:"mode,omitempty"`      // of new tabs
+	AutoIcons bool           `json:"autoIcons,omitempty"` // Claude chooses the icons of tabs without one
+	Imported  bool           `json:"imported,omitempty"`  // Claude Terminal's projects were copied
+	Checked   bool           `json:"checked,omitempty"`   // see checkSetup
+	Seen      string         `json:"seen,omitempty"`      // see offerWhatsNew
 	Windows   []windowState  `json:"windows"`
 	Active    string         `json:"active,omitempty"`     // the window in use last, by its ID
 	Closed    []windowState  `json:"closed,omitempty"`     // projects
@@ -150,10 +145,9 @@ func (a *App) Show() *Window {
 		if st.Mode != "" {
 			newMode = st.Mode
 		}
-		setKeepRunning(st.Keep)
 		go matchBoot()
 		a.takeComputers(server.SavedComputers())
-		if keepRunning && len(a.computers) > 0 { // what changed there, such as the shortcuts
+		if len(a.computers) > 0 { // what changed there, such as the shortcuts
 			a.readComputers(true, nil)
 		}
 		autoTabIcons = st.AutoIcons
@@ -212,9 +206,7 @@ func (a *App) Show() *Window {
 	}
 	w.Present()
 	if first {
-		if keepRunning {
-			go a.link.to() // also without a tab: the projects can have changed
-		}
+		go a.link.to() // also without a tab: the projects can have changed
 		a.readUsage()
 		a.watchProgram()
 		a.showProblems()
@@ -294,7 +286,7 @@ func (a *App) actions() {
 		}
 		v.(*farVault).Renew()
 		for _, w := range a.windows {
-			if w.usedVault() == vaulter(v.(*farVault)) {
+			if w.usedVault() == v.(*farVault) {
 				w.Present()
 				break
 			}
@@ -391,7 +383,7 @@ func (a *App) saveNow() {
 
 // state is all that is kept for the next start.
 func (a *App) state() *state {
-	st := &state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Keep: keepSetting, Imported: a.imported, Checked: a.checked, Seen: a.seen, Sync: a.sync.state()}
+	st := &state{Account: a.account, Zoom: a.style.Zoom, Font: a.style.Family, FontSize: a.style.Size, Vault: a.vault, Closed: a.closed, Tabs: a.closedTabs, Browser: a.browser, Mode: newMode, AutoIcons: autoTabIcons, Imported: a.imported, Checked: a.checked, Seen: a.seen, Sync: a.sync.state()}
 	for _, w := range a.windows {
 		st.Windows = append(st.Windows, w.state())
 	}
@@ -444,9 +436,6 @@ func (a *App) Quit() {
 	}
 	a.frozen = true
 	bugs.Ending()
-	if a.vaults != nil {
-		a.vaults.Stop()
-	}
 	for _, w := range slices.Clone(a.windows) {
 		w.end()
 	}

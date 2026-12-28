@@ -231,35 +231,12 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 		a.checkIcons()
 	})
 	sessions.Add(icons)
-	keep := adw.NewSwitchRow()
-	keep.SetTitle("Keep sessions running (experimental)")
-	keepText := func() {
-		keep.SetSubtitle(escape("Claude goes on when you close a window or the app. For tabs opened from now on" + bootText()))
-	}
-	keepText()
-	keep.SetActive(keepSetting)
 	devices := newDevicesGroup(w)
-	onProperty(keep, "active", func() {
-		setKeepRunning(keep.Active())
-		a.Save()
-		devices.keepChanged()
-		go func() {
-			matchBoot()
-			idle(func() {
-				if !devices.gone {
-					keepText()
-				}
-			})
-		}()
-	})
 	page.Add(sessions)
-	kept := adw.NewPreferencesGroup()
-	kept.SetTitle("Sessions")
-	kept.Add(keep)
 	computers := newComputersGroup(a)
 	sharing := newSharingGroup(a)
 	serving := adw.NewPreferencesPage()
-	serving.Add(kept)
+	serving.SetDescription(escape("Sessions, To Do and New run in a server on this computer, and go on when you close the app." + bootText()))
 	serving.Add(devices.PreferencesGroup)
 	serving.Add(computers.PreferencesGroup)
 	serving.Add(sharing.PreferencesGroup)
@@ -330,7 +307,7 @@ func modeRow() *adw.ComboRow {
 
 // addVaultRows adds the settings of AWS Vault, or says where they are: the main server's are for all.
 func addVaultRows(g *adw.PreferencesGroup, rows ...gtk.Widgetter) {
-	if keeper, _ := server.LentVault(""); keeper != "" && keepRunning {
+	if keeper, _ := server.LentVault(""); keeper != "" {
 		g.SetDescription("Sessions here use the AWS Vault of " + keeper + ", the main server, with its settings. One login there is for all computers.")
 		return
 	}

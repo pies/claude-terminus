@@ -760,8 +760,8 @@ func (v *runningView) stopIf(yes bool, r *runningRow, force bool) {
 	if st := v.serverState(s); st != nil {
 		key = st.Key
 	}
-	if c := r.conv; c != nil && c.proc != nil && c.computer == nil && !force { // one without a tab
-		c.proc.Stop()
+	if c := r.conv; c != nil && c.runs && c.computer == nil && !force { // its tab stays
+		c.far.stop(func() {})
 		key = ""
 	}
 	asked := key != "" || r.conv != nil && !force

@@ -49,9 +49,6 @@ func (w *Window) moveAway(c *Conversation) {
 	case len(w.app.computers) == 0:
 		w.say("There Is No Other Computer", "Add one in Preferences > Server first. Its sessions can then be used from here, and moved.")
 		return
-	case c.far == nil:
-		w.say("The Server Doesn't Have This Session", "Turn on “Keep sessions running” in the Preferences and open the session again: the server moves it.")
-		return
 	case c.Working() || len(c.S.Pending)+len(c.S.Background)+len(c.S.Agents) > 0:
 		c.hint("Claude is still working: wait until it is done, or stop it", 3000)
 		return

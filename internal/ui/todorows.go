@@ -483,7 +483,7 @@ func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
 		click := gtk.NewGestureClick()
 		click.ConnectReleased(func(int, float64, float64) {
 			if !v.list.Checking(it) { // once, also on a double click
-				v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) })
+				v.later(func() { v.list.RunCheck(v.list.ResolveNow(it, time.Now())) })
 			}
 		})
 		control(n, click)
@@ -542,7 +542,7 @@ func (v *todoView) checkButton(it *todo.Item) gtk.Widgetter {
 	if !todo.CanResolve(it) {
 		return nil
 	}
-	check := func() { v.later(func() { v.startCheck(v.list.ResolveNow(it, time.Now())) }) }
+	check := func() { v.later(func() { v.list.RunCheck(v.list.ResolveNow(it, time.Now())) }) }
 	why, _ := v.list.NotDoneWhy(it)
 	switch {
 	case v.list.Checking(it):
@@ -643,7 +643,7 @@ func (v *todoView) question(q todo.Question, framed bool) *gtk.Box {
 		b.SetTooltipText("A session looks into it in the background, in the mode new tabs start in. It is told to only look and report")
 		b.ConnectClicked(func() {
 			delete(v.drafts, q.ID)
-			v.later(func() { v.startCheck(q) })
+			v.later(func() { v.list.RunCheck(q) })
 		})
 		buttons.Append(b)
 		// All of it, so that the user knows what they approve.

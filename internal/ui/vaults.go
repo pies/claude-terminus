@@ -2,29 +2,18 @@ package ui
 
 import (
 	"log/slog"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 
-	"claude-terminus/internal/claude"
 	"claude-terminus/internal/server"
 	"claude-terminus/internal/vault"
 )
 
-// AWS Vault runs in the server, for its sessions (internal/server/vaults.go), and what aws-vault asks
-// is answered here. For sessions that run in the app itself, the app has an aws-vault of its own.
+// AWS Vault runs in the servers, for their sessions (internal/server/vaults.go), and what aws-vault
+// asks is answered here.
 
-// vaulter is one aws-vault command: a *vault.Vault here, or a *farVault in a server.
-type vaulter interface {
-	Status() vault.Status
-	Want()
-	Unlock()
-	Renew()
-	Dismiss()
-	Answer(text string)
-}
-
+// farVault is one aws-vault command in a server.
 type farVault struct {
 	link    *link
 	id      string
@@ -75,33 +64,24 @@ func (v *farVault) Answer(text string) {
 }
 
 // vaultPlace is where a vault asks for the touch, if that is not here.
-func vaultPlace(v vaulter) string {
-	f, ok := v.(*farVault)
-	if !ok {
-		return ""
-	}
-	if on := f.state().On; on == server.HostName() {
+func vaultPlace(v *farVault) string {
+	if on := v.state().On; on == server.HostName() {
 		return ""
 	} else if on != "" { // the main server's
 		return on
 	}
-	if f.link.way != nil {
-		return f.link.name
+	if v.link.way != nil {
+		return v.link.name
 	}
 	return ""
 }
 
 // vaultFrom is the other computer whose session waits for the vault, or "".
-func vaultFrom(v vaulter) string {
-	if f, ok := v.(*farVault); ok {
-		return f.state().For
-	}
-	return ""
-}
+func vaultFrom(v *farVault) string { return v.state().For }
 
 // askedFromAway are those of this computer's server that a session on another computer waits for:
 // that one needs no tab here.
-func (a *App) askedFromAway() (all []vaulter) {
+func (a *App) askedFromAway() (all []*farVault) {
 	if o := a.link.over.Load(); o != nil {
 		for _, s := range o.Vaults {
 			if s.For != "" {
@@ -114,10 +94,7 @@ func (a *App) askedFromAway() (all []vaulter) {
 
 // lentVault is the main server's vault for the sessions of this window, or nil. ok: AWS Vault is that
 // one's, and not this computer's.
-func (w *Window) lentVault() (v vaulter, ok bool) {
-	if !w.app.link.serverVaults() {
-		return nil, false
-	}
+func (w *Window) lentVault() (v *farVault, ok bool) {
 	folder := ""
 	if w.project != nil {
 		folder = w.project.Folder
@@ -127,45 +104,6 @@ func (w *Window) lentVault() (v vaulter, ok bool) {
 		return w.app.link.vault(id, ""), true
 	}
 	return nil, keeper != ""
-}
-
-// serverVaults is whether this computer's server has AWS Vault for its sessions: not one from before
-// that, which still runs. Before the first connection, it is taken to.
-func (l *link) serverVaults() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.client == nil || l.client.Vaults
-}
-
-// ownVaults are the app's own, made when a session needs one.
-func (a *App) ownVaults() *vault.Server {
-	if a.vaults == nil && !a.noVaults {
-		s, err := vault.NewServer(filepath.Join(claude.StateHome(), "claude-terminus"), a.vaultNews)
-		if err != nil {
-			warn("no AWS Vault", err)
-			a.noVaults = true
-			return nil
-		}
-		s.SetPresent(a.here.Load())
-		a.vaults = s
-	}
-	return a.vaults
-}
-
-// vaultFor is the one for a command, in the server or here. nil: it is no such command.
-func (a *App) vaultFor(command string, inServer bool) vaulter {
-	if _, ok := vault.Parse(command); !ok {
-		return nil
-	}
-	if inServer && a.link.serverVaults() {
-		return a.link.vault(vault.ID(command), command)
-	}
-	if s := a.ownVaults(); s != nil {
-		if v := s.Vault(command); v != nil {
-			return v
-		}
-	}
-	return nil
 }
 
 // vaultNews updates the windows, soon. It is called from any goroutine.
@@ -205,9 +143,6 @@ func (a *App) sayPresent(here bool) {
 	}
 	if was := a.looksAt.Swap(&at); a.here.Swap(here) == here && was != nil && *was == at {
 		return
-	}
-	if a.vaults != nil {
-		a.vaults.SetPresent(here)
 	}
 	go a.link.present()
 	for _, c := range a.computers {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,16 +17,6 @@ import (
 
 // Sessions in the server (internal/server): they go on without a window. The conversation shows a
 // copy of the session; what the user does goes to the server, and all that comes of it comes back.
-
-// keepRunning is whether the sessions of new tabs run in the server; keepSetting is what the
-// Preferences say of it.
-var keepRunning, keepSetting bool
-
-func setKeepRunning(on bool) {
-	keepSetting = on
-	keepBoot.Store(on)
-	keepRunning = on || os.Getenv("TERMINUS_KEEP_RUNNING") == "1"
-}
 
 // link is the app's connection to the server.
 type link struct {
@@ -111,7 +100,6 @@ func (l *link) arrived() {
 	if l.way == nil {
 		l.getSpaces()
 		l.getClaude()
-		idle(theApp.listsMoved)
 	}
 	l.openLists()
 }
@@ -188,7 +176,7 @@ func (l *link) lost() {
 		f := v.(*far)
 		f.c.later(func() {
 			if !f.c.closed {
-				f.first, f.c.proc = false, nil // claude is started again if it ended with the server
+				f.first, f.c.runs = false, false // claude is started again if it ended with the server
 				f.open()
 			}
 		})
@@ -263,8 +251,8 @@ func (f *far) setup() server.Setup {
 	if c.computer != nil {
 		return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs}
 	}
-	return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs, Allow: c.allow,
-		Env: c.vaultEnv(), Vault: c.vaultCommand(), MCP: c.terminusMCP()}
+	return server.Setup{Cwd: c.S.Cwd, Account: c.Account, Model: c.model, Effort: c.effort, Dirs: c.dirs,
+		Vault: c.vaultCommand(), MCP: c.terminusMCP()}
 }
 
 // call asks the server for something. done, if any, is called in the main loop when it went well;
@@ -305,7 +293,7 @@ func (f *far) failed(title string, err error) {
 	if c.closed {
 		return
 	}
-	c.proc, c.loading = nil, false
+	c.runs, c.loading = false, false
 	f.stopped(title, err.Error())
 }
 
@@ -345,7 +333,7 @@ func (f *far) start() {
 			f.failed("Claude could not be started.", err)
 			return
 		}
-		c.proc = f
+		c.runs = true
 		f.unstop()
 		if c.vault != nil {
 			c.vault.Want()
@@ -415,7 +403,7 @@ func (f *far) apply(u *server.Update) {
 		f.first = true
 		c.loading = false
 		if st.State != "" && c.computer != nil {
-			c.proc = f
+			c.runs = true
 			f.unstop()
 		} else if st.State != "" { // it ran before we came
 			c.vaultNow()
@@ -432,28 +420,18 @@ func (f *far) apply(u *server.Update) {
 	}
 	c.takeIcon(st.Icon)
 	switch {
-	case st.State != "" && c.proc == nil && f.card != nil: // a prompt started it, maybe one from another device
-		c.proc = f
+	case st.State != "" && !c.runs && f.card != nil: // a prompt started it, maybe one from another device
+		c.runs = true
 		f.unstop()
-	case st.State == "" && !st.Starting && c.proc != nil:
-		c.proc = nil
+	case st.State == "" && !st.Starting && c.runs:
+		c.runs = false
 		f.stopped("Claude stopped.", "")
 	}
 }
 
-// --- as the conversation's process --------------------------------------------------
-
-// Stop ends claude there, for another one to have the session.
-func (f *far) Stop() { f.call(server.Call{Do: "stop"}, nil) }
-
-// Wait waits until what was asked before is done.
-func (f *far) Wait(d time.Duration) {
-	over := make(chan struct{})
-	f.order <- func() { close(over) }
-	select {
-	case <-over:
-	case <-time.After(d):
-	}
+// stop ends claude there, and then calls done: another one can have the session.
+func (f *far) stop(done func()) {
+	f.try(server.Call{Do: "stop"}, func(*server.Reply, error) { done() })
 }
 
 // --- what the user does: claude.Far -------------------------------------------------
@@ -568,14 +546,12 @@ func (f *far) Shelled(n int, s *server.Shell) {
 // farShell is a ! command that runs in the server.
 type farShell struct {
 	f *far
-	s *server.Shell
+	s *server.Shell // its Out is as much as shows
 }
 
-func (s *farShell) Text(int) string  { return s.s.Out } // the server gives as much as shows
 func (s *farShell) Hidden() bool     { return s.s.Hidden }
 func (s *farShell) Type(text string) { s.f.Do("type", text) }
 func (s *farShell) Interrupt()       { s.f.Do("stop-shell", "") }
-func (s *farShell) Hangup()          {}
 
 // tell has the server do something with a session that has no tab here.
 func (l *link) tell(call server.Call) error {

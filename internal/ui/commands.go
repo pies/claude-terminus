@@ -81,7 +81,7 @@ func init() { // (not in the declaration: /help lists them)
 		}
 	}, "name")
 	add("restart", "", "Start Claude Code again, with the same conversation", func(c *Conversation, _ string) {
-		if c.proc == nil {
+		if !c.runs {
 			c.start()
 			return
 		}
@@ -845,28 +845,18 @@ func (c *Conversation) moveToTerminal(command string) {
 		if !yes || c.closed || c.pane == nil {
 			return
 		}
-		p := c.proc
-		c.proc = nil
-		c.S.Stopped()
-		if p != nil {
-			p.Stop()
-		}
-		go func() {
-			if p != nil {
-				p.Wait(6e9) // both would write the transcript
+		c.runs = false      // no card says that it stopped
+		c.far.stop(func() { // both would write the transcript
+			if c.pane == nil {
+				return
 			}
-			idle(func() {
-				if c.closed || c.pane == nil {
-					return
-				}
-				if c.inTerminal(command, c.S.ID) {
-					c.pane.view.ClosePage(c.pane.view.Page(c))
-				} else {
-					c.resume = c.Resumable()
-					c.start()
-				}
-			})
-		}()
+			if c.inTerminal(command, c.S.ID) {
+				c.pane.view.ClosePage(c.pane.view.Page(c))
+			} else {
+				c.resume = c.Resumable()
+				c.start()
+			}
+		})
 	})
 }
 

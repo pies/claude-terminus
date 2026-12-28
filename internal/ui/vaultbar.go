@@ -44,16 +44,12 @@ func (a *App) setUpVaults(s *vaultSettings) {
 }
 
 // usedVault is the one that new sessions of this window use, or nil.
-func (w *Window) usedVault() vaulter { return w.vault(keepRunning) }
-
-func (w *Window) vault(inServer bool) vaulter {
+func (w *Window) usedVault() *farVault {
 	if w.app.vault == nil {
 		return nil
 	}
-	if inServer {
-		if v, ok := w.lentVault(); ok {
-			return v
-		}
+	if v, ok := w.lentVault(); ok {
+		return v
 	}
 	on, command := w.app.vault.On, w.app.vault.Command
 	if p := w.project; p != nil {
@@ -67,13 +63,16 @@ func (w *Window) vault(inServer bool) vaulter {
 	if !on {
 		return nil
 	}
-	return w.app.vaultFor(command, inServer)
+	if _, ok := vault.Parse(command); !ok {
+		return nil // it is no such command
+	}
+	return w.app.link.vault(vault.ID(command), command)
 }
 
 // vaultChanged: sessions that use another one now start again once Claude is idle.
 func (a *App) vaultChanged() {
 	for c := range a.conversations() {
-		if c.pane != nil && c.proc != nil && c.computer == nil && c.vault != c.pane.win.vault(c.far != nil) {
+		if c.pane != nil && c.runs && c.computer == nil && c.vault != c.pane.win.usedVault() {
 			c.relogin()
 		}
 	}
@@ -81,24 +80,9 @@ func (a *App) vaultChanged() {
 	a.Save()
 }
 
-// env is for what runs in the conversation.
-func (c *Conversation) env() []string {
-	env := claude.AccountEnv(c.Account)
-	return append(env, c.vaultEnv()...)
-}
-
-// vaultEnv is for a session whose vault is the app's own.
-func (c *Conversation) vaultEnv() []string {
-	if v, ok := c.vault.(*vault.Vault); ok {
-		return theApp.vaults.Env(v)
-	}
-	return nil
-}
-
-// vaultCommand is for a session whose vault is the server's.
 func (c *Conversation) vaultCommand() string {
-	if v, ok := c.vault.(*farVault); ok {
-		return v.command
+	if c.vault != nil {
+		return c.vault.command
 	}
 	return ""
 }
@@ -142,7 +126,7 @@ func (a *App) showVaults() {
 		w.showVaultButton()
 		if lent, isLent := w.lentVault(); isLent {
 			for _, c := range w.conversations() {
-				if c.far != nil && c.computer == nil { // the server sees to the session
+				if c.computer == nil { // the server sees to the session
 					c.vault = lent
 				}
 			}
@@ -162,7 +146,7 @@ func needsUser(st vault.Status) bool {
 type vaultBar struct {
 	*gtk.Revealer
 	win     *Window
-	v       vaulter // the one it shows
+	v       *farVault // the one it shows
 	text    *gtk.Label
 	spinner *adw.Spinner
 	icon    *gtk.Image
@@ -239,7 +223,7 @@ func (b *vaultBar) unlock(f func()) {
 func (b *vaultBar) show() {
 	b.v = nil
 	var st vault.Status
-	look := func(v vaulter) {
+	look := func(v *farVault) {
 		if v == nil || b.v != nil {
 			return
 		}

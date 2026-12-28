@@ -104,19 +104,11 @@ func appState(v any) (there bool) {
 	return claude.ReadJSON(filepath.Join(claude.StateHome(), "claude-terminus", "state.json"), v)
 }
 
-// listsHere: the lists are the server's. With an app that runs its sessions itself, they are the app's.
-func listsHere() bool {
-	var st struct {
-		Keep bool `json:"keepRunning"`
-	}
-	return !appState(&st) || st.Keep || os.Getenv("TERMINUS_KEEP_RUNNING") == "1"
-}
-
 // startLists is for a server that runs as a program: it goes on with the lists it had.
 func (s *Server) startLists() {
 	ls := &lists{s: s, file: filepath.Join(claude.StateHome(), "claude-terminus", "lists.json"), all: map[string]*list{}}
 	s.lists = ls
-	if !listsHere() || s.main.name() != "" {
+	if s.main.name() != "" {
 		return
 	}
 	var saved []ListFor
@@ -356,7 +348,7 @@ func (l *list) run() {
 
 // look does what is due: updates, checks, and what a time has come for.
 func (l *list) look() {
-	if len(l.watchers) == 0 && (!listsHere() || time.Since(l.unwatched) > listUnused && !l.of.s.wanted(l.wish(), l.t.Target)) {
+	if len(l.watchers) == 0 && time.Since(l.unwatched) > listUnused && !l.of.s.wanted(l.wish(), l.t.Target) {
 		go l.of.drop(l)
 		return
 	}

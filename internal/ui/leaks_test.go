@@ -21,6 +21,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/running"
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 )
 
@@ -42,6 +43,7 @@ func TestLeaks(t *testing.T) {
 	defer func() { claude.Home = before }()
 	t.Setenv("PATH", "")
 	t.Setenv("TERMINUS_NO_FEED", "1")
+	startServer = func() error { go server.Run(); return nil } // it goes on until the tests are over
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -188,7 +190,10 @@ func TestLeaks(t *testing.T) {
 				}
 				w.SetContent(list)
 				w.Present()
-				spin(300 * time.Millisecond)
+				for end := time.Now().Add(5 * time.Second); widgetsIn(list.body) < 150 && time.Now().Before(end); {
+					spin(100 * time.Millisecond) // the server sends it
+					list.render()
+				}
 				if n := widgetsIn(list.body); n < 150 {
 					t.Fatalf("To Do shows no tasks: %d widgets", n)
 				}

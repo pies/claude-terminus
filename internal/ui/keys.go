@@ -203,7 +203,7 @@ func (a *App) followKeys() {
 				a.onKeys()
 			}
 		}
-		if n++; n%12 == 0 && keepRunning { // also one that was added in a terminal
+		if n++; n%12 == 0 { // also one that was added in a terminal
 			a.readComputers(false, nil) // the server compares them then
 		}
 		return true

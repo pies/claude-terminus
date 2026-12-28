@@ -43,10 +43,10 @@ type Conversation struct {
 	OnAttention func()
 
 	pane         *pane // whose tab it is in
-	proc         process
+	runs         bool  // claude does, as far as the app knows
 	resume       bool
 	login        *gtk.ListBoxRow // the card that asks for it
-	vault        vaulter         // that claude was started with
+	vault        *farVault       // that claude was started with
 	stale        bool            // start claude again once it is idle
 	opened       bool
 	closed       bool
@@ -60,8 +60,6 @@ type Conversation struct {
 	prompts      []promptRef     // the user's, in order: for the pinned one
 	pinned       *gtk.Button     // at the top: the prompt of what shows, when it is out of sight
 	pinnedRow    *gtk.ListBoxRow // the one it shows
-	home         *Window         // of a session that started without a tab
-	watch        func()          // called when something changed, for who waits for its end; or nil
 	icon         string          // of its tab
 	autoIcon     bool            // Claude chooses it (tabicons.go)
 	noIcon       bool            // the user chose none: Claude doesn't choose one either
@@ -69,14 +67,13 @@ type Conversation struct {
 	messagesOnly bool            // the tool calls are hidden
 	list         *gtk.ListBox
 	scroll       *gtk.ScrolledWindow
-	allow        []string  // tools it may use without asking (a check's)
 	first        string    // sent once claude has started (until then it is in the prompt)
 	todoList     string    // the To Do list (its Target) of the task it was started for, if any
 	task         *taskBar  // at the top: the To Do task it works on
 	loading      bool      // its history is being read
 	taskShown    string    // its taskState as the To Do lists last heard it
 	stick        bool      // stay at the bottom as messages come
-	far          *far      // its session runs in the server; nil: here
+	far          *far      // its session, in a server; nil: not opened yet
 	computer     *computer // it runs on this other one (computers.go); nil: here
 	moved        bool      // its session is on another computer now, and another tab has it
 	goesOn       bool      // its session goes on in the server when this closes
@@ -337,57 +334,18 @@ func (c *Conversation) taskState() string {
 
 // --- process -------------------------------------------------------------------------
 
-// Open shows the conversation so far and starts claude, the first time it is called.
+// Open shows the conversation so far and starts claude, the first time it is called: both are the
+// server's to do.
 func (c *Conversation) Open() {
 	if c.opened {
 		return
 	}
-	c.opened = true
-	id, at := c.S.ID, ""
-	if !c.resume {
-		id, at = c.fork, c.at
+	c.opened, c.loading = true, true
+	if c.computer == nil {
+		go paths.Warm(c.S.Cwd) // the files that its texts name
 	}
-	if c.computer != nil || keepRunning && c.pane != nil {
-		c.loading = true
-		c.showColor()
-		c.toServer()
-		return
-	}
-	if id == "" { // a new one
-		go paths.Warm(c.S.Cwd)
-		c.showColor()
-		c.start()
-		return
-	}
-	c.loading = true
-	cwd, account, resume := c.S.Cwd, c.Account, c.resume
-	go func() { // a long one takes a while to read, and the files it names to look up
-		h := claude.ReadHistory(id, at)
-		for _, it := range h.Items {
-			if it.Text != "" {
-				markdown.Render(it.Text, cwd) // for the files it finds, which are kept
-			}
-		}
-		var holder *claude.Holder
-		if resume {
-			holder = claude.HeldBy(id, account)
-		}
-		c.later(func() {
-			c.loading = false
-			if c.closed {
-				return
-			}
-			title, color := c.S.Title, c.S.Color
-			c.load(h)
-			if !c.resume {
-				c.S.Title, c.S.Color = cmp.Or(title, c.S.Title), cmp.Or(color, c.S.Color)
-			}
-			c.showColor()
-			if c.proc == nil {
-				c.startUnless(holder)
-			}
-		})
-	}()
+	c.showColor()
+	c.toServer()
 }
 
 // elsewhere puts a new conversation on another computer, for what NewConversation read here.
@@ -527,11 +485,9 @@ func (c *Conversation) askLogin() {
 	}
 	if c.computer != nil {
 		c.login = c.card("Not logged in to Claude on "+c.computer.Name, wrapped("Log in there, then start it again.", "dim-label"), "Start Again", nil)
-		c.watched()
 		return
 	}
 	c.login = c.card("Not logged in to Claude.", wrapped("The “"+name+"” account needs a login.", "dim-label"), "Log In…", c.logIn)
-	c.watched()
 }
 
 func (c *Conversation) logIn() {
@@ -551,24 +507,12 @@ func (c *Conversation) relogin() {
 		c.login = nil
 	}
 	switch {
-	case c.proc != nil:
+	case c.runs:
 		c.stale = true
 		c.renew()
 	case asked && !c.closed:
 		c.start()
 	}
-}
-
-func (c *Conversation) watched() {
-	if c.watch != nil {
-		c.watch()
-	}
-}
-
-// process is the claude of a conversation, here or in the server.
-type process interface {
-	Stop()
-	Wait(d time.Duration)
 }
 
 func (c *Conversation) start() {
@@ -589,9 +533,7 @@ func (c *Conversation) vaultNow() {
 		return
 	}
 	if c.pane != nil {
-		c.vault = c.pane.win.vault(c.far != nil)
-	} else if c.home != nil {
-		c.vault = c.home.vault(c.far != nil)
+		c.vault = c.pane.win.usedVault()
 	}
 }
 
@@ -607,50 +549,7 @@ func (c *Conversation) startUnless(h *claude.Holder) {
 	}
 	claude.PrepareAccount(c.Account)
 	c.vaultNow()
-	if c.far != nil {
-		c.far.start()
-		return
-	}
-	var proc *claude.Process
-	proc, err := claude.Start(claude.Options{SessionID: c.S.ID, Resume: c.resume, Cwd: c.S.Cwd, Model: c.model,
-		Mode: c.S.Mode, Env: c.env(), Effort: c.effort, Dirs: c.dirs, Fork: c.fork, At: c.at, MCP: c.terminusMCP(), Allow: c.allow},
-		func(m *claude.Message) {
-			c.later(func() {
-				if c.proc == process(proc) {
-					c.S.Handle(m)
-				}
-			})
-		},
-		func(code int, stderr string) {
-			c.later(func() {
-				if c.proc == process(proc) {
-					c.exited(code, stderr)
-				}
-			})
-		})
-	if err != nil {
-		c.exited(-1, err.Error())
-		return
-	}
-	c.proc = proc
-	c.S.Started(proc)
-	if c.S.NoThinking { // as it was before a restart
-		c.S.SetThinking(false)
-	}
-	if !c.resume && c.fork != "" && c.S.Title != "" {
-		c.S.Rename(c.S.Title) // else it has the other one's name
-	}
-	if c.vault != nil {
-		c.vault.Want()
-	}
-	if text := c.first; text != "" {
-		c.first = ""
-		if c.entry.text() == text { // else the user is changing it
-			c.entry.set("", true)
-			c.send(text)
-		}
-	}
-	c.Changed()
+	c.far.start()
 }
 
 // later runs f in the main loop, in order.
@@ -692,7 +591,6 @@ func (c *Conversation) free() {
 // Close stops claude. The returned function waits for its end.
 func (c *Conversation) Close() (wait func()) {
 	c.closed = true
-	c.watched()
 	c.endClicks()
 	c.search.pop.Unparent()
 	after(1000, func() bool { // once its tab is gone
@@ -700,20 +598,11 @@ func (c *Conversation) Close() (wait func()) {
 		after(5000, func() bool { go giveBack(); return false }) // once Go has let go of it too
 		return false
 	})
-	if c.far != nil {
-		c.proc = nil
-		return c.far.end(c.goesOn || c.computer != nil)
-	}
-	if c.running != nil {
-		c.running.cmd.Hangup()
-	}
-	p := c.proc
-	c.proc = nil
-	if p == nil {
+	c.runs = false
+	if c.far == nil { // it was never opened
 		return func() {}
 	}
-	p.Stop()
-	return func() { p.Wait(6 * time.Second) }
+	return c.far.end(c.goesOn || c.computer != nil)
 }
 
 // SetAccount goes on with another account, once claude is idle.
@@ -724,11 +613,9 @@ func (c *Conversation) SetAccount(name string) {
 
 // renew starts claude again if that waits for it to be idle. The conversation goes on.
 func (c *Conversation) renew() {
-	p := c.proc
-	if !c.stale || c.closed || p == nil || c.inUse() {
-		return
+	if c.stale && !c.closed && c.runs && !c.inUse() {
+		c.restart()
 	}
-	c.restart()
 }
 
 // inUse is whether starting claude again would cut something off.
@@ -740,7 +627,7 @@ func (c *Conversation) inUse() bool {
 // it is asked again soon.
 func (c *Conversation) askReload() {
 	const soon = 4 * time.Second
-	if c.proc != nil && c.inUse() && time.Since(c.reloadAt) > soon {
+	if c.runs && c.inUse() && time.Since(c.reloadAt) > soon {
 		c.reloadAt, c.stale = time.Now(), true
 		c.hint("Reloads once Claude is done; again to stop it and reload now", uint(soon.Milliseconds()))
 		return
@@ -759,7 +646,7 @@ func (c *Conversation) moveTo(dir string) {
 		return
 	}
 	c.S.Cwd = dir
-	if c.proc != nil {
+	if c.runs {
 		c.restart()
 	} else {
 		c.Changed()
@@ -769,7 +656,7 @@ func (c *Conversation) moveTo(dir string) {
 // reload starts claude again for this conversation, which goes on where it was: it reads its
 // settings, MCP servers, skills and CLAUDE.md files again.
 func (c *Conversation) reload() {
-	if c.proc != nil {
+	if c.runs {
 		c.restart()
 		return
 	}
@@ -778,47 +665,9 @@ func (c *Conversation) reload() {
 }
 
 func (c *Conversation) restart() {
-	if c.far != nil {
-		c.stale = false
-		c.vaultNow() // its setting may have changed
-		c.far.restart()
-		return
-	}
-	p := c.proc
-	c.stale, c.proc = false, nil
-	c.S.Stopped()
-	c.Changed()
-	p.Stop()
-	go func() {
-		p.Wait(6 * time.Second)
-		c.later(func() {
-			if !c.closed && c.proc == nil {
-				c.resume = c.Resumable()
-				c.start()
-			}
-		})
-	}()
-}
-
-func (c *Conversation) exited(code int, stderr string) {
-	c.proc = nil
-	c.S.Stopped()
-	// Without a transcript there is nothing to resume: start it as new.
-	c.resume = claude.FindTranscript(c.S.ID) != ""
-	title := "Claude stopped."
-	if code != 0 {
-		title = fmt.Sprintf("Claude stopped (exit code %d).", code)
-	}
-	var body gtk.Widgetter
-	if s := strings.TrimSpace(stderr); s != "" {
-		body = textView(s, "side-mono")
-	}
-	if code == 127 { // the login shell found no claude
-		title = "Claude Code isn't installed, or isn't on your login shell's PATH."
-		body = wrapped("Install it from https://claude.com/claude-code, check that claude runs in a terminal, then start again.", "dim-label")
-	}
-	c.card(title, body, "Start Again", nil)
-	c.watched()
+	c.stale = false
+	c.vaultNow() // its setting may have changed
+	c.far.restart()
 }
 
 // --- the conversation (claude.View) ----------------------------------------------------
@@ -1079,7 +928,6 @@ func (c *Conversation) Changed() {
 	c.toBack.SetVisible(s.Busy && s.Waits())
 	c.bar.update()
 	c.OnChange()
-	c.watched()
 	if st := c.taskState(); st != c.taskShown && theApp != nil {
 		was := c.taskShown
 		c.taskShown = st // a task it works on shows it
@@ -1468,16 +1316,8 @@ func (c *Conversation) send(text string) {
 	images := c.images
 	c.images = nil
 	c.showImages()
-	var data []string
-	for _, i := range images {
-		data = append(data, i.Data)
-	}
 	c.stick = true
-	if c.far == nil { // else it comes back from the server
-		c.turnFrom = len(c.answers)
-		c.addPrompt(text, data)
-	}
-	c.S.Prompt(text, images)
+	c.S.Prompt(text, images) // it shows once it comes back from the server
 }
 
 // --- pictures --------------------------------------------------------------------------
