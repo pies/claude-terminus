@@ -39,18 +39,20 @@ func (l *link) vault(id, command string) *farVault {
 	return v.(*farVault)
 }
 
-func (v *farVault) Status() vault.Status {
+func (v *farVault) Status() vault.Status { return v.state().Status }
+
+func (v *farVault) state() server.VaultState {
 	if o := v.link.over.Load(); o != nil {
 		for _, s := range o.Vaults {
 			if s.ID == v.id {
 				if s.State == vault.Asking && s.Question == v.answered {
 					s.State = vault.Busy
 				}
-				return s.Status
+				return s
 			}
 		}
 	}
-	return vault.Status{}
+	return server.VaultState{}
 }
 
 func (v *farVault) do(what, answer string) {
@@ -74,10 +76,57 @@ func (v *farVault) Answer(text string) {
 
 // vaultPlace is where a vault asks for the touch, if that is not here.
 func vaultPlace(v vaulter) string {
-	if f, ok := v.(*farVault); ok && f.link.way != nil {
+	f, ok := v.(*farVault)
+	if !ok {
+		return ""
+	}
+	if on := f.state().On; on == server.HostName() {
+		return ""
+	} else if on != "" { // the main server's
+		return on
+	}
+	if f.link.way != nil {
 		return f.link.name
 	}
 	return ""
+}
+
+// vaultFrom is the other computer whose session waits for the vault, or "".
+func vaultFrom(v vaulter) string {
+	if f, ok := v.(*farVault); ok {
+		return f.state().For
+	}
+	return ""
+}
+
+// askedFromAway are those of this computer's server that a session on another computer waits for:
+// that one needs no tab here.
+func (a *App) askedFromAway() (all []vaulter) {
+	if o := a.link.over.Load(); o != nil {
+		for _, s := range o.Vaults {
+			if s.For != "" {
+				all = append(all, a.link.vault(s.ID, ""))
+			}
+		}
+	}
+	return all
+}
+
+// lentVault is the main server's vault for the sessions of this window, or nil. ok: AWS Vault is that
+// one's, and not this computer's.
+func (w *Window) lentVault() (v vaulter, ok bool) {
+	if !w.app.link.serverVaults() {
+		return nil, false
+	}
+	folder := ""
+	if w.project != nil {
+		folder = w.project.Folder
+	}
+	keeper, id := server.LentVault(folder)
+	if keeper != "" && id != "" {
+		return w.app.link.vault(id, ""), true
+	}
+	return nil, keeper != ""
 }
 
 // serverVaults is whether this computer's server has AWS Vault for its sessions: not one from before

@@ -53,12 +53,13 @@ type Status struct {
 	Until time.Time `json:"until,omitzero"`
 }
 
-type credentials struct {
+// Credentials are for a short time.
+type Credentials struct {
 	AccessKeyId, SecretAccessKey, SessionToken string
 	Expiration                                 time.Time
 }
 
-func (c *credentials) left() time.Duration {
+func (c *Credentials) left() time.Duration {
 	if c == nil {
 		return 0
 	}
@@ -74,7 +75,7 @@ type Vault struct {
 	mu       sync.Mutex
 	st       Status
 	present  bool // the user is at the app
-	creds    *credentials
+	creds    *Credentials
 	pass     string // the passphrase, only here in memory
 	run      *run
 	failed   time.Time
@@ -196,8 +197,8 @@ func (v *Vault) Stop() {
 
 var errLocked = errors.New("AWS Vault is locked. The user has to unlock it in Claude Terminus (a touch of the YubiKey); ask them, then try again")
 
-// get waits for credentials, until the user has unlocked them.
-func (v *Vault) get(ctx context.Context) (*credentials, error) {
+// Get waits for credentials, until the user has unlocked them.
+func (v *Vault) Get(ctx context.Context) (*Credentials, error) {
 	for {
 		v.mu.Lock()
 		creds, left, since := v.creds, v.creds.left(), time.Since(v.failed)
@@ -396,7 +397,7 @@ func (v *Vault) list(profiles []string) (time.Duration, string) {
 }
 
 // export gets credentials. aws-vault asks on a terminal of ours, the answer is in a pipe.
-func (v *Vault) export() (*credentials, *run, error) {
+func (v *Vault) export() (*Credentials, *run, error) {
 	r := &run{last: time.Now()}
 	words := append([]string{"export", "--format=json"}, v.cmd.Flags...)
 	cmd := command("exec env " + v.line(append(words, v.cmd.Profile)...))
@@ -460,7 +461,7 @@ func (v *Vault) export() (*credentials, *run, error) {
 	if err != nil {
 		return nil, r, err
 	}
-	c := &credentials{}
+	c := &Credentials{}
 	if err := json.Unmarshal([]byte(out.String()), c); err != nil || c.AccessKeyId == "" {
 		return nil, r, errors.New("it gave no credentials")
 	}

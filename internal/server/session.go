@@ -45,37 +45,40 @@ type Session struct {
 
 	now atomic.Value // the ID it has now: /clear changes it
 
-	mu       sync.Mutex
-	s        *claude.Session
-	run      Runner
-	resume   bool
-	fork, at string
-	setup    Setup
-	check    bool // see State.Check
-	vaults   *vault.Server
-	stale    bool // claude starts again once it is idle
-	closed   bool
-	shell    *shell.Command // the ! command that runs
-	shellRow *Row
-	program  string  // Setup.Program when claude started
-	idle     int     // how often in a row the server found it idle, with nobody there
-	starting bool    // the claude before is still ending
-	held     []*Call // prompts that came meanwhile
-	epoch    int64
-	seq      int64
-	rows     []*Row
-	texts    map[string]*Row // by message
-	tools    map[string]*Row // by call
-	requests map[string]*Row
-	prompts  map[string]bool // the keys of those that came
-	stateSeq int64
-	pickSeq  int64 // of the choices
-	picks    [2]int
-	ended    int
-	icon     *Icon
-	mcp      func(session string) string // its --mcp-config, if the to-do list is elsewhere
-	onTurn   func(session string)        // one ended
-	watchers map[chan struct{}]bool
+	mu        sync.Mutex
+	s         *claude.Session
+	run       Runner
+	resume    bool
+	fork, at  string
+	setup     Setup
+	check     bool // see State.Check
+	vaults    *vault.Server
+	main      *mainServer
+	usesVault string // when claude started: its ID
+	lent      bool   // it is the main server's
+	stale     bool   // claude starts again once it is idle
+	closed    bool
+	shell     *shell.Command // the ! command that runs
+	shellRow  *Row
+	program   string  // Setup.Program when claude started
+	idle      int     // how often in a row the server found it idle, with nobody there
+	starting  bool    // the claude before is still ending
+	held      []*Call // prompts that came meanwhile
+	epoch     int64
+	seq       int64
+	rows      []*Row
+	texts     map[string]*Row // by message
+	tools     map[string]*Row // by call
+	requests  map[string]*Row
+	prompts   map[string]bool // the keys of those that came
+	stateSeq  int64
+	pickSeq   int64 // of the choices
+	picks     [2]int
+	ended     int
+	icon      *Icon
+	mcp       func(session string) string // its --mcp-config, if the to-do list is elsewhere
+	onTurn    func(session string)        // one ended
+	watchers  map[chan struct{}]bool
 }
 
 func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
@@ -315,6 +318,8 @@ func (h *Session) launch() error {
 		return err
 	}
 	h.run, h.stale, h.program = run, false, o.Program
+	h.usesVault = h.vaultID()
+	_, h.lent = h.lentVault()
 	h.s.Started(run)
 	if h.s.NoThinking {
 		h.s.SetThinking(false)
@@ -322,9 +327,7 @@ func (h *Session) launch() error {
 	if !h.resume && h.fork != "" && h.s.Title != "" {
 		h.s.Rename(h.s.Title) // else it has the other one's name
 	}
-	if v := h.vault(); v != nil {
-		v.Want()
-	}
+	h.wantVault()
 	h.Changed()
 	return nil
 }

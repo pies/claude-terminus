@@ -196,7 +196,10 @@ func (c *computers) find(id string) *Remote {
 	return nil
 }
 
-func hostName() string {
+func hostName() string { return HostName() }
+
+// HostName is what this computer is called on the others.
+func HostName() string {
 	name, _ := os.Hostname()
 	name, _, _ = strings.Cut(name, ".")
 	return name

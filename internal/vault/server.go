@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +19,8 @@ import (
 	"claude-terminus/internal/claude"
 )
 
-const patience = 2 * time.Minute // a request waits this long for the user
+// Patience is how long a request waits for the user.
+const Patience = 2 * time.Minute
 
 // Server has the aws-vault commands, and the address where sessions ask for credentials.
 type Server struct {
@@ -31,6 +33,7 @@ type Server struct {
 	mu     sync.Mutex
 	vaults map[string]*Vault // by command
 	byPath map[string]*Vault
+	lent   map[string]*lent // by path
 	here   bool
 }
 
@@ -120,10 +123,14 @@ func (s *Server) Env(v *Vault) []string {
 	defer s.mu.Unlock()
 	for path, o := range s.byPath {
 		if o == v {
-			return append(v.cmd.tabEnv(), "AWS_CONTAINER_CREDENTIALS_FULL_URI=http://"+s.addr+path, "AWS_CONTAINER_AUTHORIZATION_TOKEN="+s.token)
+			return s.env(v.cmd.tabEnv(), path)
 		}
 	}
 	return nil
+}
+
+func (s *Server) env(tab []string, path string) []string {
+	return append(slices.Clone(tab), "AWS_CONTAINER_CREDENTIALS_FULL_URI=http://"+s.addr+path, "AWS_CONTAINER_AUTHORIZATION_TOKEN="+s.token)
 }
 
 // SetPresent says whether the user is at the app.
@@ -160,15 +167,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	v := s.byPath[r.URL.Path]
+	get := (func(context.Context) (*Credentials, error))(nil)
+	if l := s.lent[r.URL.Path]; l != nil {
+		get = l.get
+	} else if v := s.byPath[r.URL.Path]; v != nil {
+		get = v.Get
+	}
 	s.mu.Unlock()
-	if v == nil || r.Method != http.MethodGet {
+	if get == nil || r.Method != http.MethodGet {
 		reply(http.StatusNotFound, map[string]string{"message": "nothing here"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), patience)
+	ctx, cancel := context.WithTimeout(r.Context(), Patience)
 	defer cancel()
-	c, err := v.get(ctx)
+	c, err := get(ctx)
 	if err != nil {
 		reply(http.StatusServiceUnavailable, map[string]string{"code": "Locked", "message": err.Error()})
 		return

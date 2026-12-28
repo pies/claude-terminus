@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/todo"
+	"claude-terminus/internal/vault"
 )
 
 // There is one to-do list, on the main server: the one that the other computers were added to. It
@@ -22,20 +24,23 @@ import (
 //
 //	claude → terminus-server mcp → the server there → (Reply.Ask) the main server → (Call.Told) back
 
-// MCPCall is a call of one of the Terminus MCP's tools.
+// MCPCall is a call of one of the Terminus MCP's tools, or what a server wants of the main one's AWS
+// Vault (sharedvault.go).
 type MCPCall struct {
 	N       int64             `json:"n,omitempty"` // between two servers: the answer has it
 	List    string            `json:"list,omitempty"`
 	Session string            `json:"session,omitempty"`
 	Tool    string            `json:"tool,omitempty"` // "": its instructions
 	Args    map[string]string `json:"args,omitempty"`
+	Vault   *VaultCall        `json:"vault,omitempty"`
 }
 
 // MCPTold is what came of it.
 type MCPTold struct {
-	N     int64  `json:"n"`
-	Text  string `json:"text,omitempty"`
-	Error string `json:"error,omitempty"`
+	N     int64              `json:"n"`
+	Text  string             `json:"text,omitempty"`
+	Error string             `json:"error,omitempty"`
+	AWS   *vault.Credentials `json:"aws,omitempty"`
 }
 
 const (
@@ -46,14 +51,20 @@ const (
 
 // mainServer is the one that has the list, if that isn't this one.
 type mainServer struct {
-	s    *Server
-	file string
+	s         *Server
+	file      string
+	vaultFile string
 
 	mu      sync.Mutex
 	saved   savedMain
 	k       *conn // nil: it isn't connected now
 	n       int64
 	waiting map[int64]chan *MCPTold
+	vaults  *SharedVaults // nil: it lends none. It is replaced, never changed
+
+	saying sync.Mutex
+	saidTo *conn // who knows whether somebody is here
+	said   bool
 }
 
 type savedMain struct {
@@ -66,8 +77,9 @@ func mainFile() string {
 }
 
 func newMainServer(s *Server) *mainServer {
-	m := &mainServer{s: s, file: mainFile(), waiting: map[int64]chan *MCPTold{}}
+	m := &mainServer{s: s, file: mainFile(), vaultFile: sharedVaultFile(), waiting: map[int64]chan *MCPTold{}}
 	claude.ReadJSON(m.file, &m.saved)
+	m.readVaults()
 	return m
 }
 
@@ -110,6 +122,10 @@ func (m *mainServer) claim(k *conn, name string) error {
 		if err := writeJSON(m.file, want); err != nil {
 			return err
 		}
+		if want.Device != m.saved.Device { // another one's
+			m.vaults = nil
+			os.Remove(m.vaultFile)
+		}
 		m.saved = want
 		slog.Info("the to-do list is on the main server", "name", want.Name)
 	}
@@ -120,24 +136,53 @@ func (m *mainServer) claim(k *conn, name string) error {
 
 func (m *mainServer) gone(k *conn) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.k == k {
-		m.k = nil
-		for n, w := range m.waiting {
-			delete(m.waiting, n)
-			close(w)
-		}
+	if m.k != k {
+		m.mu.Unlock()
+		return
 	}
+	m.k = nil
+	for n, w := range m.waiting {
+		delete(m.waiting, n)
+		close(w)
+	}
+	m.away()
+	m.mu.Unlock()
+	m.s.changed()
 }
 
-// ask has the main server do it.
+// ask has the main server do a call of the Terminus MCP.
 func (m *mainServer) ask(name string, c MCPCall) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), mainWait)
+	defer cancel()
+	told, err := m.send(ctx, c)
+	switch {
+	case errors.Is(err, errMainAway):
+		return "", fmt.Errorf("The to-do list is on %s, which is not connected now. Try again later", name)
+	case errors.Is(err, errMainLost):
+		return "", fmt.Errorf("The connection to %s was lost: it may have been done or not", name)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "", fmt.Errorf("%s gave no answer: it may have been done or not", name)
+	case err != nil:
+		return "", err
+	case told.Error != "":
+		return "", errors.New(told.Error)
+	}
+	return told.Text, nil
+}
+
+var (
+	errMainAway = errors.New("it is not connected now")
+	errMainLost = errors.New("the connection was lost")
+)
+
+// send asks the main server, and waits for what it tells.
+func (m *mainServer) send(ctx context.Context, c MCPCall) (*MCPTold, error) {
 	w := make(chan *MCPTold, 1)
 	m.mu.Lock()
 	k := m.k
 	if k == nil {
 		m.mu.Unlock()
-		return "", fmt.Errorf("The to-do list is on %s, which is not connected now. Try again later", name)
+		return nil, errMainAway
 	}
 	m.n++
 	c.N = m.n
@@ -149,19 +194,16 @@ func (m *mainServer) ask(name string, c MCPCall) (string, error) {
 		m.mu.Unlock()
 	}()
 	if err := k.send(Reply{Ask: &c}); err != nil {
-		return "", err
+		return nil, errMainLost
 	}
 	select {
 	case told := <-w:
 		if told == nil {
-			return "", fmt.Errorf("The connection to %s was lost: it may have been done or not", name)
+			return nil, errMainLost
 		}
-		if told.Error != "" {
-			return "", errors.New(told.Error)
-		}
-		return told.Text, nil
-	case <-time.After(mainWait):
-		return "", fmt.Errorf("%s gave no answer: it may have been done or not", name)
+		return told, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
@@ -220,7 +262,12 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 	held := map[string]*holding{}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	lent := false
 	for {
+		if now := s.main.lent() != nil; now != lent { // the main server forgot this one
+			lent = now
+			s.borrow()
+		}
 		wanted := map[string]bool{}
 		if s.main.name() == "" {
 			if s.lists != nil && !appState(&struct{}{}) && len(s.lists.each()) == 0 { // the main server forgot this one
@@ -234,7 +281,7 @@ func (s *Server) serveLists(every time.Duration, done <-chan struct{}) {
 					held[c.ID] = h
 				}
 				if r := s.others.find(c.ID); r != nil && h.start() {
-					go h.hold(s, *r)
+					go h.hold(s, *r, every)
 				}
 			}
 		}
@@ -291,8 +338,8 @@ func (h *holding) end() {
 	}
 }
 
-func (h *holding) hold(s *Server, r Remote) {
-	ready := make(chan struct{})
+func (h *holding) hold(s *Server, r Remote, every time.Duration) {
+	ready, lost := make(chan struct{}), make(chan struct{})
 	var k *Client
 	k, err := r.Connect(func(u *Update, _ *Overview) {
 		if u == nil || u.Ask == nil {
@@ -302,12 +349,26 @@ func (h *holding) hold(s *Server, r Remote) {
 			<-ready
 			told := &MCPTold{N: u.Ask.N}
 			var err error
-			if told.Text, err = s.mcp(*u.Ask); err != nil {
+			if u.Ask.Vault != nil {
+				told.AWS, err = s.askedVault(h, r.Name, u.Ask.Vault)
+				if err != nil {
+					told.Error = err.Error()
+				}
+				select {
+				case <-lost: // it was the last word of a computer that is gone
+					s.presentFrom(h, false)
+				default:
+				}
+			} else if told.Text, err = s.mcp(*u.Ask); err != nil {
 				told.Error = err.Error()
 			}
 			k.Call(Call{Do: "mcp-told", Told: told})
 		}()
-	}, func() { h.rest(0) })
+	}, func() {
+		close(lost)
+		h.rest(0)
+		s.presentFrom(h, false)
+	})
 	if err != nil {
 		h.rest(findAgain)
 		return
@@ -325,7 +386,9 @@ func (h *holding) hold(s *Server, r Remote) {
 		slog.Warn("a computer doesn't take its to-do list from here", "name", r.Name, "error", err)
 		h.rest(claimAgain)
 		k.Close()
+		return
 	}
+	s.shareVaults(k, every, lost)
 }
 
 // --- the lists of a computer that keeps none ---------------------------------------------------

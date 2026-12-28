@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"claude-terminus/internal/server"
 	"claude-terminus/internal/todo"
 	"claude-terminus/internal/vault"
 	"cmp"
@@ -206,8 +207,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	aws := adw.NewPreferencesGroup()
 	aws.SetTitle("AWS")
 	aws.SetDescription("Sessions get access to AWS through aws-vault. It asks for your YubiKey or passphrase when Claude needs it and you are there.")
-	aws.Add(on)
-	aws.Add(a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
+	addVaultRows(aws, on, a.vaultCommandRow(a.vault.Command, "Command, such as aws-vault exec --prompt ykman work", func(text string) { a.vault.Command = text }))
 	list := adw.NewPreferencesGroup()
 	list.SetTitle("To Do")
 	list.SetDescription("A list that Claude keeps up to date from your sessions. With a file of your own notes, it reads those too, and never changes them. A project can have another list.")
@@ -323,6 +323,17 @@ func modeRow() *adw.ComboRow {
 		}
 	})
 	return row
+}
+
+// addVaultRows adds the settings of AWS Vault, or says where they are: the main server's are for all.
+func addVaultRows(g *adw.PreferencesGroup, rows ...gtk.Widgetter) {
+	if keeper, _ := server.LentVault(""); keeper != "" && keepRunning {
+		g.SetDescription("Sessions here use the AWS Vault of " + keeper + ", the main server, with its settings. One login there is for all computers.")
+		return
+	}
+	for _, r := range rows {
+		g.Add(r)
+	}
 }
 
 func (a *App) vaultCommandRow(now, title string, set func(string)) *adw.EntryRow {

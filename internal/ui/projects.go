@@ -324,8 +324,7 @@ func (w *Window) projectSettings(then func()) {
 	command := w.app.vaultCommandRow(p.VaultCommand, "Command (empty: the one in Preferences)", func(text string) { p.VaultCommand = text })
 	aws := adw.NewPreferencesGroup()
 	aws.SetTitle("AWS")
-	aws.Add(on)
-	aws.Add(command)
+	addVaultRows(aws, on, command)
 
 	list := adw.NewPreferencesGroup()
 	list.SetTitle("To Do")

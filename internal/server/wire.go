@@ -159,6 +159,7 @@ type Call struct {
 	Fields   map[string]any    `json:"fields,omitempty"` // of a query, whose name is in Text
 	Keys     *Keys             `json:"keys,omitempty"`   // keys: those of who asks, which are kept if they are newer
 	Vault    *VaultCall        `json:"vault,omitempty"`
+	Vaults   *SharedVaults     `json:"vaults,omitempty"` // main-vaults: the main server's
 	Icon     *Icon             `json:"icon,omitempty"`
 	For      *ListFor          `json:"for,omitempty"`    // list: which one, from the app here; else its ID is in Key
 	Action   *todo.Action      `json:"action,omitempty"` // list-do

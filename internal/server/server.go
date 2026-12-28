@@ -31,26 +31,27 @@ type Server struct {
 	closed   bool
 	net      *network
 
-	newsMu sync.Mutex
-	runs   runs
-	others *computers
-	vaults *vault.Server // nil: none
-	icons  *iconStore
-	lists  *lists // nil: none
-	main   *mainServer
+	newsMu  sync.Mutex
+	runs    runs
+	others  *computers
+	vaults  *vault.Server // nil: none
+	sharing vaultShare
+	icons   *iconStore
+	lists   *lists // nil: none
+	main    *mainServer
 
 	moves sync.Map // sessions that this server moves now, from and to wherever
 	moved sync.Map // that came here, and were not opened yet
 
 	presentMu sync.Mutex
-	here      map[*conn]bool // clients whose user is there
+	here      map[any]bool // clients whose user is there, and other computers with such clients
 
 	limits map[string][]claude.Limit // by account
 	news   map[chan struct{}]bool    // those who follow the overview
 }
 
 func New() *Server {
-	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}, here: map[*conn]bool{}}
+	s := &Server{start: startClaude, build: Build(), quit: func() {}, limits: map[string][]claude.Limit{}, news: map[chan struct{}]bool{}, here: map[any]bool{}}
 	s.net = newNetwork(s, networkDir())
 	s.others = newComputers()
 	s.icons = newIconStore()
@@ -172,7 +173,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
-	h.vaults, h.onTurn = s.vaults, s.lists.turnEnded
+	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
 	h.mcp = func(session string) string {
 		if s.main.name() == "" {
 			return ""
@@ -504,6 +505,8 @@ func (k *conn) slow(c *Call) bool {
 			err := k.s.moveCall(c, &r)
 			k.answer(c, r, err)
 		}()
+	case "vault": // it can be the main server's
+		go func() { k.answer(c, Reply{}, k.s.vaultCall(c.Vault)) }()
 	case "mcp":
 		go func() {
 			if c.MCP == nil {
@@ -610,8 +613,8 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 			k.s.main.told(k, c.Told)
 		}
 		return nil
-	case "vault":
-		return k.s.vaultCall(c.Vault)
+	case "main-vaults":
+		return k.s.main.takeVaults(k, c.Vaults)
 	case "icon":
 		k.s.icons.retry()
 	case "present":

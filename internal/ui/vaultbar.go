@@ -52,6 +52,11 @@ func (w *Window) vault(inServer bool) vaulter {
 	if w.app.vault == nil {
 		return nil
 	}
+	if inServer {
+		if v, ok := w.lentVault(); ok {
+			return v
+		}
+	}
 	on, command := w.app.vault.On, w.app.vault.Command
 	if p := w.project; p != nil {
 		if p.Vault != nil {
@@ -140,7 +145,11 @@ func (a *App) showVaults() {
 	for _, w := range a.windows {
 		w.vaultBar.show()
 		w.showVaultButton()
+		lent, isLent := w.lentVault()
 		for _, c := range w.conversations() {
+			if isLent && c.far != nil && c.computer == nil { // the server sees to the session
+				c.vault = lent
+			}
 			v := c.vault
 			if v == nil || c.proc == nil || seen[v] {
 				continue
@@ -150,6 +159,9 @@ func (a *App) showVaults() {
 			asks = asks || needsUser(st)
 			a.warnVault(w, v, st)
 		}
+	}
+	for _, v := range a.askedFromAway() {
+		asks = asks || needsUser(v.Status())
 	}
 	if asks && !here && !a.vaultAsked {
 		n := gio.NewNotification("AWS Vault needs you")
@@ -279,6 +291,9 @@ func (b *vaultBar) show() {
 	for _, c := range b.win.conversations() {
 		look(c.vault)
 	}
+	for _, v := range b.win.app.askedFromAway() {
+		look(v)
+	}
 	if b.v == nil {
 		if b.RevealChild() {
 			b.focus = false
@@ -310,6 +325,9 @@ func (b *vaultBar) show() {
 		}
 	default:
 		text, button = "Claude needs access to AWS"+on+".", "Unlock"
+		if from := vaultFrom(b.v); from != "" {
+			text = "Claude needs access to AWS for a session on " + from + "."
+		}
 		if st.Message != "" {
 			text, button = "No access to AWS"+on+". "+strings.TrimRight(st.Message, ".")+".", "Try Again"
 		}

@@ -361,6 +361,13 @@ func status(out io.Writer) error {
 
 // setVault says or sets which aws-vault command new sessions get their access to AWS from.
 func setVault(out io.Writer, command string) error {
+	if keeper, _ := server.LentVault(""); keeper != "" {
+		if command != "" {
+			return fmt.Errorf("sessions here use the AWS Vault of %s, the main server: set it there", keeper)
+		}
+		fmt.Fprintf(out, "Sessions here use the AWS Vault of %s, the main server, with what is set there.\n", keeper)
+		return nil
+	}
 	now, _ := server.SavedVault("")
 	switch {
 	case command == "off":
