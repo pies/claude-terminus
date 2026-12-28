@@ -150,6 +150,12 @@ func TestLists(t *testing.T) {
 	if o := f.starts()[0]; o.Model != checkModel || o.SessionID != id || !strings.Contains(o.MCP, "todo-claude.md") {
 		t.Errorf("%+v", o)
 	}
+	h := s.find(id)
+	h.mu.Lock()
+	if !h.state().Check {
+		t.Error("its session doesn't say that it is a check")
+	}
+	h.mu.Unlock()
 	eventually(t, "it is told", func() bool { return f.got("SHOP-12", todo.LookOnly[:20]) == 1 })
 	f.says(t, `{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
 	eventually(t, "it waits", func() bool { return pad.check().State == "waiting" && pad.check().Asks })

@@ -265,6 +265,7 @@ button.conv-pinned:hover { background-color: mix(@window_bg_color, @window_fg_co
 .running-list > row.running-group { padding: 6px 14px 6px 10px; }
 .running-list > row.running-depth1 { padding-left: 28px; }
 .running-aws { padding: 0 6px; border-radius: 5px; background-color: alpha(@warning_color, 0.18); color: @warning_color; }
+.running-check { padding: 0 6px; border-radius: 5px; background-color: alpha(currentColor, 0.1); }
 .running-empty { padding: 14px; }
 
 /* The QR code to pair a device with: black on white, also in the dark */

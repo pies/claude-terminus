@@ -13,6 +13,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/project"
 	"claude-terminus/internal/running"
 	"claude-terminus/internal/server"
 )
@@ -46,18 +47,18 @@ type runningView struct {
 // runningRow is a session's row. It stays, and its texts change.
 type runningRow struct {
 	*gtk.ListBoxRow
-	s                *running.Session
-	conv             *Conversation // its tab, if it has one here
-	icon             *gtk.Image
-	spinner          *adw.Spinner
-	title, aws, uses *gtk.Label
-	stop             *gtk.Button
-	pause, play      *gtk.Button // or neither
-	arrow            *gtk.Button // shows its processes
-	open             bool
-	under            *gtk.Box // the processes: lines are used again, and hidden when there are fewer
-	lines            []*processLine
-	stopping         bool
+	s                       *running.Session
+	conv                    *Conversation // its tab, if it has one here
+	icon                    *gtk.Image
+	spinner                 *adw.Spinner
+	title, aws, check, uses *gtk.Label
+	stop                    *gtk.Button
+	pause, play             *gtk.Button // or neither
+	arrow                   *gtk.Button // shows its processes
+	open                    bool
+	under                   *gtk.Box // the processes: lines are used again, and hidden when there are fewer
+	lines                   []*processLine
+	stopping                bool
 }
 
 type processLine struct {
@@ -372,7 +373,7 @@ func groupText(all []*running.Session) string {
 }
 
 func (v *runningView) newRow() *runningRow {
-	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("AWS", "caption", "running-aws"), uses: label("", "dim-label", "caption")}
+	r := &runningRow{icon: gtk.NewImage(), spinner: adw.NewSpinner(), title: label("", "heading"), aws: label("AWS", "caption", "running-aws"), check: label("To-do check", "caption", "running-check"), uses: label("", "dim-label", "caption")}
 	line := hbox(8)
 	r.arrow = iconButton("pan-end-symbolic", "Show its processes", func() {
 		r.open = !r.open
@@ -391,12 +392,14 @@ func (v *runningView) newRow() *runningRow {
 	name := hbox(6)
 	name.Append(r.title)
 	name.Append(r.aws)
+	name.Append(r.check)
+	r.check.SetTooltipText("Your to-do list started it to look into a task. It is told to change nothing, and closes when it is done")
 	texts.Append(name)
 	texts.Append(r.uses)
 	r.under = vbox(1, "running-processes")
 	r.under.SetVisible(false)
 	texts.Append(r.under)
-	for _, l := range []*gtk.Label{r.title, r.uses, r.aws} {
+	for _, l := range []*gtk.Label{r.title, r.uses, r.aws, r.check} {
 		l.SetEllipsize(pango.EllipsizeEnd)
 	}
 	line.Append(texts)
@@ -493,6 +496,8 @@ func (v *runningView) show(r *runningRow) {
 		}
 	}
 	setText(r.title, title)
+	of := v.serverState(s)
+	r.check.SetVisible(of != nil && of.Check)
 	r.aws.SetVisible(s.AWS) // the tooltip says of which profile
 	busy, paused := v.turn(r)
 	uses := usesText(s)
@@ -623,7 +628,31 @@ func (v *runningView) serverState(s *running.Session) *server.State {
 	return nil
 }
 
-// open goes to the session's tab, or opens one for a session that runs in the server without.
+// windowOf is where to open a session that has no tab: the window of the project whose folder it
+// is in, else of one it was opened in before, else w.
+func (w *Window) windowOf(id, cwd string) *Window {
+	best, depth := (*Window)(nil), -1
+	for _, o := range append([]*Window{w}, w.app.windows...) {
+		if o.closing || o.project == nil || o.project.Folder == "" {
+			continue
+		}
+		if in := (&project.Project{Folder: o.project.Folder}); in.Has("", cwd) && len(in.Folder) > depth {
+			best, depth = o, len(in.Folder)
+		}
+	}
+	if best != nil {
+		return best
+	}
+	for _, o := range append([]*Window{w}, w.app.windows...) {
+		if !o.closing && o.project != nil && slices.Contains(o.project.Sessions, id) {
+			return o
+		}
+	}
+	return w
+}
+
+// open goes to the session's tab, or opens one for a session that runs in the server without, in
+// its project's window.
 func (v *runningView) open(r *runningRow) {
 	if r.conv != nil {
 		v.w.app.focus(r.conv)
@@ -632,7 +661,10 @@ func (v *runningView) open(r *runningRow) {
 	} else if c := v.w.app.computer(r.s.Far); c != nil {
 		v.w.openThere(c, st.ID, st.Cwd, st.Title, st.Account, v.w.inTab)
 	} else {
-		v.w.OpenSession(&claude.SessionInfo{ID: st.ID, Cwd: st.Cwd, Title: st.Title}, st.Account, "")
+		v.w.windowOf(st.ID, st.Cwd).OpenSession(&claude.SessionInfo{ID: st.ID, Cwd: st.Cwd, Title: st.Title}, st.Account, "")
+		if c := v.w.app.session(st.ID); c != nil {
+			v.w.app.focus(c)
+		}
 	}
 }
 

@@ -51,6 +51,7 @@ type Session struct {
 	resume   bool
 	fork, at string
 	setup    Setup
+	check    bool // see State.Check
 	vaults   *vault.Server
 	stale    bool // claude starts again once it is idle
 	closed   bool
@@ -79,7 +80,7 @@ type Session struct {
 
 func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
 	h := &Session{key: o.ID, start: start, onChange: onChange, onLimits: onLimits, resume: o.Resume, fork: o.Fork, at: o.At,
-		setup: o.Setup, epoch: time.Now().UnixNano(), prompts: map[string]bool{}, watchers: map[chan struct{}]bool{}}
+		setup: o.Setup, check: o.forTask, epoch: time.Now().UnixNano(), prompts: map[string]bool{}, watchers: map[chan struct{}]bool{}}
 	h.s = claude.NewSession(o.ID, o.Cwd, view{h})
 	h.s.Mode = cmp.Or(o.Mode, claude.DefaultMode(o.Cwd))
 	h.s.Title, h.s.Color, h.s.NoThinking = o.Title, o.Color, o.NoThinking
@@ -133,7 +134,7 @@ func (h *Session) state() *State {
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
 		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Program: h.program, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon, Check: h.check}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if

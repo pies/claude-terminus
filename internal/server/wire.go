@@ -106,6 +106,7 @@ type State struct {
 	Stale       bool                     `json:"stale,omitempty"` // it starts again once it is idle
 	Vault       string                   `json:"vault,omitempty"` // the ID of the AWS Vault it uses
 	Icon        *Icon                    `json:"icon,omitempty"`  // nil: nobody chose one
+	Check       bool                     `json:"check,omitempty"` // a to-do list started it, to check a task
 	Ended       int                      `json:"ended"`           // turns that ended while the server ran: one more is news
 }
 
@@ -181,6 +182,8 @@ type Open struct {
 	List       string `json:"list,omitempty"` // from another device: the main server's list whose tools it gets
 	Icon       *Icon  `json:"icon,omitempty"` // if the server knows none
 	Setup
+
+	forTask bool // see State.Check
 }
 
 // Setup is what claude is started with. A change (the call "reload") starts it again.

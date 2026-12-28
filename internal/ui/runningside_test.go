@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"claude-terminus/internal/project"
 	"claude-terminus/internal/running"
 )
 
@@ -72,5 +73,37 @@ func TestRunningFlat(t *testing.T) {
 	}
 	if all[0].Pid != 1 {
 		t.Error("the sessions given were sorted too")
+	}
+}
+
+func TestWindowOf(t *testing.T) {
+	a := &App{}
+	win := func(p *project.Project) *Window {
+		w := &Window{app: a, project: p}
+		a.windows = append(a.windows, w)
+		return w
+	}
+	home := win(&project.Project{Folder: "/w/home", Sessions: []string{"s1", "s2"}})
+	shop := win(&project.Project{Folder: "/w/shop"})
+	till := win(&project.Project{Folder: "/w/shop/till"})
+	none := win(nil)
+	for _, c := range []struct {
+		from    *Window
+		id, cwd string
+		want    *Window
+	}{
+		{home, "s1", "/w/shop", shop}, // its folder says more than where it was opened
+		{home, "x", "/w/shop/till/src", till},
+		{shop, "s2", "/tmp", home},
+		{none, "x", "/tmp", none},
+		{shop, "x", "/w/shopping", shop},
+	} {
+		if got := c.from.windowOf(c.id, c.cwd); got != c.want {
+			t.Errorf("%s in %s: %+v", c.id, c.cwd, got.project)
+		}
+	}
+	shop.closing = true
+	if home.windowOf("x", "/w/shop") != home {
+		t.Error("a window that closes")
 	}
 }
