@@ -19,14 +19,16 @@ import (
 
 // The Running tool window (tools.go), at the right's lower half unless moved: every Claude session
 // that runs on this computer, in this app or another, and on the computers it is paired with
-// (computers.go), as a tree: the computer, the app, the session. Read again every three seconds
+// (computers.go), as a tree: the computer, the app, the session; or only the sessions. Read again every three seconds
 // while it shows.
 
 const runningEvery = 3000 // ms
 
 type runningView struct {
 	w      *Window
-	total  *gtk.Label
+	total  *gtk.Label // how many sessions
+	uses   *gtk.Label // what they use together
+	flat   *gtk.ToggleButton
 	list   *gtk.ListBox
 	scroll *gtk.ScrolledWindow
 	empty  *gtk.Label
@@ -104,13 +106,47 @@ func runningTree(all []*running.Session) (out []runningLine) {
 	return out
 }
 
+// runningFlat are only the sessions, the one started last first.
+func runningFlat(all []*running.Session) (out []runningLine) {
+	all = slices.Clone(all)
+	slices.SortStableFunc(all, func(a, b *running.Session) int {
+		return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.Host, b.Host), cmp.Compare(a.Pid, b.Pid))
+	})
+	for _, s := range all {
+		out = append(out, runningLine{2, "", "", []*running.Session{s}, ""})
+	}
+	return out
+}
+
 func newRunningView(w *Window, tw *toolWindow) *runningView {
-	v := &runningView{w: w, total: label("", "todo-quiet"), list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
+	v := &runningView{w: w, total: label("", "todo-quiet"), uses: label("", "todo-quiet"), flat: gtk.NewToggleButton(), list: gtk.NewListBox(), scroll: gtk.NewScrolledWindow(),
 		groups: map[string]*groupRow{}, folded: map[string]bool{},
 		empty: wrapped("No Claude session runs.", "dim-label", "running-empty")}
-	tw.head.Append(label("Running", "heading", "tool-title"))
-	v.total.SetEllipsize(pango.EllipsizeEnd)
-	tw.head.Append(v.total)
+	name := label("Running", "heading", "tool-title")
+	tw.head.Append(name)
+	for _, l := range []*gtk.Label{v.total, v.uses} {
+		l.SetEllipsize(pango.EllipsizeEnd)
+		tw.head.Append(l)
+	}
+	gap := hbox(0)
+	gap.SetHExpand(true)
+	tw.head.Append(gap)
+	v.flat.SetIconName("view-list-symbolic")
+	v.flat.SetTooltipText("Only the sessions, without computers and apps")
+	v.flat.AddCSSClass("flat")
+	v.flat.SetVAlign(gtk.AlignCenter)
+	v.flat.SetFocusOnClick(false)
+	v.flat.ConnectToggled(func() {
+		setClass(v.list, "running-flat", v.flat.Active())
+		if v.shown {
+			v.refill()
+		}
+		w.app.Save()
+	})
+	tw.head.Append(v.flat)
+	tw.parts = func() []toolPart {
+		return []toolPart{{"name", "Name", name}, {"count", "Count", v.total}, {"uses", "Memory and CPU", v.uses}, {"flat", "Flat List Button", v.flat}}
+	}
 	v.list.SetSelectionMode(gtk.SelectionNone)
 	v.list.AddCSSClass("running-list")
 	v.list.ConnectRowActivated(func(r *gtk.ListBoxRow) {
@@ -202,6 +238,9 @@ func (v *runningView) refill() {
 
 // lines are the tree with the computers that have no session to show.
 func (v *runningView) lines(all []*running.Session) []runningLine {
+	if v.flat.Active() {
+		return runningFlat(all)
+	}
 	out := runningTree(all)
 	for _, c := range v.w.app.computers {
 		if slices.ContainsFunc(all, func(s *running.Session) bool { return s.Far == c.id() }) {
@@ -270,11 +309,12 @@ func (v *runningView) fill(all []*running.Session) {
 		}
 	}
 	v.fold()
-	total := ""
+	total, uses := "", ""
 	if len(all) > 0 {
-		total = plural(len(all), "session")
+		total, uses = plural(len(all), "session"), groupText(all)
 	}
 	setText(v.total, total)
+	setText(v.uses, uses)
 	v.empty.SetVisible(len(rows) == 0)
 	v.scroll.SetVisible(len(rows) > 0)
 }
@@ -293,7 +333,7 @@ func (v *runningView) fold() {
 		}
 	}
 	for _, r := range v.rows {
-		r.SetVisible(!v.folded[r.s.Host] && !v.folded[r.s.Host+"\n"+appText(r.s)])
+		r.SetVisible(v.flat.Active() || !v.folded[r.s.Host] && !v.folded[r.s.Host+"\n"+appText(r.s)])
 	}
 }
 
@@ -454,14 +494,21 @@ func (v *runningView) show(r *runningRow) {
 	}
 	setText(r.title, title)
 	r.aws.SetVisible(s.AWS) // the tooltip says of which profile
-	setText(r.uses, usesText(s))
-	if _, paused := v.turn(r); paused {
-		setText(r.uses, "Paused · "+usesText(s))
-	}
-	if r.stopping {
-		setText(r.uses, "Stopping…")
-	}
 	busy, paused := v.turn(r)
+	uses := usesText(s)
+	if v.flat.Active() { // the tree says it above
+		uses = appText(s) + " · " + uses
+		if len(v.w.app.computers) > 0 {
+			uses = s.Host + " · " + uses
+		}
+	}
+	switch {
+	case r.stopping:
+		uses = "Stopping…"
+	case paused:
+		uses = "Paused · " + uses
+	}
+	setText(r.uses, uses)
 	r.pause.SetVisible(busy)
 	r.play.SetVisible(paused)
 	for _, b := range []*gtk.Button{r.pause, r.play, r.stop} {

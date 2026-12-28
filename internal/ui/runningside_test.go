@@ -53,3 +53,24 @@ func TestRunningTree(t *testing.T) {
 		t.Error("lines for nothing")
 	}
 }
+
+func TestRunningFlat(t *testing.T) {
+	now := time.Now()
+	at := func(pid int, host string, ago time.Duration) *running.Session {
+		return &running.Session{Pid: pid, Host: host, App: running.Server, Since: now.Add(-ago)}
+	}
+	all := []*running.Session{at(1, "desk", time.Hour), at(2, "attic", time.Minute), at(4, "desk", time.Hour), at(3, "attic", time.Hour)}
+	var got []int
+	for _, l := range runningFlat(all) {
+		if l.depth != 2 || len(l.sessions) != 1 {
+			t.Errorf("not a session: %+v", l)
+		}
+		got = append(got, l.sessions[0].Pid)
+	}
+	if !slices.Equal(got, []int{2, 3, 1, 4}) {
+		t.Error(got)
+	}
+	if all[0].Pid != 1 {
+		t.Error("the sessions given were sorted too")
+	}
+}

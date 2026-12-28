@@ -259,6 +259,7 @@ button.conv-pinned:hover { background-color: mix(@window_bg_color, @window_fg_co
 /* The Running tool window: the sessions that run on this computer */
 .running-list { background: none; }
 .running-list > row.running-row { padding: 5px 8px 5px 24px; }
+.running-list.running-flat > row.running-row { padding-left: 8px; }
 .running-row button { min-width: 20px; min-height: 20px; padding: 0; }
 .running-processes { padding-top: 3px; }
 .running-list > row.running-group { padding: 6px 14px 6px 10px; }

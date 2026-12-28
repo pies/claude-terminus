@@ -41,6 +41,7 @@ type toolsState struct {
 	Agent  *agentRef            `json:"agent,omitempty"`  // the agent the Agent tool window shows
 	Hidden map[string][]string  `json:"hidden,omitempty"` // what of a tool window's header the user hid
 	Order  map[string][]string  `json:"order,omitempty"`  // the order the user gave its header
+	Flat   bool                 `json:"flat,omitempty"`   // Running shows its sessions without the tree
 }
 
 // toolPart is something in a tool window's header that the user may hide.
@@ -799,6 +800,7 @@ func (t *tools) state() *toolsState {
 		}
 	}
 	slices.Sort(st.Shown)
+	st.Flat = t.w.runs != nil && t.w.runs.flat.Active()
 	if len(t.order) > 0 {
 		st.Order = maps.Clone(t.order)
 	}
@@ -813,6 +815,10 @@ func (t *tools) restore(st *toolsState) {
 	maps.Copy(t.order, st.Order)
 	maps.Copy(t.hidden, hiddenSet(st.Hidden))
 	maps.Copy(t.sizes, keptSizes(st.Sizes))
+	if t.w.runs != nil {
+		t.w.runs.flat.SetActive(st.Flat)
+		t.showParts(t.byID["running"])
+	}
 	for id, p := range st.Places {
 		if t.byID[id] != nil && knownPlace(p) {
 			t.move(id, p, p.Order)
