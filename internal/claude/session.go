@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -161,6 +162,7 @@ type Session struct {
 	answers   map[string]func(json.RawMessage, error) // to Query
 	asked     bool                                    // for a title
 	lastText  string
+	answered  bool // lastText is Claude's, not a message of Claude Code's own
 }
 
 type subTool struct {
@@ -791,11 +793,13 @@ func (s *Session) assistant(m *Message) {
 		return
 	}
 	// Claude Code sends a message once per block: its text may have streamed in already.
-	if text := msg.Content.Text("\n\n"); strings.TrimSpace(text) != "" && len(text) > len(s.text[msg.ID]) {
-		s.text[msg.ID] = text
-		s.partial = ""
-		s.View.AssistantText(msg.ID, text, true)
-		s.lastText = text
+	if text := msg.Content.Text("\n\n"); strings.TrimSpace(text) != "" {
+		s.lastText, s.answered = text, msg.Model != "<synthetic>"
+		if len(text) > len(s.text[msg.ID]) {
+			s.text[msg.ID] = text
+			s.partial = ""
+			s.View.AssistantText(msg.ID, text, true)
+		}
 	}
 	s.endText()
 	for _, b := range msg.Content.Blocks {
@@ -986,11 +990,20 @@ func (s *Session) result(m *Message) {
 	}
 	s.endText()
 	clear(s.text)
+	failed := m.IsError || m.Subtype != "success" && m.Subtype != ""
+	same := m.Result != "" && strings.TrimSpace(m.Result) == strings.TrimSpace(s.lastText)
+	if failed {
+		slog.Info("a turn ended with an error", "subtype", m.Subtype, "is_error", m.IsError, "reason", m.TerminalReason, "errors", len(m.Errors), "answer", same && s.answered)
+	}
+	if same && s.answered { // Claude's whole answer is there: nothing was stopped, whatever the flag says
+		failed = false
+	}
+	s.lastText, s.answered = "", false
 	switch {
 	case strings.HasPrefix(m.TerminalReason, "aborted"):
 		s.Interrupted = true
 		s.View.Note("Interrupted", false)
-	case m.IsError || m.Subtype != "success" && m.Subtype != "":
+	case failed:
 		s.Error = m.Result
 		if s.Error == "" {
 			for _, e := range m.Errors {
@@ -1000,7 +1013,7 @@ func (s *Session) result(m *Message) {
 		if s.Error == "" {
 			s.Error = strings.ReplaceAll(m.Subtype, "_", " ")
 		}
-		if s.Error == s.lastText { // Claude Code said it in a message already
+		if same { // Claude Code said it in a message already
 			s.View.Note("Stopped", true)
 		} else {
 			s.View.Note("Stopped: "+s.Error, true)

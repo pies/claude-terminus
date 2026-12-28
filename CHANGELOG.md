@@ -12,6 +12,7 @@
 - **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.
 - **Choose your own shortcuts.** They are in the new tabs of Preferences, and the same on all your paired computers.
+- **A finished answer isn't shown as “Stopped”.** It could show a second time, in red.
 - **New stays open after a restart.** It closed when Agent had the same place.
 
 ## 1.3.0

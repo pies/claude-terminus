@@ -107,6 +107,24 @@ func TestTurn(t *testing.T) {
 	}
 }
 
+// Claude Code can say of a turn with a whole answer that it was an error.
+func TestAnswerIsNoError(t *testing.T) {
+	s, v, _, feed := start(t)
+	s.Prompt("a", nil)
+	feed(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-opus-5-5"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"All done."}}}`,
+		`{"type":"assistant","message":{"id":"m","model":"claude-opus-5-5","content":[{"type":"text","text":"All done."}]}}`,
+		`{"type":"result","subtype":"success","is_error":true,"result":"All done."}`)
+	if s.State() != "idle" || s.Error != "" || !reflect.DeepEqual(v.log, []string{"finished"}) {
+		t.Errorf("%s %q %q", s.State(), s.Error, v.log)
+	}
+	s.Prompt("b", nil) // an error in a later turn is one
+	feed(`{"type":"result","subtype":"success","is_error":true,"result":"All done."}`)
+	if s.State() != "error" {
+		t.Error(s.State())
+	}
+}
+
 func TestInterruptErrorAndClear(t *testing.T) {
 	s, v, _, feed := start(t)
 	s.Prompt("a", nil)
