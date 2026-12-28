@@ -204,13 +204,24 @@ func (a *App) showPreferences() {
 	sessions.Add(icons)
 	keep := adw.NewSwitchRow()
 	keep.SetTitle("Keep sessions running (experimental)")
-	keep.SetSubtitle("Claude goes on when you close a window or the app. For tabs opened from now on")
+	keepText := func() {
+		keep.SetSubtitle(escape("Claude goes on when you close a window or the app. For tabs opened from now on" + bootText()))
+	}
+	keepText()
 	keep.SetActive(keepSetting)
 	devices := newDevicesGroup(w)
 	keep.NotifyProperty("active", func() {
 		setKeepRunning(keep.Active())
 		a.Save()
 		devices.keepChanged()
+		go func() {
+			matchBoot()
+			idle(func() {
+				if !devices.gone {
+					keepText()
+				}
+			})
+		}()
 	})
 	sessions.Add(keep)
 	page.Add(sessions)

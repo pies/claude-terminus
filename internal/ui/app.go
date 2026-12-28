@@ -166,6 +166,7 @@ func (a *App) Show() *Window {
 			newMode = st.Mode
 		}
 		setKeepRunning(st.Keep)
+		go matchBoot()
 		a.takeComputers(server.SavedComputers())
 		autoTabIcons = st.AutoIcons
 		after(2000, func() bool { a.checkIcons(); return true })

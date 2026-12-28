@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"claude-terminus/internal/claude"
+	"claude-terminus/internal/service"
 	"claude-terminus/internal/shell"
 )
 
@@ -283,7 +284,7 @@ func (h *Session) launch() error {
 	claude.PrepareAccount(o.Account)
 	var run Runner
 	run, err := h.start(claude.Options{SessionID: h.s.ID, Resume: h.resume, Cwd: o.Cwd, Model: o.Model, Mode: h.s.Mode,
-		Env: append(claude.AccountEnv(o.Account), o.Env...), Effort: o.Effort, Dirs: o.Dirs, Fork: h.fork, At: h.at, MCP: o.MCP, Allow: o.Allow},
+		Env: h.env(), Effort: o.Effort, Dirs: o.Dirs, Fork: h.fork, At: h.at, MCP: o.MCP, Allow: o.Allow},
 		func(m *claude.Message) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -311,6 +312,11 @@ func (h *Session) launch() error {
 	}
 	h.Changed()
 	return nil
+}
+
+// env is what its programs get besides the server's own variables.
+func (h *Session) env() []string {
+	return slices.Concat(service.Environment(), claude.AccountEnv(h.setup.Account), h.setup.Env)
 }
 
 // inUse is whether starting claude again would cut something off.
@@ -599,7 +605,7 @@ func (h *Session) runShell(command string) error {
 	}
 	r := &Row{Shell: &Shell{Command: command, Running: true}}
 	var cmd *shell.Command
-	cmd, err := shell.Start(claude.Shell(), command, h.setup.Cwd, append(claude.AccountEnv(h.setup.Account), h.setup.Env...),
+	cmd, err := shell.Start(claude.Shell(), command, h.setup.Cwd, h.env(),
 		func() { h.shellChanged(r) },
 		func(code int) { h.shellDone(r, code) })
 	if err != nil {

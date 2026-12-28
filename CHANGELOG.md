@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-- **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences.
+- **Keep sessions running.** Claude goes on when you close a window or the app. Experimental: turn it on in Preferences. Their server starts with the computer.
 - **See all running Claude sessions.** The new Running tool window lists them by computer and app, with memory, CPU, AWS vault and processes. Pause, continue or close one there.
 - **Use the sessions of your other computers.** Pair them in Preferences, on the same network. Their sessions are in Running and in Open a Session, and open in tabs. Pair with one main server to reach all behind it.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.

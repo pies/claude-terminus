@@ -19,6 +19,7 @@ import (
 	"claude-terminus/internal/bugs"
 	"claude-terminus/internal/claude"
 	"claude-terminus/internal/server"
+	"claude-terminus/internal/service"
 )
 
 const usage = `terminus-server runs Claude sessions on this computer for Claude Terminus on another one.
@@ -327,7 +328,7 @@ func status(out io.Writer) error {
 	default:
 		fmt.Fprintf(out, "It runs. Other devices can connect on port %d.\n", n.Port)
 	}
-	if !serviceOn() {
+	if !service.On() {
 		fmt.Fprintln(out, "It isn't set up to start with the computer. For that: terminus-server install")
 	}
 	return devices(out)

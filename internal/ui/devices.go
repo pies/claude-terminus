@@ -86,6 +86,9 @@ func (g *devicesGroup) keepChanged() {
 func (g *devicesGroup) call(call server.Call) {
 	go func() {
 		n, err := theApp.link.network(call)
+		if err == nil && call.Text != "" {
+			matchBoot()
+		}
 		idle(func() {
 			if !g.gone {
 				g.show(n, err)

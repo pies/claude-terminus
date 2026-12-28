@@ -17,15 +17,6 @@ func TestNamed(t *testing.T) {
 	}
 }
 
-func TestServiceText(t *testing.T) {
-	if got := serviceText(false, `/home/a b/100%/terminus-server`, ""); !strings.Contains(got, `ExecStart="/home/a b/100%%/terminus-server" serve`) {
-		t.Error(got)
-	}
-	if got := serviceText(true, "/Users/a&b/x", "/log"); !strings.Contains(got, "<string>/Users/a&amp;b/x</string><string>serve</string>") {
-		t.Error(got)
-	}
-}
-
 func TestCommands(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir()) // no server there
 	var out bytes.Buffer

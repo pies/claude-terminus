@@ -68,8 +68,8 @@ func Run() int {
 }
 
 // Local connects to this computer's server. If there is none, or an older one that is not in
-// use, it starts one: words are the program and its arguments, log is where its output goes.
-func Local(build string, words []string, log string, onNews func(*Update, *Overview), onLost func()) (*Client, error) {
+// use, it has start start one.
+func Local(build string, start func() error, onNews func(*Update, *Overview), onLost func()) (*Client, error) {
 	started := false
 	var last error
 	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
@@ -100,7 +100,7 @@ func Local(build string, words []string, log string, onNews func(*Update, *Overv
 		}
 		last = err
 		if !started {
-			if last = launch(words, log); last != nil {
+			if last = start(); last != nil {
 				return nil, last
 			}
 			started = true
@@ -109,8 +109,9 @@ func Local(build string, words []string, log string, onNews func(*Update, *Overv
 	return nil, fmt.Errorf("The server did not start: %w", last)
 }
 
-// launch starts the server so that it goes on without the app.
-func launch(words []string, log string) error {
+// Launch starts the server so that it goes on without the app: words are the program and
+// its arguments, log is where its output goes.
+func Launch(words []string, log string) error {
 	cmd := exec.Command(words[0], words[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Dir = "/"

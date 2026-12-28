@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +25,7 @@ var keepRunning, keepSetting bool
 
 func setKeepRunning(on bool) {
 	keepSetting = on
+	keepBoot.Store(on)
 	keepRunning = on || os.Getenv("TERMINUS_KEEP_RUNNING") == "1"
 }
 
@@ -83,12 +83,7 @@ func (l *link) to() (*server.Client, error) {
 	if l.way != nil {
 		return l.toRemote()
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	log := filepath.Join(claude.StateHome(), "claude-terminus", "server.log")
-	k, err := server.Local(appBuild, []string{exe, "serve"}, log, l.news, l.lost)
+	k, err := server.Local(appBuild, startServer, l.news, l.lost)
 	if err != nil {
 		slog.Error("no server", "error", err)
 		return nil, err
