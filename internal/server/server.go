@@ -514,7 +514,7 @@ func (k *conn) slow(c *Call) bool {
 			p, err := k.s.sharer.do(c.Share)
 			k.answer(c, Reply{Preview: p}, err)
 		}()
-	case "shared-list", "shared-get", "shared-put":
+	case "shared-list", "shared-own", "shared-get", "shared-put":
 		go func() {
 			r, err := k.s.sharedCall(k, c)
 			k.answer(c, Reply{Shared: r}, err)

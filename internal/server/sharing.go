@@ -27,13 +27,14 @@ type Sharing struct {
 	There   bool            `json:"there,omitempty"`   // it is connected
 	Differ  []shared.Change `json:"differ,omitempty"`  // the user has to choose
 	Problem string          `json:"problem,omitempty"` // of the last time
+	Doing   string          `json:"doing,omitempty"`   // the item that goes over now
 	Same    time.Time       `json:"same,omitzero"`     // when all was the same last, but for these
 }
 
 // ShareCall is what the app here wants.
 type ShareCall struct {
 	ID   string `json:"id"`
-	Do   string `json:"do"` // preview, on, off, here (keep what is here), there, show
+	Do   string `json:"do"` // preview, on, off, here (keep what is here), there, show, own
 	Name string `json:"name,omitempty"`
 }
 
@@ -42,6 +43,9 @@ type SharePreview struct {
 	Changes []shared.Change `json:"changes,omitempty"`
 	Here    *shared.Content `json:"here,omitempty"`
 	There   *shared.Content `json:"there,omitempty"`
+
+	OwnHere  map[string]string `json:"ownHere,omitempty"` // what stays each computer's, and why
+	OwnThere map[string]string `json:"ownThere,omitempty"`
 }
 
 // SharedCall is between the two servers: shared-list, shared-get, shared-put.
@@ -54,6 +58,7 @@ type SharedCall struct {
 // SharedReply is the answer.
 type SharedReply struct {
 	Items   map[string]string `json:"items,omitempty"`
+	Own     map[string]string `json:"own,omitempty"` // shared-own
 	Content *shared.Content   `json:"content,omitempty"`
 }
 
@@ -67,7 +72,16 @@ type sharer struct {
 	now   map[string]*Sharing    // of those that it is on for
 	links map[string]*Client
 	wake  map[string]chan struct{}
+	fails map[string]failure // by computer, item and how it was
 }
+
+// failure is not tried again at once: it can be a big repository.
+type failure struct {
+	at  time.Time
+	why string
+}
+
+const failAgain = 10 * time.Minute
 
 type sharedWith struct {
 	Base map[string]string `json:"base"` // the hashes when both had the same
@@ -75,7 +89,7 @@ type sharedWith struct {
 
 func newSharer(s *Server) *sharer {
 	x := &sharer{s: s, store: shared.Here(), file: filepath.Join(claude.StateHome(), "claude-terminus", "sharing.json"),
-		on: map[string]*sharedWith{}, now: map[string]*Sharing{}, links: map[string]*Client{}, wake: map[string]chan struct{}{}}
+		on: map[string]*sharedWith{}, now: map[string]*Sharing{}, links: map[string]*Client{}, wake: map[string]chan struct{}{}, fails: map[string]failure{}}
 	claude.ReadJSON(x.file, &x.on)
 	for id, w := range x.on {
 		if w == nil {
@@ -102,6 +116,7 @@ func (x *sharer) list() []Sharing {
 		one := Sharing{ID: c.ID, Name: c.Name, On: x.on[c.ID] != nil}
 		if n := x.now[c.ID]; n != nil && one.On {
 			one.Differ, one.Problem, one.Same = n.Differ, n.Problem, n.Same
+			one.Doing = n.Doing
 		}
 		one.There = x.links[c.ID] != nil
 		x.mu.Unlock()
@@ -179,6 +194,9 @@ func (x *sharer) pass(k *Client, id string) {
 	} else {
 		here := x.store.Items()
 		x.mu.Lock()
+		if x.now[id] == nil && x.on[id] != nil {
+			x.now[id] = &Sharing{}
+		}
 		w := x.on[id]
 		if w == nil { // turned off meanwhile
 			x.mu.Unlock()
@@ -197,11 +215,25 @@ func (x *sharer) pass(k *Client, id string) {
 				differ = append(differ, c)
 				continue
 			}
+			try := id + " " + c.Name + " " + c.Here + " " + c.There
+			x.mu.Lock()
+			f, failed := x.fails[try]
+			if n := x.now[id]; n != nil {
+				n.Doing = c.Name
+			}
+			x.mu.Unlock()
+			if failed && time.Since(f.at) < failAgain {
+				problem = f.why
+				continue
+			}
 			if err := x.carry(k, c, c.ToHere); errors.Is(err, ErrLost) {
 				return
 			} else if err != nil {
 				if !errors.Is(err, shared.ErrChanged) && err.Error() != shared.ErrChanged.Error() { // else the next pass sees to it
 					problem = itemName(c.Name) + ": " + err.Error()
+					x.mu.Lock()
+					x.fails[try] = failure{time.Now(), problem}
+					x.mu.Unlock()
 				}
 				continue
 			}
@@ -227,7 +259,7 @@ func (x *sharer) pass(k *Client, id string) {
 	if problem != n.Problem && problem != "" {
 		slog.Warn("a computer doesn't share all", "problem", problem)
 	}
-	n.Problem, n.Differ = problem, differ
+	n.Problem, n.Differ, n.Doing = problem, differ, ""
 	if err == nil {
 		n.Same = time.Now()
 	}
@@ -290,6 +322,10 @@ func itemName(name string) string {
 		return kind
 	case "settings":
 		return "the setting " + rest
+	case "mcp":
+		return "the MCP server " + rest
+	case "plugins":
+		rest, _, _ = strings.Cut(rest, "@")
 	}
 	return "the " + strings.TrimSuffix(kind, "s") + " " + rest
 }
@@ -334,6 +370,15 @@ func (x *sharer) do(c *ShareCall) (*SharePreview, error) {
 			return nil, err
 		}
 		return &SharePreview{Changes: shared.Compare(x.store.Items(), there, nil)}, nil
+	case "own":
+		r, err := k.Call(Call{Do: "shared-own"})
+		if err != nil {
+			return nil, err
+		}
+		if r.Shared == nil {
+			return nil, errors.New("Update Claude Terminus there")
+		}
+		return &SharePreview{OwnHere: x.store.Own(), OwnThere: r.Shared.Own}, nil
 	case "show":
 		here, err := x.store.Get(c.Name)
 		if err != nil {
@@ -389,6 +434,9 @@ func (s *Server) sharedCall(k *conn, c *Call) (*SharedReply, error) {
 	}
 	if c.Do == "shared-list" {
 		return &SharedReply{Items: s.sharer.store.Items()}, nil
+	}
+	if c.Do == "shared-own" {
+		return &SharedReply{Own: s.sharer.store.Own()}, nil
 	}
 	if c.Shared == nil {
 		return nil, errors.New("No item was named")

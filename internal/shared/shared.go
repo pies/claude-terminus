@@ -31,7 +31,7 @@ const (
 
 var (
 	folders = []string{"skills", "hooks", "agents", "commands", "output-styles", "rules"}
-	names   = regexp.MustCompile(`^(CLAUDE\.md|settings/[A-Za-z0-9_-]+|(skills|hooks|agents|commands|output-styles|rules)/[^/\\\x00-\x1f]+)$`)
+	names   = regexp.MustCompile(`^(CLAUDE\.md|settings/[A-Za-z0-9_-]+|(skills|hooks|agents|commands|output-styles|rules|marketplaces|plugins|mcp)/[^/\\\x00-\x1f]+)$`)
 
 	// Not shared: what belongs to a login, runs a program of this computer or may hold a key. The
 	// plugins and their marketplaces are installed on each computer.
@@ -68,7 +68,10 @@ const homeMark = "{{home}}/"
 type Store struct {
 	Dir    string
 	Home   string
-	Before string // what is replaced or removed goes here
+	Before string                      // what is replaced or removed goes here
+	Run    func(words ...string) error // Claude Code's commands; nil: with the claude of this computer
+
+	apart bool // Dir is a CLAUDE_CONFIG_DIR
 
 	mu   sync.Mutex
 	sums map[string]sum // by path
@@ -84,7 +87,7 @@ type sum struct {
 func Here() *Store {
 	dir := claude.ConfigDir("")
 	if d := os.Getenv("TERMINUS_SHARED_DIR"); d != "" { // to try it without touching one's own
-		dir = d
+		return &Store{Dir: d, apart: true, Home: claude.Home, Before: filepath.Join(d, "before")}
 	}
 	return &Store{Dir: dir, Home: claude.Home, Before: filepath.Join(claude.StateHome(), "claude-terminus", "shared-before")}
 }
@@ -135,6 +138,18 @@ func (s *Store) Items() map[string]string {
 		if !slices.Contains(ownSettings, p.key) && names.MatchString("settings/"+p.key) {
 			put("settings/"+p.key, &Content{Setting: s.marked(p.value)}, nil)
 		}
+	}
+	there, own, err := s.readInstalled()
+	if err != nil {
+		for _, kind := range installed {
+			out[kind+"/"] = Unknown
+		}
+	}
+	for name := range own {
+		out[name] = Unknown
+	}
+	for name, v := range there {
+		put(name, &Content{Setting: v}, nil)
 	}
 	return out
 }
@@ -275,6 +290,13 @@ func (s *Store) Get(name string) (*Content, error) {
 }
 
 func (s *Store) get(name string) (*Content, error) {
+	if isInstalled(name) {
+		items, own, err := s.readInstalled()
+		if err == nil && own[name] != "" {
+			err = errors.New("There is another one with this name, which is only for that computer")
+		}
+		return &Content{Setting: items[name]}, err
+	}
 	if key, ok := strings.CutPrefix(name, "settings/"); ok {
 		set, err := s.settings()
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -302,7 +324,7 @@ func (s *Store) Put(name, was string, c *Content) error {
 	if err := check(name); err != nil {
 		return err
 	}
-	setting := strings.HasPrefix(name, "settings/")
+	setting := strings.HasPrefix(name, "settings/") || isInstalled(name)
 	if c == nil || !c.none() && setting != (c.Setting != nil) || c.Setting != nil && !json.Valid(c.Setting) ||
 		!c.none() && (name == "CLAUDE.md" && c.Dir || strings.HasPrefix(name, "skills/") && !c.Dir) {
 		return errors.New("This is not what the item can be")
@@ -328,6 +350,9 @@ func (s *Store) Put(name, was string, c *Content) error {
 	}
 	if err := s.keep(name, now); err != nil {
 		return fmt.Errorf("What was there could not be kept: %w", err)
+	}
+	if isInstalled(name) {
+		return s.install(name, c.Setting, now)
 	}
 	if setting {
 		return s.set(strings.TrimPrefix(name, "settings/"), c.Setting)

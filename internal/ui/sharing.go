@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -15,7 +17,7 @@ import (
 // The part of the Preferences that has skills, CLAUDE.md, hooks and settings be the same on other
 // computers (internal/server/sharing.go).
 
-const sharingText = "CLAUDE.md, skills, hooks, agents, commands and the settings of Claude Code are the same here and there: what you change on one computer goes to all. Logins, keys, environment variables and plugins stay each computer's own."
+const sharingText = "CLAUDE.md, skills, hooks, agents, commands, plugins, MCP servers and the settings of Claude Code are the same here and there: what you change on one computer goes to all. Logins, keys and environment variables stay each computer's own."
 
 type sharingGroup struct {
 	*adw.PreferencesGroup
@@ -80,6 +82,7 @@ func (g *sharingGroup) show(all []server.Sharing) {
 					g.do(server.ShareCall{ID: s.ID, Do: "off"}, nil)
 				}
 			})
+			r.AddPrefix(iconButton("dialog-information-symbolic", "What stays each computer's own", func() { g.own(s) }))
 			g.rows[s.ID] = r
 			g.Add(r)
 		}
@@ -136,6 +139,8 @@ func sharingState(s server.Sharing) string {
 		return fmt.Sprintf("All the same but %d: choose which to keep", len(s.Differ))
 	case !s.There:
 		return "Not connected: changes go over once it is"
+	case s.Doing != "":
+		return "Bringing over " + itemText(s.Doing) + "…"
 	case s.Problem != "":
 		return capital(s.Problem)
 	case s.Same.IsZero():
@@ -150,8 +155,13 @@ func itemText(name string) string {
 	if !ok {
 		return name
 	}
-	if kind == "settings" {
+	switch kind {
+	case "settings":
 		return "the setting “" + rest + "”"
+	case "mcp":
+		return "the MCP server “" + rest + "”"
+	case "plugins":
+		rest, _, _ = strings.Cut(rest, "@")
 	}
 	return "the " + strings.TrimSuffix(strings.ReplaceAll(kind, "-", " "), "s") + " “" + rest + "”"
 }
@@ -199,7 +209,7 @@ func (g *sharingGroup) preview(s server.Sharing) {
 			return
 		}
 		g.busy[s.ID] = true // the switch stays as the user left it
-		d := adw.NewAlertDialog("Share With “"+s.Name+"”?", "Hooks and skills can run programs. What is replaced is kept in a folder on that computer.")
+		d := adw.NewAlertDialog("Share With “"+s.Name+"”?", "Hooks, skills and plugins can run programs. What is replaced is kept in a folder on that computer.")
 		d.SetExtraChild(changesView(p.Changes, s.Name))
 		d.AddResponse("cancel", "Cancel")
 		d.AddResponse("on", "Share")
@@ -254,6 +264,37 @@ func changesView(all []shared.Change, there string) gtk.Widgetter {
 		box.Append(wrapped("Nothing changes now: both have the same.", "dim-label"))
 	}
 	return scrolling(box)
+}
+
+// own lists what isn't shared, on both.
+func (g *sharingGroup) own(s server.Sharing) {
+	g.do(server.ShareCall{ID: s.ID, Do: "own"}, func(p *server.SharePreview) {
+		if p == nil {
+			return
+		}
+		box := vbox(6)
+		for _, on := range []struct {
+			title string
+			items map[string]string
+		}{{"This computer", p.OwnHere}, {s.Name, p.OwnThere}} {
+			head := label(on.title, "heading")
+			head.SetXAlign(0)
+			box.Append(head)
+			if len(on.items) == 0 {
+				box.Append(wrapped("Nothing", "dim-label"))
+			}
+			for _, name := range slices.Sorted(maps.Keys(on.items)) {
+				box.Append(wrapped(capital(itemText(name))))
+				why := wrapped(on.items[name], "dim-label", "caption")
+				why.SetMarginBottom(4)
+				box.Append(why)
+			}
+		}
+		d := adw.NewAlertDialog("Not Shared", "Besides logins and keys. An MCP server or plugin that needs a login or a key gets it once on each computer.")
+		d.SetExtraChild(scrolling(box))
+		d.AddResponse("ok", "Close")
+		d.Present(g.over)
+	})
 }
 
 func scrolling(child gtk.Widgetter) *gtk.ScrolledWindow {
