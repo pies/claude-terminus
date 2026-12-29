@@ -46,6 +46,13 @@ fun spaceOf(all: List<Space>, cwd: String): Space? {
   return open.firstOrNull { it.project?.folder?.trimEnd('/') == cwd.trimEnd('/') } ?: open.firstOrNull { s -> s.tabs.orEmpty().any { it.computer.isNullOrEmpty() && it.file.isNullOrEmpty() && it.cwd.trimEnd('/') == cwd.trimEnd('/') } }
 }
 
+/** The sessions with their focus on this device, as the servers say now; those they say nothing of stay. */
+fun focused(was: List<String>, all: List<State>, me: String): List<String> {
+  val told = all.filter { !it.focus.isNullOrEmpty() && it.id.isNotEmpty() }
+  val here = told.filter { it.focus == me }.map { it.id }
+  return (was - told.filter { it.focus != me }.map { it.id }.toSet() + (here - was.toSet())).takeLast(1000)
+}
+
 /** Which session: on which computer ("": the paired one), its key there. */
 data class SessionRef(val computer: String, val key: String)
 
@@ -133,7 +140,7 @@ class Hub(private val context: Context) {
 
     private suspend fun news(r: Reply) = withContext(one) {
       r.update?.let { u -> conversations[SessionRef(id, u.key)]?.take(u) }
-      r.overview?.let { o -> o.sessions.filter { it.key in _used.value && it.id.isNotEmpty() && it.id !in _used.value }.forEach { use(it.id) } } // after /clear
+      r.overview?.let { focused(it.sessions) }
       r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check }), limits = if (o.limits == null) it.limits else it.limits + (id to o.limits)) } }
       r.notices?.let { n -> _notices.update { it + (id to n.all.orEmpty()) } }
       r.spaces?.let { if (id == "") take(it) }
@@ -239,7 +246,7 @@ class Hub(private val context: Context) {
   private fun link(computer: String): Connection = links[computer]?.k ?: throw Lost()
 
   suspend fun call(computer: String, c: Call, most: Long = 30_000): Reply =
-    withContext(one) { link(computer) }.call(c, most)
+    withContext(one) { link(computer) }.call(if (c.key != null) c.copy(from = me) else c, most)
 
   // --- sessions ----------------------------------------------------------------------
 
@@ -359,19 +366,20 @@ class Hub(private val context: Context) {
   suspend fun updatePart(b: AppBuild, at: Long): ByteArray =
     Base64.decode(call("", Call("phone-app-part", key = b.sha256, past = at), 60_000).part?.data.orEmpty(), Base64.DEFAULT)
 
-  // --- the sessions used here -----------------------------------------------------------
+  // --- the sessions whose focus is here --------------------------------------------------
+
+  /** This phone among the user's devices. */
+  val me: String = prefs.getString("me", null) ?: "phone@${UUID.randomUUID()}".also { prefs.edit().putString("me", it).apply() }
 
   private val _used = MutableStateFlow(prefs.getString("used", "").orEmpty().split("\n").filter { it.isNotEmpty() })
-  /** The sessions in which the user did something on this phone, the latest last: it shows their notices. */
+  /** The sessions that the user last used on this phone, for after the server forgot it: it started again. */
   val used: StateFlow<List<String>> = _used
 
-  /** By the key and the ID, as either can change. */
-  @Synchronized fun use(vararg ids: String?) {
-    val new = ids.filter { !it.isNullOrEmpty() }.map { it!! }.distinct()
-    if (_used.value.takeLast(new.size) == new) return
-    val all = ((_used.value - new.toSet()) + new).takeLast(1000)
-    prefs.edit().putString("used", all.joinToString("\n")).apply()
-    _used.value = all
+  @Synchronized private fun focused(all: List<State>) {
+    val now = focused(_used.value, all, me)
+    if (now == _used.value) return
+    prefs.edit().putString("used", now.joinToString("\n")).apply()
+    _used.value = now
   }
 
   // --- small settings -----------------------------------------------------------------

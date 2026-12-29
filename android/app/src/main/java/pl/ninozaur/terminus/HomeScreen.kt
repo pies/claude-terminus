@@ -183,7 +183,7 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
         }
       }
       if (notify == null && home.connected) item("notify") {
-        Banner("Get a notification when Claude needs you, or has finished, in a session you used on this phone? Terminus stays connected in the background for that.") {
+        Banner("Get a notification when Claude needs you, or has finished, in a session you last used on this phone? Terminus stays connected in the background for that.") {
           TextButton(onClick = { hub.setNotify(false) }) { MText("Not Now") }
           Button(onClick = { setNotify(true) }) { MText("Turn On") }
         }

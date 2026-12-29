@@ -70,7 +70,7 @@ func (a *App) concerns(l *link, n *server.Notice) bool {
 	if n.Session == "" {
 		return l.way == nil
 	}
-	if n.Away && l.way == nil { // (to another computer, this app is a device too)
+	if n.Focus != "" && n.Focus != server.ThisDevice() {
 		return false
 	}
 	for c := range a.conversations() {

@@ -107,8 +107,10 @@ class WireTest {
     assertEquals(odd, latest(odd, null))
   }
 
-  @Test fun noticesOfWhatWasUsedHere() {
-    val all = listOf(Notice("a", session = "1", key = "k1"), Notice("b", session = "2", key = "k2"), Notice("c", session = "3", key = "k3"), Notice("vault"))
-    assertEquals(listOf("a", "b", "vault"), all.filter { Alerts.concerns(it, listOf("1", "k2")) }.map { it.id })
+  @Test fun noticesComeOnTheFocusDevice() {
+    val all = listOf(Notice("here", session = "1", focus = "me"), Notice("desk", session = "2", focus = "desktop"), Notice("before", session = "3"), Notice("nobody", session = "4"), Notice("vault"), Notice("far", computer = "attic"))
+    assertEquals(listOf("here", "before", "vault"), all.filter { Alerts.concerns(it, "me", listOf("2", "3")) }.map { it.id })
+    val now = listOf(State(id = "1", focus = "me"), State(id = "2", focus = "desktop"), State(id = "3"))
+    assertEquals(listOf("3", "9", "1"), focused(listOf("2", "3", "9"), now, "me"))
   }
 }

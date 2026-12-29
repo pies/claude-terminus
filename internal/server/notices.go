@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ type Notice struct {
 	Vault    string    `json:"vault,omitempty"`    // that can be renewed
 	Computer string    `json:"computer,omitempty"` // the name of another one, which said it to this one
 	At       time.Time `json:"at"`
-	Away     bool      `json:"away,omitempty"`  // of a session the user has only used on other devices: they show it
+	Focus    string    `json:"focus,omitempty"` // the device that is to show it (Call.From); "": the computer it is on
 	Shown    bool      `json:"shown,omitempty"` // on this computer's desktop, or it was before
 }
 
@@ -181,7 +182,7 @@ func (n *notices) from(who any, name string, now *Notices) {
 		if o.Computer != "" { // no further: that one can say it itself
 			continue
 		}
-		o.ID, o.Computer, o.Away = name+"/"+o.ID, name, false // (this one is a device to it)
+		o.ID, o.Computer = name+"/"+o.ID, name
 		i := slices.IndexFunc(was, func(b Notice) bool { return b.ID == o.ID && b.same(o) })
 		o.Shown = i >= 0 && was[i].Shown
 		n.far[who] = append(n.far[who], o)
@@ -222,19 +223,32 @@ func (n *notices) follow(done <-chan struct{}, f func(Notices) error) {
 
 // --- what there is to know --------------------------------------------------------------------
 
-// usedBy notes where the user does something in the session: there they want its notices. One that
-// nobody used, as of a task, is this computer's.
-func (h *Session) usedBy(c *Call, device bool) {
+// ThisDevice names the desktop of this computer among the user's devices.
+func ThisDevice() string {
+	name, _ := os.Hostname()
+	return "desktop@" + name
+}
+
+// name is that of the device a call without one comes from.
+func (k *conn) name() string {
+	if k.device {
+		return "another"
+	}
+	return ThisDevice()
+}
+
+// usedBy moves the session's focus to the device where the user does something in it: its notices
+// come there. One that nobody used, as of a task, has none.
+func (h *Session) usedBy(c *Call, device string) {
 	switch c.Do {
 	case "start", "reload", "color", "icon": // the app's own doing
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if device {
-		h.away = true
-	} else {
-		h.used = true
+	if h.focus != device {
+		h.focus = device
+		h.Changed()
 	}
 }
 
@@ -261,7 +275,7 @@ func (h *Session) tell() {
 	if now != nil {
 		o := *now
 		o.Session, o.Key, o.Title = h.s.ID, h.key, cmp.Or(h.s.Title, baseName(h.s.Cwd))
-		o.Away = h.away && !h.used
+		o.Focus = h.focus
 		now = &o
 	}
 	if now != nil || h.noticed || h.s.Busy { // not when it is only opened again: it can still be news

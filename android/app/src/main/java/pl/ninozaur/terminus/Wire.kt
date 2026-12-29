@@ -92,6 +92,7 @@ data class State(
   val todos: Map<String, List<Todo>>? = null,
   val icon: Icon? = null,
   val check: Boolean = false,
+  val focus: String? = null, // the device its notices come on
 )
 
 @Serializable
@@ -152,6 +153,8 @@ data class Notice(
   val session: String? = null,
   val key: String? = null,
   val request: String? = null,
+  val computer: String? = null, // another one, which says it itself too
+  val focus: String? = null, // the device that is to show it
 )
 
 @Serializable data class Notices(val all: List<Notice>? = null)
@@ -233,6 +236,7 @@ data class Call(
   val answers: Map<String, String>? = null,
   val space: JsonObject? = null,
   val fields: JsonObject? = null,
+  val from: String? = null,
 )
 
 @Serializable

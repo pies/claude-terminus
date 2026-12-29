@@ -85,7 +85,7 @@ type Session struct {
 	programNow func() string // which Claude Code is installed
 	last       *Notice       // how its last turn ended, if the user should know
 	noticed    bool          // the notices have one of it
-	used, away bool          // the user did something in it on this computer; on another device
+	focus      string        // the device (Call.From) where the user last did something in it: it shows the notices
 	watchers   map[chan struct{}]bool
 }
 
@@ -148,7 +148,7 @@ func (h *Session) state() *State {
 	return &State{Key: h.key, ID: s.ID, Cwd: s.Cwd, Account: h.setup.Account, Title: s.Title, Color: s.Color,
 		State: s.State(), Waiting: s.WaitingText(), Busy: s.Busy, Interrupted: s.Interrupted, Starting: h.starting, Compacting: s.Compacting, Retry: s.Retry, Error: s.Error,
 		Mode: s.Mode, Model: s.Model, NoThinking: s.NoThinking, Context: s.ContextUsed, ContextSize: s.ContextWindow(),
-		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon, Check: h.check}
+		Tokens: s.Tokens(), Waits: s.Waits(), Background: s.Background, Agents: s.Agents, Todos: s.Todos, Shell: h.shell != nil, Stale: h.stale, Ended: h.ended, Vault: h.vaultID(), Icon: h.icon, Check: h.check, Focus: h.focus}
 }
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if

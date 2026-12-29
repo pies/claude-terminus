@@ -43,7 +43,7 @@ object Alerts {
     m.createNotificationChannel(NotificationChannel(CONNECTED, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
     hub.scope.launch {
       val here = mutableMapOf<String, Notice>()
-      combine(hub.notices, hub.notify, hub.used) { n, on, used -> if (on == true) n.mapValues { (_, list) -> list.filter { concerns(it, used) } } else emptyMap() }.collect { all ->
+      combine(hub.notices, hub.notify, hub.used) { n, on, used -> if (on == true) n.mapValues { (_, list) -> list.filter { concerns(it, hub.me, used) } } else emptyMap() }.collect { all ->
         // A server that can't be reached for a moment keeps what it said.
         val now = all.flatMap { (computer, list) -> list.map { "$computer/${it.id}" to (computer to it) } }.toMap()
         for (id in here.keys - now.keys) {
@@ -69,8 +69,9 @@ object Alerts {
     }
   }
 
-  /** Of the sessions, those that were used on this phone. */
-  fun concerns(n: Notice, used: List<String>) = n.session.isNullOrEmpty() || n.session in used || n.key in used
+  /** Of the sessions, those whose focus is on this phone: the user last did something in them here. */
+  fun concerns(n: Notice, me: String, used: List<String>) = n.computer.isNullOrEmpty() &&
+    (n.session.isNullOrEmpty() || if (n.focus.isNullOrEmpty()) n.session in used else n.focus == me)
 
   private fun show(app: App, id: String, computer: String, n: Notice) {
     val b = NotificationCompat.Builder(app, channel(n.kind))
@@ -114,7 +115,7 @@ class AllowReceiver : BroadcastReceiver() {
   }
 }
 
-const val WHY = "Terminus stays connected to your computer, to tell you when Claude needs you or has finished, in the sessions you used on this phone. Android shows a notification for every app that does this."
+const val WHY = "Terminus stays connected to your computer, to tell you when Claude needs you or has finished, in the sessions you last used on this phone. Android shows a notification for every app that does this."
 const val HIDE = "Swipe it away to hide it for now. To hide it for good, turn off “Connection” in the settings of Terminus’s notifications. The others still come."
 
 /**

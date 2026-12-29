@@ -862,7 +862,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		k.s.notices.set("session/"+id, nil)
 		return nil
 	}
-	h.usedBy(c, k.device)
+	h.usedBy(c, cmp.Or(c.From, k.name()))
 	return h.do(c)
 }
 

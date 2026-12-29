@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net"
@@ -123,6 +124,9 @@ func (k *Client) Call(c Call) (*Reply, error) {
 	}
 	k.nextID++
 	c.ID = k.nextID
+	if c.Key != "" {
+		c.From = cmp.Or(c.From, ThisDevice())
+	}
 	k.waiting[c.ID] = w
 	data, err := json.Marshal(c)
 	if err == nil {
