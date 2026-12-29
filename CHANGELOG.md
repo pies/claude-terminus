@@ -2,7 +2,7 @@
 
 ## 2.0.1
 
-- **To Do no longer stops updating over a doubled dash.** Claude sometimes writes one before a task. It failed with “a line that isn't an item”.
+- **Fix: To Do stopped updating over a doubled dash.** Claude sometimes writes one before a task. The error was “a line that isn't an item”.
 
 ## 2.0.0
 
@@ -25,8 +25,8 @@
 - **To Do works without a file.** Just add tasks. A file with your own notes is optional, and you can change or remove it without losing the list.
 - **Install only the server on a computer without a screen.** `terminus-server install` sets it up in a terminal and shows the link to pair with.
 - **Choose your own shortcuts.** They are in the new tabs of Preferences, and the same on all your paired computers.
-- **A finished answer isn't shown as “Stopped”.** It could show a second time, in red.
-- **New stays open after a restart.** It closed when Agent had the same place.
+- **Fix: a finished answer was shown as “Stopped”.** It showed a second time, in red.
+- **Fix: New closed after a restart.** It happened when Agent had the same place.
 
 ## 1.3.0
 
