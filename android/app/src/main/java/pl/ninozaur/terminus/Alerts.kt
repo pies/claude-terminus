@@ -111,6 +111,9 @@ class AllowReceiver : BroadcastReceiver() {
   }
 }
 
+const val WHY = "Terminus stays connected to your computer, to tell you when Claude needs you or has finished. Android shows a notification for every app that does this."
+const val HIDE = "Swipe it away to hide it for now. To hide it for good, turn off “Connection” in the settings of Terminus’s notifications. The others still come."
+
 /**
  * Keeps the app connected while it doesn't show, for its notifications. Android wants a notification
  * for that. It never changes, so that it stays away once the user swiped it away.
@@ -136,8 +139,9 @@ class StayConnected : Service() {
 
   private fun notification(): Notification = NotificationCompat.Builder(this, Alerts.CONNECTED)
     .setSmallIcon(R.drawable.ic_notification).setSilent(true).setShowWhen(false)
-    .setContentTitle("Notifications are on").setContentText("Terminus stays connected for them. You can swipe this away.")
-    .setContentIntent(Alerts.openApp(this, null, null)).build()
+    .setContentTitle("Notifications are on").setContentText("Tap to see why this is here, and how to hide it")
+    .setStyle(NotificationCompat.BigTextStyle().bigText("$WHY\n\n$HIDE"))
+    .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).setAction("connection").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
 
   companion object {
     private var runs = false

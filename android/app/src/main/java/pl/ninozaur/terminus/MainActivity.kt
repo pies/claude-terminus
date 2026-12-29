@@ -3,6 +3,7 @@ package pl.ninozaur.terminus
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   private var link by mutableStateOf<PairLink?>(null)
+  private var connection by mutableStateOf(false) // tell about the notification of the connection
   private var target by mutableStateOf<SessionRef?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +80,18 @@ class MainActivity : ComponentActivity() {
             }
             else -> HomeScreen(hub) { at = listOf(it.computer, it.key) }
           }
+          if (connection) AlertDialog(
+            onDismissRequest = { connection = false },
+            title = { MText("Why this notification?") },
+            text = { MText("$WHY\n\n$HIDE") },
+            confirmButton = {
+              TextButton(onClick = {
+                connection = false
+                startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, Alerts.CONNECTED))
+              }) { MText("Open Settings") }
+            },
+            dismissButton = { TextButton(onClick = { connection = false }) { MText("Close") } },
+          )
           link?.let { l ->
             AlertDialog(
               onDismissRequest = { link = null },
@@ -110,6 +124,7 @@ class MainActivity : ComponentActivity() {
       if (seen.getString("last", "") != l.code) link = l
       seen.edit().putString("last", l.code).apply()
     }
+    if (i.action == "connection" && i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) connection = true
     val key = i.getStringExtra("key")
     if (i.action == "session" && key != null) target = SessionRef(i.getStringExtra("computer").orEmpty(), key)
   }
