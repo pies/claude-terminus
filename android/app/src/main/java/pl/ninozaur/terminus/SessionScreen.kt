@@ -15,6 +15,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +43,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,6 +81,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -100,9 +106,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -117,6 +127,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -256,10 +267,12 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       }
     },
   ) { pad ->
-    Box(Modifier.fillMaxSize().padding(pad)) {
+    val zoom by hub.zoom.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxSize().padding(pad).pinch({ hub.zoom.value }, hub::setZoom)) {
       if (shown.error != null && rows.isEmpty()) MText(shown.error!!, Modifier.align(Alignment.Center).padding(32.dp), color = MaterialTheme.colorScheme.error)
       else if (s == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-      SelectionContainer {
+      CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * zoom)) { SelectionContainer {
         LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
           items(rows, { it.id }, { kind(it.row) }) {
             Box(if (it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it.row, s?.cwd.orEmpty(), c, run) }
@@ -268,7 +281,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
             Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
           }
         }
-      }
+      } }
       if (away) SmallFloatingActionButton(onClick = { stick.value = true; list.requestScrollToItem(0) }, Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
         MIcon(painterResource(R.drawable.ic_end), "To the end")
       }
@@ -292,6 +305,22 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       },
       confirmButton = { TextButton(onClick = { answer = null }) { MText("Close") } },
     )
+  }
+}
+
+/** Two fingers change the text's size, in steps; one still scrolls and selects. */
+private fun Modifier.pinch(now: () -> Float, set: (Float) -> Unit) = pointerInput(Unit) {
+  awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    var to = now()
+    do {
+      val e = awaitPointerEvent(PointerEventPass.Initial)
+      if (e.changes.count { it.pressed } < 2) continue
+      to = (to * e.calculateZoom()).coerceIn(0.6f, 2.5f)
+      val step = (to * 20).roundToInt() / 20f
+      if (step != now()) set(step)
+      e.changes.forEach { it.consume() }
+    } while (e.changes.any { it.pressed })
   }
 }
 
@@ -437,7 +466,7 @@ private fun LimitView(l: Limit) {
 @Composable
 private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, onFind: () -> Unit, onPrompts: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
   val scheme = MaterialTheme.colorScheme
-  DropdownMenu(open, onClose, Modifier.widthIn(min = 240.dp)) {
+  DropdownMenu(open, onClose, Modifier.widthIn(min = 280.dp)) {
     DropdownMenuItem({ MText("Search in this session") }, onClick = { onClose(); onFind() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) })
     DropdownMenuItem({ MText("Previous prompts") }, onClick = { onClose(); onPrompts() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_again), null, Modifier.size(20.dp)) })
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -447,7 +476,15 @@ private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: B
       HorizontalDivider(Modifier.padding(vertical = 4.dp))
     }
     MText("Mode", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
-    for ((mode, name) in MODES) DropdownMenuItem({ MText(name) }, onClick = { onClose(); onMode(mode) }, leadingIcon = { Tick(mode == s.mode) })
+    LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      for ((mode, name) in MODES) {
+        val on = mode == s.mode
+        Box(
+          Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(if (on) scheme.primary else scheme.surfaceContainerHighest)
+            .selectable(on, role = Role.RadioButton) { onClose(); onMode(mode) }, Alignment.Center,
+        ) { MText(name, maxLines = 1, style = MaterialTheme.typography.labelLarge, color = if (on) scheme.onPrimary else scheme.onSurface) }
+      }
+    }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     MText("Model", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
     val now = modelNow(models, s.model)

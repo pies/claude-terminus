@@ -6,11 +6,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** The permission modes, in the order of Shift+Tab in the terminal. */
-val MODES = listOf("default" to "Manual mode", "acceptEdits" to "Accept edits", "plan" to "Plan mode", "auto" to "Auto mode")
+/** The permission modes to choose from. */
+val MODES = listOf("auto" to "Auto", "plan" to "Plan", "default" to "Manual", "acceptEdits" to "Edits")
 
-fun modeName(mode: String): String = MODES.firstOrNull { it.first == mode }?.second
-  ?: when (mode) { "" -> "Mode"; "bypassPermissions" -> "Bypass permissions"; "dontAsk" -> "Don't ask"; else -> mode }
+fun modeName(mode: String): String =
+  when (mode) { "default" -> "Manual mode"; "acceptEdits" -> "Accept edits"; "plan" -> "Plan mode"; "auto" -> "Auto mode"; "" -> "Mode"; "bypassPermissions" -> "Bypass permissions"; "dontAsk" -> "Don't ask"; else -> mode }
 
 /** Which of the models is in use. The default is in the list twice: by its name, if it can be. */
 fun modelNow(models: List<Model>, now: String?): Model? =

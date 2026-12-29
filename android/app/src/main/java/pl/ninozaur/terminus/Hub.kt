@@ -364,6 +364,15 @@ class Hub(private val context: Context) {
   /** Stay connected for notifications; null: the user wasn't asked yet. */
   val notify: StateFlow<Boolean?> = _notify
 
+  private val _zoom = MutableStateFlow(prefs.getFloat("zoom", 1f))
+  /** The size of a conversation's text, beside what is set in Android. */
+  val zoom: StateFlow<Float> = _zoom
+
+  fun setZoom(to: Float) {
+    prefs.edit().putFloat("zoom", to).apply()
+    _zoom.value = to
+  }
+
   fun setNotify(on: Boolean) {
     prefs.edit().putBoolean("notify", on).apply()
     _notify.value = on
