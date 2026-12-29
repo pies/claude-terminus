@@ -243,7 +243,7 @@ func hostName() string { return HostName() }
 func HostName() string {
 	name, _ := os.Hostname()
 	name, _, _ = strings.Cut(name, ".")
-	return name
+	return deviceName(name) // as the others keep it: a long one is cut
 }
 
 // ownID is what other computers know this one by; "" before other devices could connect.

@@ -39,6 +39,9 @@ func house(t *testing.T) (home string, k *Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
+	if home, err = filepath.EvalSymlinks(home); err != nil { // a Mac's is behind a link, and Claude Code names folders by the real path
+		t.Fatal(err)
+	}
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

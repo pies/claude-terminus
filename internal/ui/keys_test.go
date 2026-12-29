@@ -33,7 +33,7 @@ func TestKeys(t *testing.T) {
 	}
 
 	// The to-do list gets the key of a new session, which gets it back once that is undone.
-	k := comboOf("<Ctrl>t")
+	k := comboOf(keysOf(shortcuts[0].keys[0])[0]) // Ctrl+T, or ⌘T on a Mac
 	own := setKey(nil, "win.todo", &k)
 	all := actionKeys(own)
 	if len(all["win.new-here"]) != 0 || len(all["win.todo"]) != 1 || comboOf(all["win.todo"][0]) != k {
