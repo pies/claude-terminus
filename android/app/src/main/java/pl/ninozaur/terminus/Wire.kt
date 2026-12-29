@@ -1,5 +1,8 @@
 package pl.ninozaur.terminus
 
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -70,6 +73,7 @@ data class State(
   val key: String = "",
   val id: String = "",
   val cwd: String = "",
+  val account: String? = null,
   val title: String? = null,
   val state: String = "", // waiting, working, error, idle; "": claude doesn't run
   val waiting: String? = null,
@@ -108,7 +112,32 @@ data class Update(
 /** A session of the computer, open or not. */
 @Serializable data class Earlier(val id: String = "", val cwd: String = "", val title: String = "", val time: String = "")
 
-@Serializable data class Overview(val sessions: List<State> = emptyList())
+@Serializable data class Overview(val sessions: List<State> = emptyList(), val limits: Map<String, List<Limit>>? = null)
+
+/** One of an account's usage limits, as claude.Limit. */
+@Serializable
+data class Limit(val key: String = "", val percent: Double = 0.0, val resets: String? = null) {
+  private val session get() = key.startsWith("session") || key.startsWith("five_hour")
+  val name get() = (if (session) "Session (5 h)" else "Weekly") + key.substringAfter(":", "").let { if (it.isEmpty()) "" else " · $it" }
+
+  private fun left(now: Instant): Duration? = resets?.let { runCatching { Duration.between(now, OffsetDateTime.parse(it).toInstant()) }.getOrNull() }
+
+  /** How much of its time has passed, from 0 to 1: where even use would be now. */
+  fun elapsed(now: Instant): Float? {
+    val length = if (session) Duration.ofHours(5) else Duration.ofDays(7)
+    return left(now)?.let { 1 - (it.toMinutes().toFloat() / length.toMinutes()).coerceIn(0f, 1f) }
+  }
+
+  fun resetText(now: Instant): String? = left(now)?.let { if (it.isNegative) "Has reset since" else "Resets in " + duration(it) }
+}
+
+/** "3d 4h", "2h 10m" or "5m". */
+fun duration(d: Duration): String {
+  val m = (d.seconds + 30) / 60
+  return listOfNotNull(
+    "${m / 1440}d".takeIf { m >= 1440 }, "${m / 60 % 24}h".takeIf { m / 60 % 24 > 0 }, "${m % 60}m".takeIf { m < 1440 && m % 60 > 0 },
+  ).joinToString(" ").ifEmpty { "0m" }
+}
 @Serializable data class Past(val rows: List<Row>? = null, val past: Long = 0)
 @Serializable data class Paired(val device: String = "", val token: String = "")
 @Serializable data class Known(val id: String = "", val name: String = "", val way: List<String> = emptyList())

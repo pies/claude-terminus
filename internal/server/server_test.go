@@ -525,3 +525,13 @@ func TestHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitsStayOverARestart(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	claude.SaveUsage("", []claude.Limit{{Key: "weekly_all", Percent: 40}})
+	s := New()
+	s.readLimits()
+	if l := s.Overview().Limits[""]; len(l) != 1 || l[0].Percent != 40 {
+		t.Errorf("limits %v", l)
+	}
+}

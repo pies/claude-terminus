@@ -79,4 +79,21 @@ class WireTest {
     assertEquals("a.go", a.changes.single().path)
     assertEquals("This folder is not in a git repository.", diffAnswer(json.decodeFromString<JsonObject>("""{"noDiffReason":"no-repository"}""")).text)
   }
+
+  @Test fun usageLimits() {
+    val o = json.decodeFromString<Overview>("""{"sessions":[],"limits":{"":[{"key":"session","percent":42.4,"resets":"2026-12-29T14:00:00+01:00"},{"key":"weekly_scoped:Opus","percent":7}]}}""")
+    val (a, b) = o.limits!![""]!!
+    val now = java.time.Instant.parse("2026-12-29T10:30:00Z")
+    assertEquals(listOf("Session (5 h)", "Weekly · Opus"), listOf(a.name, b.name))
+    assertEquals(0.5f, a.elapsed(now)!!, 0.001f)
+    assertEquals("Resets in 2h 30m", a.resetText(now))
+    assertEquals("Has reset since", a.resetText(now.plusSeconds(20_000)))
+    assertNull(b.elapsed(now))
+    assertEquals(listOf("3d 4h", "5m", "0m"), listOf(4560L, 5L, 0L).map { duration(java.time.Duration.ofMinutes(it)) })
+  }
+
+  @Test fun previousPrompts() {
+    val rows = listOf(Row(prompt = Prompt(text = "One ")), Row(text = Text("Yes")), Row(shell = Shell("ls")), Row(prompt = Prompt(text = "", images = listOf("x"))))
+    assertEquals(listOf("2" to "!ls", "0" to "One"), prompts(rows.mapIndexed { i, r -> Item("$i", r) }))
+  }
 }

@@ -11,9 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.Row as LayoutRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -59,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -74,6 +78,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -89,6 +94,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,6 +125,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.time.Instant
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -136,6 +146,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
   DisposableEffect(c) { onDispose { hub.close(c); hub.looking(ref.computer, null) } }
   val shown by c.shown.collectAsStateWithLifecycle()
   val s = shown.state
+  val home by hub.home.collectAsStateWithLifecycle()
   val owner = LocalLifecycleOwner.current
   LaunchedEffect(s?.id, shown.online) { // the notices of what one looks at are no news
     val id = s?.id ?: return@LaunchedEffect
@@ -175,10 +186,12 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
   LaunchedEffect(rows.firstOrNull()?.id) { if (stick.value) list.requestScrollToItem(0) }
   val keyboard = LocalSoftwareKeyboardController.current
   val away by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
-  var picking by remember { mutableStateOf(false) } // the menu of models is open
+  var picking by remember { mutableStateOf(false) } // the menu of modes and models is open
   var answer by remember { mutableStateOf<Did.Answer?>(null) }
   // Claude Code runs from the first prompt on; what there is to choose is known once it does.
   val start = { if (s != null && s.state == "" && !s.starting) run { c.does("start") } }
+  var prompts by remember { mutableStateOf(false) } // their list is open
+  val again = remember { mutableStateOf<String?>(null) } // a text for the prompt field
   val find = remember(c) { Finder(c, list) { stick.value = false } }
   BackHandler(find.open) { find.close() }
   LaunchedEffect(find.query) {
@@ -196,14 +209,19 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
             IconButton(onClick = { scope.launch { find.go(1) } }, enabled = !find.busy) { MIcon(painterResource(R.drawable.ic_up), "Earlier") }
             IconButton(onClick = { scope.launch { find.go(-1) } }, enabled = !find.busy) { MIcon(painterResource(R.drawable.ic_down), "Later") }
             IconButton(onClick = { find.close() }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
-          } else IconButton(onClick = { find.open = true }, enabled = s != null) { MIcon(painterResource(R.drawable.ic_search), "Search in this session") }
+          } else {
+            Box {
+              IconButton(onClick = { start(); picking = true }, enabled = s != null) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
+              if (s != null) Choosers(s, shown.models, home.limits[ref.computer]?.get(s.account.orEmpty()).orEmpty(), picking, { picking = false }, { find.open = true }, { prompts = true }, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
+            }
+          }
         },
         title = {
           if (find.open) SearchField(find.query, { find.query = it }, "Search", find.status) { scope.launch { find.go(1) } }
           else Column {
             MText(s?.title?.ifEmpty { null } ?: "New session", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             val sub = listOfNotNull(
-              s?.cwd?.trimEnd('/')?.substringAfterLast('/'),
+              s?.cwd?.trimEnd('/')?.substringAfterLast('/'), s?.mode?.takeIf { it.isNotEmpty() && it != "default" }?.let { modeName(it) }, s?.model?.ifEmpty { null }?.let { modelName(it) },
               if (s != null && s.contextSize > 0 && s.context > 0) "${100L * s.context / s.contextSize}% context" else null,
             ).joinToString(" · ")
             MText(if (!shown.online && s != null) "Connecting…" else sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -214,7 +232,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
     bottomBar = {
       Column(Modifier.background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
         if (s != null) Progress(s)
-        if (!find.open) PromptBar(ref, s, shown.commands, enabled = s != null, onSlash = start, onStop = { run { c.does("interrupt") } }) { text, images, done ->
+        if (!find.open) PromptBar(ref, s, shown.commands, again, enabled = s != null, onSlash = start, onStop = { run { c.does("interrupt") } }) { text, images, done ->
           run {
             val command = if (images.isEmpty()) shellCommand(text) else null
             val did = if (command != null) Did.Done.also { c.does("shell", text = command) }
@@ -235,7 +253,6 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
             list.requestScrollToItem(0)
           }
         }
-        if (s != null && !find.open) Choosers(s, shown.models, picking, { if (it) start(); picking = it }, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
       }
     },
   ) { pad ->
@@ -245,7 +262,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       SelectionContainer {
         LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
           items(rows, { it.id }, { kind(it.row) }) {
-            Box(if (find.open && it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it.row, s?.cwd.orEmpty(), c, run) }
+            Box(if (it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it.row, s?.cwd.orEmpty(), c, run) }
           }
           if (shown.past > 0) item("past") {
             Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
@@ -257,6 +274,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       }
     }
   }
+  if (prompts) PromptList(shown, { c.more() }, { prompts = false }, { again.value = it }) { id -> scope.launch { find.show(id) } }
   answer?.let { a ->
     AlertDialog(
       onDismissRequest = { answer = null },
@@ -293,6 +311,19 @@ private class Finder(val c: Conversation, val list: LazyListState, val onMove: (
     query = ""
     at = null
     status = ""
+  }
+
+  /** Goes to a row, and marks it for a moment. */
+  suspend fun show(id: String) {
+    val n = visible(c.shown.value.items).indexOfFirst { it.id == id }
+    if (n < 0) return
+    onMove()
+    at = id
+    list.scrollToItem(n)
+    val info = list.layoutInfo // at the top, so that what came of it shows
+    info.visibleItemsInfo.firstOrNull { it.index == n }?.let { list.scrollToItem(n, -(info.viewportSize.height - it.size - 60).coerceAtLeast(0)) }
+    delay(2500)
+    if (at == id && !open) at = null
   }
 
   /** To the next one: 1 is earlier, -1 is later. */
@@ -339,6 +370,30 @@ private class Finder(val c: Conversation, val list: LazyListState, val onMove: (
   }
 }
 
+/** What the user asked, the latest first; ! commands too. A tap goes there. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PromptList(shown: Shown, more: () -> Unit, onClose: () -> Unit, onAgain: (String) -> Unit, onGo: (String) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  val all = remember(shown.items) { prompts(shown.items) }
+  val list = rememberLazyListState()
+  val end by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 4 } }
+  LaunchedEffect(end, shown.past, shown.reading) { if (end && shown.past > 0 && !shown.reading) more() }
+  ModalBottomSheet(onClose) {
+    MText("Previous prompts", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
+    LazyColumn(Modifier.fillMaxWidth(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+      items(all, { it.first }) { (id, text) ->
+        LayoutRow(Modifier.fillMaxWidth().clickable { onClose(); onGo(id) }.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+          MText(text, Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+          IconButton(onClick = { onClose(); onAgain(text) }) { MIcon(painterResource(R.drawable.ic_again), "Use it again", tint = scheme.onSurfaceVariant) }
+        }
+      }
+      if (shown.past > 0) item("past") { Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } }
+      else if (all.isEmpty()) item("none") { MText("None yet", Modifier.padding(20.dp), color = scheme.onSurfaceVariant) }
+    }
+  }
+}
+
 /** A line to type a search in, for the top bar. */
 @Composable
 fun SearchField(text: String, onText: (String) -> Unit, hint: String, status: String = "", onGo: () -> Unit = {}) {
@@ -355,39 +410,54 @@ fun SearchField(text: String, onText: (String) -> Unit, hint: String, status: St
   }
 }
 
-/** The permission mode and the model: a tap on one lists the others. */
+/** A usage limit: the tick is where even use until the reset would be now. */
 @Composable
-private fun Choosers(s: State, models: List<Model>, picking: Boolean, onPicking: (Boolean) -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
-  var modes by remember { mutableStateOf(false) }
+private fun LimitView(l: Limit) {
   val scheme = MaterialTheme.colorScheme
-  LayoutRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    Box {
-      Chooser(modeName(s.mode.orEmpty()), "Mode", if (s.mode == "plan") scheme.primary else scheme.onSurfaceVariant) { modes = true }
-      DropdownMenu(modes, { modes = false }) {
-        for ((mode, name) in MODES) DropdownMenuItem({ MText(name) }, onClick = { modes = false; onMode(mode) }, leadingIcon = { Tick(mode == s.mode) })
-      }
+  val now = remember(l) { Instant.now() }
+  val color = if (l.percent >= 90) scheme.error else scheme.primary
+  Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LayoutRow {
+      MText(l.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+      MText("${l.percent.roundToInt()}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
-    Box {
-      Chooser(s.model?.ifEmpty { null }?.let { modelName(it) } ?: "Model", "Model", scheme.onSurfaceVariant) { onPicking(true) }
-      DropdownMenu(picking, { onPicking(false) }) {
-        val now = modelNow(models, s.model)
-        for (m in models) DropdownMenuItem({
-          Column(Modifier.widthIn(max = 260.dp).padding(vertical = 4.dp)) {
-            MText(m.displayName)
-            if (m.description.isNotEmpty()) MText(m.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-          }
-        }, onClick = { onPicking(false); onModel(m.value) }, leadingIcon = { Tick(m === now) })
-        if (models.isEmpty()) DropdownMenuItem({ MText("Claude Code is starting…") }, onClick = { onPicking(false) }, enabled = false)
-      }
+    val pace = l.elapsed(now)
+    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+      val round = CornerRadius(size.height / 2)
+      drawRoundRect(scheme.surfaceContainerHighest, cornerRadius = round)
+      val part = (l.percent / 100).toFloat().coerceIn(0f, 1f)
+      if (part > 0) drawRoundRect(color, size = Size((size.width * part).coerceAtLeast(size.height), size.height), cornerRadius = round)
+      if (pace != null) drawRect(scheme.onSurface, Offset((size.width * pace - 1.dp.toPx()).coerceIn(0f, size.width - 2.dp.toPx()), 0f), Size(2.dp.toPx(), size.height))
     }
+    l.resetText(now)?.let { MText(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
   }
 }
 
+/** The menu: search, prompts, usage limits, permission modes and models. */
 @Composable
-private fun Chooser(text: String, what: String, color: Color, onClick: () -> Unit) {
-  LayoutRow(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = what, onClick = onClick).heightIn(min = 36.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-    MText(text, style = MaterialTheme.typography.labelLarge, color = color)
-    MIcon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp), tint = color)
+private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, onFind: () -> Unit, onPrompts: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  DropdownMenu(open, onClose, Modifier.widthIn(min = 240.dp)) {
+    DropdownMenuItem({ MText("Search in this session") }, onClick = { onClose(); onFind() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) })
+    DropdownMenuItem({ MText("Previous prompts") }, onClick = { onClose(); onPrompts() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_again), null, Modifier.size(20.dp)) })
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    if (limits.isNotEmpty()) {
+      MText("Usage", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+      for (l in limits) LimitView(l)
+      HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    }
+    MText("Mode", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+    for ((mode, name) in MODES) DropdownMenuItem({ MText(name) }, onClick = { onClose(); onMode(mode) }, leadingIcon = { Tick(mode == s.mode) })
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    MText("Model", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+    val now = modelNow(models, s.model)
+    for (m in models) DropdownMenuItem({
+      Column(Modifier.widthIn(max = 260.dp).padding(vertical = 4.dp)) {
+        MText(m.displayName)
+        if (m.description.isNotEmpty()) MText(m.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      }
+    }, onClick = { onClose(); onModel(m.value) }, leadingIcon = { Tick(m === now) })
+    if (models.isEmpty()) DropdownMenuItem({ MText("Claude Code is starting…") }, onClick = {}, enabled = false)
   }
 }
 
@@ -491,7 +561,7 @@ private fun Progress(s: State) {
 }
 
 @Composable
-private fun PromptBar(ref: SessionRef, s: State?, commands: List<Command>, enabled: Boolean, onSlash: () -> Unit, onStop: () -> Unit, onSend: (String, List<String>, () -> Unit) -> Unit) {
+private fun PromptBar(ref: SessionRef, s: State?, commands: List<Command>, again: MutableState<String?>, enabled: Boolean, onSlash: () -> Unit, onStop: () -> Unit, onSend: (String, List<String>, () -> Unit) -> Unit) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val drafts = remember { context.getSharedPreferences("drafts", Context.MODE_PRIVATE) }
@@ -503,6 +573,10 @@ private fun PromptBar(ref: SessionRef, s: State?, commands: List<Command>, enabl
   val set = { t: TextFieldValue ->
     if (t.text != field.text) drafts.edit().apply { if (t.text.isBlank()) remove(draft) else putString(draft, t.text) }.apply()
     field = t
+  }
+  LaunchedEffect(again.value) {
+    again.value?.let { t -> set(TextFieldValue(t, TextRange(t.length))) }
+    again.value = null
   }
   val fitting = remember(text, commands) { suggestions(text, commands) }
   if (fitting.isNotEmpty() && fitting.singleOrNull()?.name != text.drop(1)) Suggestions(fitting) { k ->
@@ -632,7 +706,7 @@ private fun ToolView(t: Tool, cwd: String) {
       val lines = t.changes.orEmpty().flatMap { it.hunks.orEmpty() }.flatMap { it.lines.orEmpty() }
       if (lines.isNotEmpty()) MText("+${lines.count { it.startsWith("+") }} −${lines.count { it.startsWith("-") }}", fontSize = 12.sp, color = scheme.onSurfaceVariant)
     }
-    if (open) Column(Modifier.padding(start = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (open) Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Fold") { open = false }.padding(start = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       if (t.name.startsWith("mcp__")) MText(t.name, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
       val detail = when (t.name) {
         "Bash" -> "$ " + t.input.str("command")

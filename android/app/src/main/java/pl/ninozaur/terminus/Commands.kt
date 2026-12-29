@@ -117,6 +117,11 @@ fun diffAnswer(r: JsonObject?): Did.Answer {
 fun Row.has(query: String): Boolean = listOf(prompt?.text, text?.text, tool?.name, tool?.text, shell?.command, shell?.out, note?.text, request?.about)
   .any { it?.contains(query, true) == true } || tool?.input?.values?.any { (it as? JsonPrimitive)?.contentOrNull?.contains(query, true) == true } == true
 
+/** The rows with what the user asked, and its text, the latest first. */
+fun prompts(items: List<Item>): List<Pair<String, String>> = items.mapNotNull { i ->
+  (i.row.prompt?.text ?: i.row.shell?.let { "!" + it.command })?.trim()?.ifEmpty { null }?.let { i.id to it }
+}.asReversed()
+
 /** All the words are in one of the texts or another. */
 fun fits(query: String, vararg texts: String?): Boolean =
   query.trim().split(Regex("\\s+")).all { w -> texts.any { it?.contains(w, true) == true } }

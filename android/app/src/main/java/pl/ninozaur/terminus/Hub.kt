@@ -35,6 +35,7 @@ data class Home(
   val trouble: String? = null, // why not
   val spaces: List<Space> = emptyList(),
   val sessions: Map<String, List<State>> = emptyMap(), // by computer; "": the one the phone is paired with
+  val limits: Map<String, Map<String, List<Limit>>> = emptyMap(), // by computer and account
   val computers: List<Known> = emptyList(), // the others
   val loaded: Boolean = false, // the lists came at least once
 )
@@ -132,7 +133,7 @@ class Hub(private val context: Context) {
 
     private suspend fun news(r: Reply) = withContext(one) {
       r.update?.let { u -> conversations[SessionRef(id, u.key)]?.take(u) }
-      r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check })) } }
+      r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check }), limits = if (o.limits == null) it.limits else it.limits + (id to o.limits)) } }
       r.notices?.let { n -> _notices.update { it + (id to n.all.orEmpty()) } }
       r.spaces?.let { if (id == "") take(it) }
     }

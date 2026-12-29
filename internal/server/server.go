@@ -299,6 +299,15 @@ func (s *Server) changed() {
 	}
 }
 
+// readLimits has the limits that were kept, until Claude Code reports them again.
+func (s *Server) readLimits() {
+	for _, account := range append([]string{""}, claude.Accounts()...) {
+		if u := claude.ReadUsage(account); len(u.Limits) > 0 {
+			s.limits[account] = u.Limits
+		}
+	}
+}
+
 func (s *Server) setLimits(account string, limits []claude.Limit) {
 	s.newsMu.Lock()
 	s.limits[account] = limits
