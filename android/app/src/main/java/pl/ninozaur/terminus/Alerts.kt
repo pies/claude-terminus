@@ -18,7 +18,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -112,55 +111,41 @@ class AllowReceiver : BroadcastReceiver() {
   }
 }
 
-/** Keeps the app connected while it doesn't show, for its notifications. */
+/**
+ * Keeps the app connected while it doesn't show, for its notifications. Android wants a notification
+ * for that. It never changes, so that it stays away once the user swiped it away.
+ */
 class StayConnected : Service() {
-  private var job: Job? = null
-
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val hub = (application as App).hub
-    ServiceCompat.startForeground(this, 1, notification(hub), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+    if (!runs) ServiceCompat.startForeground(this, 1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     if (hub.notify.value != true || hub.computer.value == null) {
       stopSelf()
       return START_NOT_STICKY
     }
+    runs = true
     hub.wake()
-    if (job == null) job = hub.scope.launch {
-      var was = ""
-      hub.home.collect {
-        val now = text(hub)
-        if (now != was) {
-          was = now
-          getSystemService(NotificationManager::class.java).notify(1, notification(hub))
-        }
-      }
-    }
     return START_STICKY
   }
 
   override fun onDestroy() {
-    job?.cancel()
+    runs = false
   }
 
-  private fun text(hub: Hub): String {
-    val h = hub.home.value
-    if (!h.connected) return "Not connected"
-    val all = h.sessions.values.flatten()
-    val waiting = all.count { it.state == "waiting" }
-    val working = all.count { it.state == "working" }
-    return listOfNotNull(
-      if (working > 0) "$working working" else null, if (waiting > 0) "$waiting waiting for you" else null,
-    ).joinToString(", ").ifEmpty { "Nothing is running" }
-  }
-
-  private fun notification(hub: Hub): Notification = NotificationCompat.Builder(this, Alerts.CONNECTED)
-    .setSmallIcon(R.drawable.ic_notification).setOngoing(true).setSilent(true).setShowWhen(false)
-    .setContentTitle(hub.computer.value?.name ?: "Terminus").setContentText(text(hub))
+  private fun notification(): Notification = NotificationCompat.Builder(this, Alerts.CONNECTED)
+    .setSmallIcon(R.drawable.ic_notification).setSilent(true).setShowWhen(false)
+    .setContentTitle("Notifications are on").setContentText("Terminus stays connected for them. You can swipe this away.")
     .setContentIntent(Alerts.openApp(this, null, null)).build()
 
   companion object {
-    fun start(c: Context) = runCatching { ContextCompat.startForegroundService(c, Intent(c, StayConnected::class.java)) }
+    private var runs = false
+
+    fun start(c: Context) = runCatching {
+      val i = Intent(c, StayConnected::class.java)
+      if (runs) c.startService(i) else ContextCompat.startForegroundService(c, i)
+    }
     fun stop(c: Context) = c.stopService(Intent(c, StayConnected::class.java))
   }
 }
