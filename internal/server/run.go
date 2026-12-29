@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -146,12 +147,17 @@ func again(withApp bool) int {
 	return 1
 }
 
+// How long Local waits for a server, and how often it has one started meanwhile.
+var localWait, startEvery = 25 * time.Second, time.Second
+
 // Local connects to this computer's server. If there is none, or an older one that is not in
-// use, it has start start one.
+// use, it has start start one. It asks for that again and again: while the one before still ends,
+// systemd takes the service to be running, and does nothing.
 func Local(build string, start func() error, onNews func(*Update, *Overview), onLost func()) (*Client, error) {
 	started := false
+	var asked time.Time
 	var last error
-	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(localWait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		c, err := net.Dial("unix", Socket())
 		if err == nil {
 			// Only the connection that is kept tells of its loss.
@@ -178,11 +184,13 @@ func Local(build string, start func() error, onNews func(*Update, *Overview), on
 			continue
 		}
 		last = err
-		if !started {
-			if last = start(); last != nil {
-				return nil, last
+		if time.Since(asked) >= startEvery {
+			if err := start(); err != nil {
+				if last = err; !started {
+					return nil, err
+				}
 			}
-			started = true
+			started, asked = true, time.Now()
 		}
 	}
 	return nil, fmt.Errorf("The server did not start: %w", last)
@@ -198,9 +206,14 @@ func Running() bool {
 	return true
 }
 
+var launched atomic.Bool // the one that Launch started still runs
+
 // Launch starts a server for as long as the app runs, and a little longer: words are the program
-// and its arguments, log is where its output goes.
+// and its arguments, log is where its output goes. It does nothing while the last one still runs.
 func Launch(words []string, log string) error {
+	if !launched.CompareAndSwap(false, true) {
+		return nil
+	}
 	cmd := exec.Command(words[0], words[1:]...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Dir = "/"
@@ -210,8 +223,9 @@ func Launch(words []string, log string) error {
 		defer out.Close()
 	}
 	if err := cmd.Start(); err != nil {
+		launched.Store(false)
 		return err
 	}
-	go cmd.Wait()
+	go func() { cmd.Wait(); launched.Store(false) }()
 	return nil
 }

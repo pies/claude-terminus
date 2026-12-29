@@ -132,7 +132,10 @@ func (s *Server) Close() {
 	s.mu.Unlock()
 	var waits []func()
 	for _, h := range all {
-		waits = append(waits, h.close())
+		h.mu.Lock() // for who watches it did not stop: they come back to the next server
+		clear(h.watchers)
+		waits = append(waits, h.closeNow())
+		h.mu.Unlock()
 	}
 	for _, wait := range waits {
 		wait()

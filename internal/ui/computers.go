@@ -195,15 +195,26 @@ var errRemoved = errors.New("This computer was removed in the Preferences")
 
 const restAfter = 5 * time.Second // after a failure, all who ask get it again for so long
 
-// toRemote is to for another computer. mu is held.
+// toRemote is to for another computer. making is held.
 func (l *link) toRemote() (*server.Client, error) {
+	l.mu.Lock()
+	gone, before, rests := l.gone, l.err, time.Since(l.failed) < restAfter
+	l.mu.Unlock()
 	switch {
-	case l.gone:
+	case gone:
 		return nil, errRemoved
-	case l.err != nil && time.Since(l.failed) < restAfter:
-		return nil, l.err
+	case before != nil && rests:
+		return nil, before
 	}
 	k, err := l.through()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.gone { // removed meanwhile
+		if k != nil {
+			go k.Close()
+		}
+		return nil, errRemoved
+	}
 	if err != nil {
 		l.err, l.failed = err, time.Now()
 		return nil, err
@@ -221,7 +232,10 @@ func (l *link) through() (*server.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	k, err := server.Through(l.way, l.news, l.lost)
+	l.mu.Lock()
+	way := l.way
+	l.mu.Unlock()
+	k, err := server.Through(way, l.news, l.lost)
 	if errors.Is(err, server.ErrOldHub) && server.Older(own.Build, appBuild) {
 		err = errOldServer
 	}
@@ -389,9 +403,11 @@ func (g *computersGroup) fill() {
 
 // state says how the connection is.
 func (l *link) state() string {
-	if !l.mu.TryLock() {
+	if !l.making.TryLock() {
 		return "Connecting…"
 	}
+	l.making.Unlock()
+	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
 	case l.client != nil:

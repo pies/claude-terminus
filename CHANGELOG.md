@@ -2,6 +2,7 @@
 
 ## 2.0.1
 
+- **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
 - **Fix: To Do stopped updating over a doubled dash.** Claude sometimes writes one before a task. The error was “a line that isn't an item”.
 
 ## 2.0.0

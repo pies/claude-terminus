@@ -20,7 +20,8 @@ import (
 
 // link is the app's connection to the server.
 type link struct {
-	mu     sync.Mutex
+	making sync.Mutex // held while the connection is made, which can take long; before mu
+	mu     sync.Mutex // never held for long: the main loop takes it too
 	client *server.Client
 	far    sync.Map // key of a session -> *far
 
@@ -72,12 +73,15 @@ var appBuild = server.Build() // of this app, also once a newer one is in its pl
 // to gives the connection, and makes it if there is none. It can take a while.
 func (l *link) to() (*server.Client, error) {
 	<-chosen // the user may still be asked about the server
+	l.making.Lock()
+	defer l.making.Unlock()
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.client != nil {
-		return l.client, nil
+	k, remote := l.client, l.way != nil
+	l.mu.Unlock()
+	if k != nil {
+		return k, nil
 	}
-	if l.way != nil {
+	if remote {
 		return l.toRemote()
 	}
 	k, err := server.Local(appBuild, startServer, l.news, l.lost)
@@ -85,8 +89,16 @@ func (l *link) to() (*server.Client, error) {
 		slog.Error("no server", "error", err)
 		return nil, err
 	}
+	l.mu.Lock()
 	l.client = k
+	l.mu.Unlock()
 	go l.arrived()
+	l.eachTab(func(f *far) { // those that gave up before
+		if f.unopened && !f.c.closed {
+			f.unstop()
+			f.open()
+		}
+	})
 	if server.Older(k.Build, appBuild) {
 		go l.renew(k)
 	}
@@ -164,6 +176,8 @@ func (l *link) news(u *server.Update, o *server.Overview) {
 
 // lost connects again: the server may have ended, or been replaced.
 func (l *link) lost() {
+	l.making.Lock() // else it could be told before to has kept the client
+	defer l.making.Unlock()
 	l.mu.Lock()
 	l.client = nil
 	l.over.Store(nil)
@@ -180,6 +194,7 @@ func (l *link) lost() {
 		f.c.later(func() {
 			if !f.c.closed {
 				f.first, f.c.runs = false, false // claude is started again if it ended with the server
+				f.unstop()                       // (an older server says first that it ended)
 				f.open()
 			}
 		})
@@ -189,16 +204,17 @@ func (l *link) lost() {
 
 // far is a conversation's session in the server.
 type far struct {
-	c      *Conversation
-	link   *link
-	key    string // names the session there; set once it is open
-	cwd    string
-	mirror server.Mirror
-	shells map[int]*shellRow
-	first  bool        // the first update came
-	card   func()      // takes the card away that says claude stopped
-	away   bool        // that card says that there is no connection
-	order  chan func() // calls go to the server in the order they were made
+	c        *Conversation
+	link     *link
+	key      string // names the session there; set once it is open
+	cwd      string
+	mirror   server.Mirror
+	shells   map[int]*shellRow
+	first    bool        // the first update came
+	card     func()      // takes the card away that says claude stopped
+	away     bool        // that card says that there is no connection
+	unopened bool        // it says that this computer's server was not there
+	order    chan func() // calls go to the server in the order they were made
 }
 
 // toServer has the server open the session, which may run there already.
@@ -227,8 +243,16 @@ func (f *far) open() {
 		o.Fork, o.At = c.fork, c.at
 	}
 	epoch, seq := f.mirror.Has()
+	f.unopened = false
 	f.order <- func() {
+		slow := time.AfterFunc(1200*time.Millisecond, func() { // it starts again, maybe
+			c.later(func() { c.hint("Waiting for the server…", 60000) })
+		})
 		k, err := f.link.to()
+		if !slow.Stop() {
+			c.later(func() { c.hint("", 1) })
+		}
+		unopened := err != nil && c.computer == nil
 		if err != nil && c.computer != nil {
 			c.later(func() { f.offline(err) })
 			f.link.again()
@@ -244,7 +268,7 @@ func (f *far) open() {
 			_, err = k.Call(server.Call{Do: "watch", Key: f.key, Epoch: epoch, Seq: seq})
 		}
 		if err != nil && !(c.computer != nil && errors.Is(err, server.ErrLost)) { // (then it is opened again)
-			c.later(func() { f.failed("The session could not be opened.", err) })
+			c.later(func() { f.failed("The session could not be opened.", err); f.unopened = unopened })
 		}
 	}
 }
