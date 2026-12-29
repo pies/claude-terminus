@@ -68,6 +68,7 @@ type record struct {
 	UUID          string          `json:"uuid"`
 	Message       *APIMessage     `json:"message"`
 	ToolUseResult json.RawMessage `json:"toolUseResult"`
+	pos           int64           // where its line starts in the file
 }
 
 // ReadInfo reads the start and the end of a transcript.

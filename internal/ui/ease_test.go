@@ -13,7 +13,71 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"terminus/internal/claude"
+	"terminus/internal/server"
 )
+
+// fill shows a conversation as one that was just read.
+func fill(c *Conversation, h *claude.History) {
+	for _, it := range h.Items {
+		r := newTextRow(it.Text, c.filesFrom(), it.Time)
+		c.answers = append(c.answers, r)
+		c.add(r)
+	}
+	c.ease()
+}
+
+// Earlier messages that are read later go above the others, in order, and what is in view
+// stays where it is. (TERMINUS_LEAKS: it needs a display, as TestLeaks.)
+func TestPutBefore(t *testing.T) {
+	if os.Getenv("TERMINUS_LEAKS") == "" {
+		t.Skip("set TERMINUS_LEAKS=1 to run it; it needs a display")
+	}
+	adw.Init()
+	conv := NewConversation("before", t.TempDir(), "", "", false)
+	win := gtk.NewWindow()
+	win.SetDefaultSize(900, 700)
+	win.SetChild(conv)
+	win.Present()
+	conv.setPast(77)
+	h := &claude.History{}
+	for i := range 20 {
+		h.Items = append(h.Items, claude.Item{Text: fmt.Sprintf("Message %d, with\n\n- a list\n- of two", i)})
+	}
+	fill(conv, h)
+	spin(500 * time.Millisecond)
+	if !conv.earlier.Visible() || conv.from != 1 {
+		t.Fatalf("no button (from %d)", conv.from)
+	}
+	adj := conv.scroll.VAdjustment()
+	adj.SetValue(100)
+	spin(200 * time.Millisecond)
+	place := func() float64 {
+		b, _ := conv.answers[len(conv.answers)-20].ComputeBounds(conv.scroll)
+		return float64(b.Y())
+	}
+	was := place()
+	var rows []*server.Row
+	for i := range 90 {
+		rows = append(rows, &server.Row{Text: &server.Text{Text: fmt.Sprintf("Before %d", i), Whole: true}})
+	}
+	rows = append(rows, &server.Row{Prompt: &server.Prompt{Text: "Asked"}})
+	conv.past = 0
+	conv.putBefore(rows)
+	if conv.from != 92 || conv.rowCount() != 112 || len(conv.prompts) != 1 || len(conv.answers) != 110 {
+		t.Fatalf("from %d, %d rows, %d prompts, %d answers", conv.from, conv.rowCount(), len(conv.prompts), len(conv.answers))
+	}
+	for conv.from > 1 {
+		conv.showEarlier(conv.from - rowsNear)
+		spin(300 * time.Millisecond)
+		if d := math.Abs(place() - was); d > 1 {
+			t.Errorf("from %d: what was in view moved by %.0f px", conv.from, d)
+		}
+	}
+	if conv.earlier.Visible() {
+		t.Error("the button stays")
+	}
+	win.Destroy()
+}
 
 // A conversation that was just read comes in by parts: all of it must be there after, with
 // the view at its end. (TERMINUS_LEAKS: it needs a display, as TestLeaks.)
@@ -45,7 +109,7 @@ func TestEase(t *testing.T) {
 				}
 			}
 		})
-		conv.load(h)
+		fill(conv, h)
 		for end := time.Now().Add(2500 * time.Millisecond); time.Now().Before(end); {
 			if !glib.MainContextDefault().Iteration(false) {
 				time.Sleep(time.Millisecond)
@@ -87,7 +151,7 @@ func TestTallerLineBelow(t *testing.T) {
 	conv.status.SetVisible(true)
 	conv.spinner.SetVisible(true)
 	spin(200 * time.Millisecond)
-	conv.load(h)
+	fill(conv, h)
 	spin(500 * time.Millisecond)
 	for _, show := range []bool{true, false, true} {
 		was := conv.scroll.Height()

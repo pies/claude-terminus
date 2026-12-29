@@ -4,16 +4,21 @@ import (
 	"fmt"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+
+	"terminus/internal/server"
 )
 
 // GTK styles, measures and maps every row of a conversation each time its tab shows, about half
 // a millisecond each: with thousands of rows, going to the tab took a second. So only the last
-// rows show; the ones before are hidden, and a button at the top shows more of them.
+// rows show; the ones before are hidden, and a button at the top shows more of them. So does
+// scrolling near the top. When none are hidden, it gets those that weren't read yet (past).
 
 const (
-	rowsShown = 150 // of a conversation, after the older ones were hidden
-	rowsSlack = 50  // more than that before some are hidden, so that it isn't done for each row
-	rowsMore  = 200 // shown by a click on the button
+	rowsShown = 150  // of a conversation, after the older ones were hidden
+	rowsSlack = 50   // more than that before some are hidden, so that it isn't done for each row
+	rowsMore  = 200  // shown by a click on the button
+	rowsNear  = 12   // shown by scrolling near the top: few, so that it doesn't stop for them
+	nearPx    = 1500 // pixels: far enough up that they are there before the user is
 )
 
 // hideFrom is the first row to show of n, when from is the first one now.
@@ -40,16 +45,100 @@ func (c *Conversation) hideEarlier() {
 	}
 }
 
+// addEarlier puts the button's row at the top, before the others.
+func (c *Conversation) addEarlier() {
+	b := gtk.NewButton()
+	b.SetCSSClasses([]string{"pill", "conv-earlier"})
+	b.SetHAlign(gtk.AlignCenter)
+	b.SetFocusOnClick(false)
+	b.ConnectClicked(func() { c.moreEarlier(rowsMore) })
+	c.earlier = row(b)
+	c.earlierBtn = b
+	c.list.Insert(c.earlier, 0)
+}
+
+// setPast is told where what was not read of the conversation ends; 0: all was read.
+func (c *Conversation) setPast(past int64) {
+	c.past = past
+	if c.earlier == nil && past > 0 {
+		c.addEarlier()
+		c.from = max(c.from+1, 1)
+	}
+	if c.earlier != nil {
+		c.labelEarlier()
+	}
+}
+
+// moreEarlier shows n more rows, which are read first if they weren't.
+func (c *Conversation) moreEarlier(n int) {
+	switch {
+	case c.from > 1:
+		c.showEarlier(c.from - n)
+	case c.past > 0 && c.far != nil && !c.reading:
+		c.reading = true
+		c.labelEarlier()
+		c.far.history(c.past, func(p *server.Past) {
+			if c.reading = false; p == nil {
+				c.labelEarlier()
+				return
+			}
+			c.past = p.Past
+			c.putBefore(p.Rows)
+			c.showEarlier(c.from - n)
+		})
+	}
+}
+
+// putBefore adds rows before the first one, hidden.
+func (c *Conversation) putBefore(rows []*server.Row) {
+	var prompts []promptRef
+	var answers []*textRow
+	at := 1
+	for _, r := range rows {
+		var w *gtk.ListBoxRow
+		switch {
+		case r.Prompt != nil:
+			w = userRow(r.Prompt.Text, r.Prompt.Images, c.filesFrom())
+			prompts = append(prompts, promptRef{w, r.Prompt.Text})
+		case r.Text != nil:
+			t := newTextRow(r.Text.Text, c.filesFrom(), r.Text.Time)
+			answers = append(answers, t)
+			w = t.ListBoxRow
+		case r.Tool != nil:
+			w = newToolRow(r.Tool, c.filesFrom()).ListBoxRow
+		case r.Shell != nil:
+			s := newShellRow(r.Shell.Command)
+			s.finish(r.Shell.Out, r.Shell.Err)
+			w = s.ListBoxRow
+		default:
+			continue
+		}
+		w.SetVisible(false)
+		c.list.Insert(w, at)
+		at++
+	}
+	c.prompts = append(prompts, c.prompts...)
+	c.answers = append(answers, c.answers...)
+	c.turnFrom += len(answers)
+	c.from = max(c.from, 1) + at - 1
+	c.labelEarlier()
+}
+
+// nearTop shows more rows when the user scrolls to where they would be.
+func (c *Conversation) nearTop() {
+	if c.stick || c.easing || c.closed || c.fromEnd != 0 || c.earlier == nil || !c.earlier.Visible() || c.scroll.VAdjustment().Value() > nearPx {
+		return
+	}
+	idle(func() {
+		if !c.closed && !c.stick && !c.easing && c.earlier != nil && c.fromEnd == 0 && c.scroll.VAdjustment().Value() <= nearPx {
+			c.moreEarlier(rowsNear)
+		}
+	})
+}
+
 func (c *Conversation) hideBefore(from int) {
 	if c.earlier == nil {
-		b := gtk.NewButton()
-		b.SetCSSClasses([]string{"pill", "conv-earlier"})
-		b.SetHAlign(gtk.AlignCenter)
-		b.SetFocusOnClick(false)
-		b.ConnectClicked(func() { c.showEarlier(c.from - rowsMore) })
-		c.earlier = row(b)
-		c.earlierBtn = b
-		c.list.Insert(c.earlier, 0)
+		c.addEarlier()
 		from++
 	}
 	for i := max(c.from, 1); i < from; i++ {
@@ -101,7 +190,7 @@ func (c *Conversation) ease() {
 			c.stick, c.fromEnd = true, c.scroll.VAdjustment().PageSize()
 		}
 		if target == 1 {
-			c.earlier.SetVisible(false)
+			c.earlier.SetVisible(c.past > 0)
 		}
 		c.easing = c.from > target
 		return c.easing
@@ -128,8 +217,15 @@ func (c *Conversation) showEarlier(from int) {
 
 func (c *Conversation) labelEarlier() {
 	n := c.from - 1
-	c.earlier.SetVisible(n > 0)
-	c.earlierBtn.SetLabel(fmt.Sprintf("↑  Show earlier messages (%d)", n))
+	c.earlier.SetVisible(n > 0 || c.past > 0)
+	switch {
+	case c.reading:
+		c.earlierBtn.SetLabel("Reading earlier messages…")
+	case c.past > 0:
+		c.earlierBtn.SetLabel("↑  Show earlier messages")
+	default:
+		c.earlierBtn.SetLabel(fmt.Sprintf("↑  Show earlier messages (%d)", n))
+	}
 }
 
 // hiddenRow is the row of a text that would show if the row wasn't one of the hidden older

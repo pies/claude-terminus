@@ -221,9 +221,9 @@ func (s *Server) open(o *Open) (key string, err error) {
 	defer s.changed()
 	defer h.mu.Unlock()
 	if o.Resume {
-		h.load(claude.ReadHistory(o.ID, ""))
+		h.load(o.ID, claude.ReadHistory(o.ID, ""))
 	} else if o.Fork != "" {
-		h.load(claude.ReadHistory(o.Fork, o.At))
+		h.load(o.Fork, claude.ReadHistory(o.Fork, o.At))
 		h.s.Title, h.s.Color = cmp.Or(o.Title, h.s.Title), cmp.Or(o.Color, h.s.Color)
 	}
 	return h.key, nil
@@ -662,7 +662,7 @@ func (k *conn) slow(c *Call) bool {
 			err := k.s.runs.end(c.Pid, c.Text, c.Now)
 			k.answer(c, Reply{Stays: errors.Is(err, running.ErrStays)}, notStays(err))
 		}()
-	case "points", "query", "stop":
+	case "points", "query", "stop", "history":
 		h := k.s.find(c.Key)
 		if h == nil {
 			return false // do says so
@@ -679,8 +679,15 @@ func (k *conn) slow(c *Call) bool {
 			return true
 		}
 		h.mu.Lock()
-		id := h.s.ID
+		id, from := h.s.ID, h.from
 		h.mu.Unlock()
+		if c.Do == "history" {
+			go func() {
+				hist := claude.ReadEarlier(from, c.Past)
+				k.answer(c, Reply{Past: &Past{historyRows(hist), hist.Past}}, nil)
+			}()
+			return true
+		}
 		go func() {
 			var r Reply
 			for _, p := range claude.Points(id) {

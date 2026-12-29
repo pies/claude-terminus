@@ -108,6 +108,8 @@ type Conversation struct {
 	earlier    *gtk.ListBoxRow // the row at the top with the button that shows them; nil until some are
 	earlierBtn *gtk.Button
 	easing     bool    // more of them come in, some at a time
+	past       int64   // where what was not read of the conversation ends; 0: all was
+	reading    bool    // some of that is being read
 	fromEnd    float64 // when earlier rows came in above: how far from the end the view was; else 0
 
 	histI    int // -1: the draft being typed
@@ -152,6 +154,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	adj := c.scroll.VAdjustment()
 	adj.ConnectValueChanged(c.stickAtEnd)
 	adj.ConnectValueChanged(c.showPinned)
+	adj.ConnectValueChanged(c.nearTop)
 	for _, change := range []string{"upper", "page-size"} {
 		adj.NotifyProperty(change, func() {
 			if d := c.fromEnd; d > 0 && change == "upper" {
@@ -732,31 +735,6 @@ func (c *Conversation) forget() {
 	c.answers, c.prompts, c.pinnedRow = nil, nil, nil
 }
 
-func (c *Conversation) load(h *claude.History) {
-	c.S.Resume(h)
-	if h.Cut {
-		c.add(noteRow("Earlier messages are not shown", false))
-	}
-	for _, it := range h.Items {
-		switch {
-		case it.User != nil:
-			c.addPrompt(it.User.Text, it.User.Images)
-		case it.Tool != nil:
-			c.ToolCall(it.Tool)
-		case it.Shell != nil:
-			r := newShellRow(it.Shell.Command)
-			r.finish(it.Shell.Out, it.Shell.Err)
-			c.add(r)
-		default:
-			r := newTextRow(it.Text, c.filesFrom(), it.Time)
-			c.answers = append(c.answers, r)
-			c.add(r)
-		}
-	}
-	c.ease()
-	c.bar.update()
-}
-
 // AssistantText shows a text paragraph by paragraph as it comes in.
 func (c *Conversation) AssistantText(id, text string, whole bool) {
 	at := ""
@@ -886,6 +864,7 @@ func (c *Conversation) Note(text string, isError bool) { c.add(noteRow(text, isE
 func (c *Conversation) Reset() {
 	c.list.RemoveAll()
 	c.from, c.earlier, c.earlierBtn, c.fromEnd = 0, nil, nil, 0
+	c.past, c.reading = 0, false
 	c.forget()
 	c.login = nil
 }

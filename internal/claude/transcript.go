@@ -15,6 +15,8 @@ import (
 const (
 	historyBytes = 4 << 20 // the end of the transcript shown when a conversation opens
 	historyItems = 360
+	earlierBytes = 1 << 20 // read at once of what is before it, or more until there is something to show
+	earlierItems = 120
 )
 
 // Item is a row of the conversation so far. One of its fields is set.
@@ -37,7 +39,8 @@ type ShellItem struct{ Command, Out, Err string }
 // History is the end of a conversation, from its transcript.
 type History struct {
 	Items       []Item
-	Cut         bool // there is more before it
+	Cut         bool  // there is more before it
+	Past        int64 // Cut: where in the transcript it starts, for ReadEarlier; 0 if that isn't known
 	Title       string
 	Color       string
 	Model       string
@@ -147,30 +150,21 @@ func readHistory(path, at string, sidechain bool) *History {
 	if err != nil {
 		return h
 	}
-	data, cut := readTail(f, st.Size(), historyBytes)
-	var rows []record
+	size, n := st.Size(), int64(historyBytes)
+	data, cut := readTail(f, size, n)
+	rows, found := readRecords(data, size-int64(len(data)), at, sidechain)
+	for ; at != "" && !found && cut; n *= 4 { // it is further back
+		data, cut = readTail(f, size, n*4)
+		rows, found = readRecords(data, size-int64(len(data)), at, sidechain)
+	}
 	tokens := map[string]int{}
-	past := false
-	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) {
-			continue
-		}
-		var r record
-		if decode(line, &r) != nil || r.Message == nil || r.IsMeta || r.IsCompact || r.IsSidechain != sidechain ||
-			r.Type != "user" && r.Type != "assistant" {
-			continue
-		}
-		if at != "" && past {
-			break
-		}
-		past = at != "" && r.UUID == at
-		rows = append(rows, r)
+	for _, r := range rows {
 		if u := r.Message.Usage; u != nil && r.Message.Model != "<synthetic>" && u.Context() > 0 {
 			tokens[r.Message.ID] = max(tokens[r.Message.ID], u.Total())
 			h.Model, h.Used = r.Message.Model, u.Context()
 		}
 	}
-	if at != "" && !past { // it is further back than what was read
+	if at != "" && !found {
 		h.Cut = true
 		return h
 	}
@@ -180,7 +174,99 @@ func readHistory(path, at string, sidechain bool) *History {
 	if len(rows) > historyItems {
 		rows, cut = rows[len(rows)-historyItems:], true
 	}
-	h.Cut = cut
+	if h.Cut = cut; cut {
+		h.Past = size - int64(len(data))
+		if len(rows) > 0 {
+			h.Past = rows[0].pos
+		}
+	}
+	h.show(rows)
+	return h
+}
+
+// readRecords gives the messages in a part of a transcript that starts at pos, up to the one with
+// the ID at, if any.
+func readRecords(data []byte, pos int64, at string, sidechain bool) (rows []record, found bool) {
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		start := pos
+		pos += int64(len(line)) + 1
+		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) {
+			continue
+		}
+		var r record
+		if decode(line, &r) != nil || r.Message == nil || r.IsMeta || r.IsCompact || r.IsSidechain != sidechain ||
+			r.Type != "user" && r.Type != "assistant" {
+			continue
+		}
+		r.pos = start
+		rows = append(rows, r)
+		if at != "" && r.UUID == at {
+			return rows, true
+		}
+	}
+	return rows, false
+}
+
+// ReadEarlier is a part of a session's conversation that ends where before is in its transcript:
+// the History.Past of what comes after it.
+func ReadEarlier(id string, before int64) *History {
+	h := &History{}
+	f, err := os.Open(FindTranscript(id))
+	if err != nil {
+		return h
+	}
+	defer f.Close()
+	var rows []record
+	start, first := before, before
+	for n := int64(earlierBytes); start > 0 && len(rows) < earlierItems/4; n *= 4 {
+		var data []byte
+		data, _ = readTail(f, before, n)
+		start, first = max(0, before-n), before-int64(len(data))
+		rows, _ = readRecords(data, first, "", false)
+	}
+	if h.Cut = start > 0; h.Cut {
+		h.Past = first
+	}
+	if len(rows) > earlierItems {
+		rows, h.Cut = rows[len(rows)-earlierItems:], true
+	}
+	if h.Cut && len(rows) > 0 {
+		h.Past = rows[0].pos
+	}
+	h.show(rows)
+	// The results of its last tools can be in what comes after.
+	open := map[string]*Activity{}
+	for _, it := range h.Items {
+		if it.Tool != nil && !it.Tool.Done {
+			open[it.Tool.ID] = it.Tool
+		}
+	}
+	if len(open) > 0 {
+		data := make([]byte, earlierBytes)
+		n, _ := f.ReadAt(data, before)
+		after, _ := readRecords(data[:n], before, "", false)
+		for _, r := range after {
+			finishTools(open, r)
+		}
+		for _, a := range open {
+			a.Done = true // it doesn't run any more, whatever became of it
+		}
+	}
+	return h
+}
+
+func finishTools(tools map[string]*Activity, r record) {
+	for _, b := range r.Message.Content.Blocks {
+		if b.Type == "tool_result" {
+			if a := tools[b.ToolUseID]; a != nil {
+				a.finish(b, r.ToolUseResult)
+			}
+		}
+	}
+}
+
+// show makes the rows of the conversation from its messages.
+func (h *History) show(rows []record) {
 	tools := map[string]*Activity{}
 	var shell *ShellItem
 	text := "" // of the message being read: a transcript has a line for each of its blocks
@@ -208,13 +294,7 @@ func readHistory(path, at string, sidechain bool) *History {
 			}
 			continue
 		}
-		for _, b := range c.Blocks {
-			if b.Type == "tool_result" {
-				if a := tools[b.ToolUseID]; a != nil {
-					a.finish(b, r.ToolUseResult)
-				}
-			}
-		}
+		finishTools(tools, r)
 		if sh, ok := parseShell(c.Text("\n")); ok {
 			if sh.Command != "" {
 				shell = &sh
@@ -236,7 +316,6 @@ func readHistory(path, at string, sidechain bool) *History {
 			h.Items = append(h.Items, Item{User: &UserItem{strings.Join(texts, "\n"), images}})
 		}
 	}
-	return h
 }
 
 // Colors are the prompt colors Claude Code knows (/color).

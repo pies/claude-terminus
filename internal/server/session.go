@@ -68,6 +68,7 @@ type Session struct {
 	epoch      int64
 	seq        int64
 	rows       []*Row
+	from       string          // the session whose conversation was loaded: this one, or the one it goes on from
 	texts      map[string]*Row // by message
 	tools      map[string]*Row // by call
 	requests   map[string]*Row
@@ -241,7 +242,7 @@ func (v view) Settled(p *claude.Permission) {
 	}
 }
 
-func (v view) Note(text string, isError bool) { v.add(&Row{Note: &Note{text, isError}}) }
+func (v view) Note(text string, isError bool) { v.add(&Row{Note: &Note{Text: text, Error: isError}}) }
 
 func (v view) Reset() {
 	v.epoch++
@@ -262,25 +263,36 @@ func (h *Session) end(news *Notice) {
 
 // --- its claude ---------------------------------------------------------------------
 
-// load shows the conversation so far. mu is held.
-func (h *Session) load(hist *claude.History) {
+// load shows the conversation so far, which is that of the session from. mu is held.
+func (h *Session) load(from string, hist *claude.History) {
 	h.s.Resume(hist)
-	if hist.Cut {
-		h.add(&Row{Note: &Note{Text: "Earlier messages are not shown"}})
+	if h.from = from; hist.Cut {
+		h.add(&Row{Note: &Note{Text: "Earlier messages are not shown", Past: hist.Past}})
 	}
-	for _, it := range hist.Items {
-		switch {
-		case it.User != nil:
-			h.add(&Row{Prompt: &Prompt{Text: it.User.Text, Images: it.User.Images}})
-		case it.Tool != nil:
-			h.tools[it.Tool.ID] = h.add(&Row{Tool: it.Tool})
-		case it.Shell != nil:
-			h.add(&Row{Shell: &Shell{Command: it.Shell.Command, Out: it.Shell.Out, Err: it.Shell.Err}})
-		default:
-			h.add(&Row{Text: &Text{Text: it.Text, Time: it.Time, Whole: true}})
+	for _, r := range historyRows(hist) {
+		if h.add(r); r.Tool != nil {
+			h.tools[r.Tool.ID] = r
 		}
 	}
 	h.Changed()
+}
+
+func historyRows(hist *claude.History) (out []*Row) {
+	for _, it := range hist.Items {
+		r := &Row{}
+		switch {
+		case it.User != nil:
+			r.Prompt = &Prompt{Text: it.User.Text, Images: it.User.Images}
+		case it.Tool != nil:
+			r.Tool = it.Tool
+		case it.Shell != nil:
+			r.Shell = &Shell{Command: it.Shell.Command, Out: it.Shell.Out, Err: it.Shell.Err}
+		default:
+			r.Text = &Text{Text: it.Text, Time: it.Time, Whole: true}
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // launch starts claude if it doesn't run. mu is held, so that its first message waits for run.

@@ -74,6 +74,13 @@ type Request struct {
 type Note struct {
 	Text  string `json:"text"`
 	Error bool   `json:"error,omitempty"`
+	Past  int64  `json:"past,omitempty"` // there are earlier messages: what the call "history" gives them for
+}
+
+// Past is a part of the conversation before what shows, for the call "history".
+type Past struct {
+	Rows []*Row `json:"rows,omitempty"` // without places: they are none of the session's
+	Past int64  `json:"past,omitempty"` // for the part before it; 0: there is none
 }
 
 // State is all of a session but its rows.
@@ -152,6 +159,7 @@ type Call struct {
 	Key      string            `json:"key,omitempty"`      // the session
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
+	Past     int64             `json:"past,omitempty"` // history: Note.Past, or that of the part after it
 	Open     *Open             `json:"open,omitempty"`
 	Prompt   *Prompt           `json:"prompt,omitempty"`
 	Media    []string          `json:"media,omitempty"` // the types of the prompt's images
@@ -280,6 +288,7 @@ type Reply struct {
 	Overview  *Overview          `json:"overview,omitempty"`
 	Earlier   []Earlier          `json:"earlier,omitempty"`
 	Points    []Point            `json:"points,omitempty"`
+	Past      *Past              `json:"past,omitempty"` // history, which has Past in the call
 	Computer  *Computer          `json:"computer,omitempty"`
 	Keys      *Keys              `json:"keys,omitempty"`
 	Computers []Known            `json:"computers,omitempty"`

@@ -347,3 +347,55 @@ func TestModelSwitchAndThinking(t *testing.T) {
 		t.Error(last)
 	}
 }
+
+// Page by page, all of a long conversation comes, once and in order.
+func TestReadEarlier(t *testing.T) {
+	ProjectsDir = t.TempDir()
+	path := filepath.Join(ProjectsDir, "-w", "long.jsonl")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	var rows []string
+	var want []string
+	rows = append(rows, `{"type":"summary","summary":"x"}`)
+	for i := range 900 {
+		if i == 200 { // a big one: no page has room for it
+			rows = append(rows, `{"type":"user","message":{"role":"user","content":"big `+strings.Repeat("x", 3<<20)+`"}}`)
+			want = append(want, "big")
+		}
+		rows = append(rows,
+			fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"p%d"}}`, i),
+			fmt.Sprintf(`{"type":"assistant","message":{"id":"m%d","content":[{"type":"tool_use","id":"t%d","name":"mcp__a__b","input":{}}]}}`, i, i),
+			fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t%d","content":"r%d"}]}}`, i, i))
+		want = append(want, fmt.Sprintf("p%d", i), fmt.Sprintf("mcp__a__b r%d", i))
+	}
+	os.WriteFile(path, []byte(strings.Join(rows, "\n")+"\n"), 0o600)
+	said := func(h *History) (out []string) {
+		for _, it := range h.Items {
+			switch {
+			case it.User != nil:
+				out = append(out, firstLine(strings.Fields(it.User.Text)[0]))
+			case it.Tool != nil:
+				if !it.Tool.Done {
+					t.Error("a tool still runs")
+				}
+				out = append(out, it.Tool.Name+" "+it.Tool.Text)
+			}
+		}
+		return out
+	}
+	h := ReadHistory("long", "")
+	got, pages := said(h), 0
+	for h.Past > 0 && pages < 100 {
+		h = ReadEarlier("long", h.Past)
+		got = append(said(h), got...)
+		pages++
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%d of %d in %d pages, from %q", len(got), len(want), pages, got[:min(len(got), 5)])
+	}
+	if pages < 5 || pages > 40 {
+		t.Errorf("%d pages", pages)
+	}
+	if h := ReadEarlier("gone", 100); len(h.Items) != 0 || h.Past != 0 {
+		t.Errorf("%+v", h)
+	}
+}

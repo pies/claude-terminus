@@ -14,6 +14,7 @@ type Screen interface {
 	Said(id string, t *Text) // again with more, as AssistantText
 	Shelled(n int, s *Shell) // again as it goes on
 	Loaded()                 // all that there was before is there
+	Earlier(past int64)      // there is more before that: the call "history" gives it
 }
 
 // Mirror keeps a claude.Session, and what shows it, as the server's.
@@ -97,6 +98,10 @@ func (m *Mirror) row(r *Row) {
 		m.Screen.Said("row-"+strconv.Itoa(r.N), r.Text)
 	case r.Shell != nil:
 		m.Screen.Shelled(r.N, r.Shell)
+	case r.Note != nil && r.Note.Past > 0:
+		if !known {
+			m.Screen.Earlier(r.Note.Past)
+		}
 	case r.Note != nil && !known:
 		m.Screen.Note(r.Note.Text, r.Note.Error)
 	case r.Tool != nil:

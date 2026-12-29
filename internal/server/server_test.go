@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -482,4 +483,45 @@ func (c *Copy) Apply(u *Update) (reset bool) {
 		c.Choices = u.Choices
 	}
 	return reset
+}
+
+// A device that comes to a long session is told that there is more, and gets it when it asks.
+func TestHistory(t *testing.T) {
+	claude.ProjectsDir = t.TempDir()
+	_, path := setUp(t)
+	var b strings.Builder
+	const n, long = 500, "0d3c1c52-3a4e-4f7a-9c55-0123456789ab"
+	for i := range n {
+		fmt.Fprintf(&b, `{"type":"user","cwd":"/tmp","message":{"role":"user","content":"p%d"}}`+"\n", i)
+	}
+	dir := filepath.Join(claude.ProjectsDir, "-tmp")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, long+".jsonl"), []byte(b.String()), 0o600)
+	k := &device{}
+	k.connect(t, path)
+	defer k.Close()
+	r, err := k.Call(Call{Do: "open", Open: &Open{ID: long, Resume: true, Setup: Setup{Cwd: "/tmp"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := lastServer.find(r.Key)
+	h.mu.Lock()
+	rows := slices.Clone(h.rows)
+	h.mu.Unlock()
+	if rows[0].Note == nil || rows[0].Note.Past == 0 {
+		t.Fatalf("starts with %+v", rows[0])
+	}
+	past, rows := rows[0].Note.Past, rows[1:]
+	for past > 0 {
+		p, err := k.Call(Call{Do: "history", Key: r.Key, Past: past})
+		if err != nil || p.Past == nil || p.Past.Past >= past {
+			t.Fatal(p, err)
+		}
+		rows, past = append(p.Past.Rows, rows...), p.Past.Past
+	}
+	for i, r := range rows {
+		if len(rows) != n || r.Prompt == nil || r.Prompt.Text != fmt.Sprintf("p%d", i) {
+			t.Fatalf("%d rows; %d is %+v", len(rows), i, r)
+		}
+	}
 }

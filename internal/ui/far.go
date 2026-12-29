@@ -531,6 +531,40 @@ func (f *far) Loaded()                               { f.c.ease() }
 func (f *far) AssistantText(id, text string, w bool) { f.c.AssistantText(id, text, w) }
 func (f *far) Said(id string, t *server.Text)        { f.c.said(id, t.Text, t.Time, t.Whole) }
 
+func (f *far) Earlier(past int64) { f.c.setPast(past) }
+
+// history gets the part of the conversation before past, and has done called with it.
+func (f *far) history(past int64, done func(*server.Past)) {
+	c := f.c
+	epoch, _ := f.mirror.Has()
+	f.order <- func() {
+		var p *server.Past
+		k, err := f.link.to()
+		if err == nil {
+			var r *server.Reply
+			if r, err = k.Call(server.Call{Do: "history", Key: f.key, Past: past}); err == nil {
+				p = r.Past
+			}
+		}
+		if p != nil {
+			for _, r := range p.Rows {
+				if r.Text != nil {
+					markdown.Render(r.Text.Text, f.cwd)
+				}
+			}
+		}
+		c.later(func() {
+			if now, _ := f.mirror.Has(); c.closed || now != epoch {
+				return
+			}
+			if err != nil {
+				c.hint("Earlier messages could not be read: "+err.Error(), 5000)
+			}
+			done(p)
+		})
+	}
+}
+
 func (f *far) Reset() {
 	f.shells, f.card, f.away, f.c.running = map[int]*shellRow{}, nil, false, nil
 	f.c.Reset()

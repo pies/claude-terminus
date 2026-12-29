@@ -29,6 +29,7 @@ func (s *screen) Finished()                              { s.add("finished") }
 func (s *screen) Failed()                                { s.add("failed") }
 func (s *screen) Prompted(p *Prompt)                     { s.add("prompt %s", p.Text) }
 func (s *screen) Shelled(n int, c *Shell)                { s.add("shell %s %v", c.Out, c.Running) }
+func (s *screen) Earlier(past int64)                     { s.add("earlier %d", past) }
 func (s *screen) Loaded()                                { s.add("loaded") }
 
 func TestMirror(t *testing.T) {
