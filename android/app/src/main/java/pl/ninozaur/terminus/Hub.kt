@@ -55,8 +55,8 @@ fun focused(was: List<String>, all: List<State>, me: String): List<String> {
   return (was - told.filter { it.focus != me }.map { it.id }.toSet() + (here - was.toSet())).takeLast(1000)
 }
 
-/** The to-do list that shows, with Inbox; [all] are those that can be picked. */
-data class Lists(val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
+/** The to-do list that shows, with Inbox; [all] are those that can be picked, [recent] the ones used last on this phone, the latest first. */
+data class Lists(val recent: List<String> = emptyList(), val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
 
 /** Which session: on which computer ("": the paired one), its key there. */
 data class SessionRef(val computer: String, val key: String)
@@ -80,9 +80,11 @@ class Hub(private val context: Context) {
   /** A newer build of this app that the computer has. */
   val update: StateFlow<AppBuild?> = _update
 
-  private val _lists = MutableStateFlow(Lists())
+  private val _lists = MutableStateFlow(Lists(recent()))
   val lists: StateFlow<Lists> = _lists
   private var showLists = false
+
+  private fun recent() = prefs.getString("lists", "").orEmpty().split("\n").filter { it.isNotEmpty() }
 
   private val links = mutableMapOf<String, Link>()
   private val spaces = linkedMapOf<String, JsonObject>()
@@ -252,8 +254,8 @@ class Hub(private val context: Context) {
     _home.value = Home()
     _notices.value = emptyMap()
     _update.value = null
+    prefs.edit().remove("lists").apply()
     _lists.value = Lists()
-    prefs.edit().remove("list").apply()
   }
 
   private fun link(computer: String): Connection = links[computer]?.k ?: throw Lost()
@@ -377,7 +379,9 @@ class Hub(private val context: Context) {
   fun pickList(id: String) = scope.launch {
     val was = _lists.value.id
     if (was == id) return@launch
-    prefs.edit().putString("list", id).apply()
+    val recent = (listOf(id) + listOfNotNull(was) + recent()).distinct().take(50)
+    prefs.edit().putString("lists", recent.joinToString("\n")).apply()
+    _lists.update { it.copy(recent = recent, id = id, page = null, error = null) }
     if (was != null) runCatching { call("", Call("unlist", key = was)) }
     watchList()
   }
@@ -385,7 +389,7 @@ class Hub(private val context: Context) {
   private suspend fun watchList() {
     try {
       val all = call("", Call("lists")).lists.orEmpty()
-      val want = prefs.getString("list", null)
+      val want = recent().firstOrNull()
       val l = all.firstOrNull { it.id == want } ?: all.firstOrNull { it.project.isNullOrEmpty() } ?: all.firstOrNull()
       _lists.update { it.copy(all = all, id = l?.id, page = it.page.takeIf { _ -> it.id == l?.id }, error = if (l == null) "${_computer.value?.name} keeps no to-do list yet" else null) }
       if (l != null) call("", Call("list-page", key = l.id))

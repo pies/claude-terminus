@@ -51,6 +51,17 @@ class WireTest {
     assertEquals(0, found(p.feed, "prices", emptySet()).loose.size)
   }
 
+  @Test fun buttonsOfTheLists() {
+    val three = listOf(50, 50, 50)
+    assertEquals(setOf(0, 1, 2), fitting(three, listOf(2, 0, 1), 10, 60, 170))
+    assertEquals(setOf(2), fitting(three, listOf(2, 0, 1), 10, 60, 169))
+    assertEquals(setOf(0, 2), fitting(three, listOf(2, 0, 1), 10, 40, 169))
+    assertEquals(setOf(0), fitting(listOf(500, 50), listOf(0, 1), 10, 60, 169)) // the one that shows, always
+    assertEquals(setOf(0, 2), fitting(listOf(50, 90, 20), listOf(0, 1, 2), 10, 60, 150)) // no room is left unused
+    assertEquals("Main", listName(ListInfo("a"), emptyList()))
+    assertEquals("🛒 Shop", listName(ListInfo("b", "Shop"), listOf(Space("s", project = Project("Shop", "🛒")))))
+  }
+
   @Test fun shortTimes() {
     val day = java.time.LocalDate.of(2026, 12, 30)
     val utc = java.time.ZoneId.of("UTC")

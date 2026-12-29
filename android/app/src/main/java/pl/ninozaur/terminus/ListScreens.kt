@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -140,7 +143,6 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
   var folded by rememberSaveable { mutableStateOf(listOf("next:notnow", "next:later")) }
   var shown by rememberSaveable { mutableStateOf<String?>(null) } // the task in the sheet
   var adding by rememberSaveable { mutableStateOf(false) }
-  var picking by remember { mutableStateOf(false) }
   var ticked by remember { mutableStateOf(setOf<String>()) } // here already, not there yet
   BackHandler(query != null) { query = null }
   val run = { what: suspend () -> Unit ->
@@ -174,15 +176,8 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
     topBar = {
       TopAppBar(title = {
         if (query != null) SearchField(query!!, { query = it }, "Search in the tasks")
-        else Column(if (lists.all.size > 1) Modifier.clickable { picking = true } else Modifier) {
-          MText("To-do")
-          val name = lists.all.firstOrNull { it.id == lists.id }?.project?.ifEmpty { null } ?: "Main list"
-          val sub = listOfNotNull(if (lists.all.size > 1) "$name ▾" else null, page?.let { if (it.open == 1) "1 task" else "${it.open} tasks" }, if (home.connected) null else "not connected").joinToString(" · ")
-          if (sub.isNotEmpty()) MText(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          DropdownMenu(picking, { picking = false }) {
-            for (l in lists.all) DropdownMenuItem({ MText(l.project?.ifEmpty { null } ?: "Main list", fontWeight = if (l.id == lists.id) FontWeight.Bold else null) }, onClick = { picking = false; hub.pickList(l.id) }, trailingIcon = { MText("${l.open}") })
-          }
-        }
+        else if (lists.all.isEmpty()) MText(Place.TODO.title)
+        else ListPicker(lists, home) { hub.pickList(it) }
       }, actions = {
         if (query != null) IconButton(onClick = { query = null }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
         else IconButton(onClick = { query = "" }) { MIcon(painterResource(R.drawable.ic_search), "Search") }
@@ -220,6 +215,48 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
     val t = page?.tasks?.get(id)
     if (t == null) shown = null
     else TaskSheet(hub, id, t, { shown = null }, { shown = null; tick(id, t.title) }, onOpen)
+  }
+}
+
+/** What a list is called: its project, or the main one. */
+fun listName(l: ListInfo, spaces: List<Space>): String {
+  val name = l.project?.ifEmpty { null } ?: return "Main"
+  val icon = spaces.firstOrNull { it.project?.name == name }?.project?.icon?.takeIf { it.isNotEmpty() && !it.startsWith("icon:") }
+  return listOfNotNull(icon, name).joinToString(" ")
+}
+
+/** Which buttons fit in [room], those first in [order] before others; if not all do, there is one more, [more] wide. */
+fun fitting(widths: List<Int>, order: List<Int>, gap: Int, more: Int, room: Int): Set<Int> {
+  if (widths.sum() + gap * (widths.size - 1) <= room) return widths.indices.toSet()
+  var used = more
+  return order.filterIndexed { n, i -> (n == 0 || used + gap + widths[i] <= room).also { if (it) used += gap + widths[i] } }.toSet()
+}
+
+/** A button for each list: as many of those used last as fit. The others are in a menu. */
+@Composable
+private fun ListPicker(lists: Lists, home: Home, onPick: (String) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val style = MaterialTheme.typography.labelLarge
+  val names = lists.all.map { listName(it, home.spaces) }
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val shown = remember(names, lists.all.map { it.id }, lists.id, lists.recent, constraints.maxWidth, density) {
+      val width = { text: String -> with(density) { measurer.measure(text, style, maxLines = 1).size.width + 34.dp.roundToPx() } }
+      val rank = { id: String -> if (id == lists.id) -1 else lists.recent.indexOf(id).let { if (it < 0) Int.MAX_VALUE else it } }
+      with(density) { fitting(names.map { width(it) }, lists.all.indices.sortedBy { rank(lists.all[it].id) }, 8.dp.roundToPx(), width("More") + 24.dp.roundToPx(), constraints.maxWidth) }
+    }
+    LayoutRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      for (i in names.indices) if (i in shown) {
+        FilterChip(lists.all[i].id == lists.id, { onPick(lists.all[i].id) }, { MText(names[i], maxLines = 1, overflow = TextOverflow.Ellipsis, style = style) }, if (shown.size == 1) Modifier.weight(1f, fill = false) else Modifier) // one alone may be too wide
+      }
+      if (shown.size < names.size) Box {
+        FilterChip(false, { open = true }, { MText("More", maxLines = 1, style = style) }, trailingIcon = { MIcon(painterResource(R.drawable.ic_down), "More lists", Modifier.size(18.dp)) })
+        DropdownMenu(open, { open = false }) {
+          for (i in names.indices) if (i !in shown) DropdownMenuItem({ MText(names[i]) }, onClick = { open = false; onPick(lists.all[i].id) }, trailingIcon = { MText("${lists.all[i].open}", color = MaterialTheme.colorScheme.onSurfaceVariant) })
+        }
+      }
+    }
   }
 }
 
@@ -434,7 +471,10 @@ fun InboxScreen(hub: Hub, bar: @Composable () -> Unit) {
     topBar = {
       TopAppBar(title = {
         if (query != null) SearchField(query!!, { query = it }, "Search in Inbox")
-        else Column {
+        else if (lists.all.size > 1) ListPicker(lists, home) { // each list has an inbox of its own
+          hub.seen()
+          hub.pickList(it)
+        } else Column {
           MText(Place.INBOX.title)
           val sub = if (!home.connected) "Not connected" else feed?.let { feedStatus(it) }.orEmpty()
           if (sub.isNotEmpty()) MText(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -458,6 +498,10 @@ fun InboxScreen(hub: Hub, bar: @Composable () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp)) {
       val feed = lists.page?.feed // read here once, as in TodoScreen
       if (nothingYet(hub, lists.error, feed != null, home) || feed == null) return@LazyColumn
+      if (lists.all.size > 1 && query == null) item("status") {
+        val status = feedStatus(feed)
+        if (status.isNotEmpty()) MText(status, Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
       val f = found(feed, query.orEmpty(), gone)
       if (f.loose.isEmpty() && f.topics.isEmpty()) {
         item("none") {
