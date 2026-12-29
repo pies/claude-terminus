@@ -1,5 +1,7 @@
 package pl.ninozaur.terminus
 
+import android.util.Log
+import com.google.mlkit.common.MlKitException
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,9 +56,18 @@ fun PairScreen(busy: Boolean, error: String?, onLink: (PairLink) -> Unit) {
     )
     if (busy) CircularProgressIndicator() else {
       Button(onClick = {
-        GmsBarcodeScanning.getClient(context, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build())
-          .startScan().addOnSuccessListener { take(it.rawValue.orEmpty()) }
-          .addOnFailureListener { trouble = "The scanner did not start. Scan the code with the camera app instead" }
+        val failed = { e: Exception ->
+          Log.w("Terminus", "scanner", e)
+          trouble = if (e is MlKitException && e.errorCode in setOf(MlKitException.UNAVAILABLE, MlKitException.CODE_SCANNER_UNAVAILABLE)) "The scanner is still being downloaded. Try again in a minute, or scan the code with the camera app"
+          else "The scanner did not start. Scan the code with the camera app instead"
+        }
+        try {
+          GmsBarcodeScanning.getClient(context, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build())
+            .startScan().addOnSuccessListener { take(it.rawValue.orEmpty()) }
+            .addOnFailureListener { failed(it) }
+        } catch (e: RuntimeException) { // Google's part of it, which can be missing or broken
+          failed(e)
+        }
       }) {
         MIcon(painterResource(R.drawable.ic_scan), null, Modifier.padding(end = 8.dp))
         MText("Scan the Code")
