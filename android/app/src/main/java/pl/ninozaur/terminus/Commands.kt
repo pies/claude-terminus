@@ -12,8 +12,16 @@ val MODES = listOf("default" to "Manual mode", "acceptEdits" to "Accept edits", 
 fun modeName(mode: String): String = MODES.firstOrNull { it.first == mode }?.second
   ?: when (mode) { "" -> "Mode"; "bypassPermissions" -> "Bypass permissions"; "dontAsk" -> "Don't ask"; else -> mode }
 
-/** Which of the models is in use: the default is in the list twice. */
-fun modelNow(models: List<Model>, now: String?): Model? = models.firstOrNull { it.resolvedModel.isNotEmpty() && it.resolvedModel == now }
+/** Which of the models is in use. The default is in the list twice: by its name, if it can be. */
+fun modelNow(models: List<Model>, now: String?): Model? =
+  models.filter { it.resolvedModel.isNotEmpty() && it.resolvedModel == now }.let { all -> all.firstOrNull { it.value != "default" } ?: all.firstOrNull() }
+
+/** The latest model of each tier, and the one in use; all of them if their names say nothing. */
+fun latest(models: List<Model>, now: Model?): List<Model> {
+  val version = { m: Model -> MODEL.find(m.resolvedModel)?.destructured?.let { (_, major, minor) -> major.toInt() * 100 + (minor.toIntOrNull() ?: 0) } ?: 0 }
+  val best = models.filter { it.value != "default" }.groupBy { MODEL.find(it.resolvedModel)?.groupValues?.get(1) }.filterKeys { it != null }.values.map { tier -> tier.maxBy(version) }
+  return if (best.isEmpty()) models else models.filter { it in best || it === now }
+}
 
 /** The commands that this app does itself, as the desktop app does: Claude Code has them for a terminal only. */
 private val OWN = listOf(

@@ -451,12 +451,15 @@ private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: B
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     MText("Model", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
     val now = modelNow(models, s.model)
-    for (m in models) DropdownMenuItem({
+    var more by remember { mutableStateOf(false) } // until the menu closes
+    val short = latest(models, now)
+    for (m in if (more) short + (models - short.toSet()) else short) DropdownMenuItem({
       Column(Modifier.widthIn(max = 260.dp).padding(vertical = 4.dp)) {
         MText(m.displayName)
         if (m.description.isNotEmpty()) MText(m.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
     }, onClick = { onClose(); onModel(m.value) }, leadingIcon = { Tick(m === now) })
+    if (!more && short.size < models.size) DropdownMenuItem({ MText("More…") }, onClick = { more = true }, leadingIcon = { Tick(false) })
     if (models.isEmpty()) DropdownMenuItem({ MText("Claude Code is starting…") }, onClick = {}, enabled = false)
   }
 }
@@ -508,9 +511,11 @@ private fun ShellView(s: Shell, c: Conversation, run: (suspend () -> Unit) -> Un
 /** The tools that keep the list of steps: Progress shows it. */
 private val STEPS = setOf("TodoWrite", "TaskCreate", "TaskUpdate", "TaskList")
 
+val MODEL = Regex("claude-([a-z]+)-(\\d+)(?:-(\\d{1,2}))?(?!\\d)")
+
 /** claude-opus-5-6[1m] is Opus 5.6. */
 fun modelName(id: String): String {
-  val m = Regex("claude-([a-z]+)-(\\d+)(?:-(\\d{1,2}))?(?!\\d)").find(id) ?: return id
+  val m = MODEL.find(id) ?: return id
   val (name, major, minor) = m.destructured
   return name.replaceFirstChar { it.uppercase() } + " " + major + if (minor.isEmpty()) "" else ".$minor"
 }

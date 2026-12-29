@@ -96,4 +96,14 @@ class WireTest {
     val rows = listOf(Row(prompt = Prompt(text = "One ")), Row(text = Text("Yes")), Row(shell = Shell("ls")), Row(prompt = Prompt(text = "", images = listOf("x"))))
     assertEquals(listOf("2" to "!ls", "0" to "One"), prompts(rows.mapIndexed { i, r -> Item("$i", r) }))
   }
+
+  @Test fun latestModels() {
+    fun m(value: String, id: String = value) = Model(value, id)
+    val all = listOf(m("default", "claude-opus-5-6"), m("opus", "claude-opus-5-6"), m("fable", "claude-fable-5-2"), m("haiku", "claude-haiku-5-5"), m("claude-opus-5-5"), m("claude-haiku-4-5-20251001"), m("claude-opus-5"), m("claude-opus-4-8"))
+    assertEquals("opus", modelNow(all, "claude-opus-5-6")?.value)
+    assertEquals(listOf("opus", "fable", "haiku"), latest(all, modelNow(all, "claude-opus-5-6")).map { it.value })
+    assertEquals(listOf("opus", "fable", "haiku", "claude-opus-5"), latest(all, modelNow(all, "claude-opus-5")).map { it.value })
+    val odd = listOf(m("default", "x"), m("y"))
+    assertEquals(odd, latest(odd, null))
+  }
 }
