@@ -2,7 +2,7 @@
 
 A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code) without a terminal: tabs, splits and projects full of conversations. Written in Go with GTK 4 and libadwaita. It runs the `claude` you have installed, with your settings, skills, MCP servers and login.
 
-![A conversation, with New at its left, and To Do and Running at its right](docs/conversation.png)
+![A conversation, with Inbox at its left, and To Do and Running at its right](docs/conversation.png)
 
 ## What it does
 
@@ -17,7 +17,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
 - **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). The app asks for your YubiKey or passphrase in a strip under the header, when a session needs it and you are there.
 - **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
-- **To Do** (optional): a list that Terminus keeps up to date from your sessions and your own notes, and optionally Jira and GitLab. **New** sums up what came in by mail, chat and the like. See [To Do and New](#to-do-and-new).
+- **To Do** (optional): a list that Terminus keeps up to date from your sessions and your own notes, and optionally Jira and GitLab. **Inbox** sums up what came in by mail, chat and the like. See [To Do and Inbox](#to-do-and-inbox).
 - **Running**: all Claude Code sessions on your computers, in any app, with their memory and CPU. Pause, continue or close them there.
 - **Sessions go on without the app**: they run in a server, which can start with the computer.
 - **Your other computers**: use their sessions as if they were here, or move one there. Add a computer as a Mini Host, which only runs sessions, or as a Full Host, which shares your To Do list, AWS Vault and skills. See [Other computers](#other-computers).
@@ -82,9 +82,9 @@ Most settings are in Preferences (Ctrl+,) and in a project's settings.
 
 The app runs `aws-vault export` with the same options and profile. Sessions get an address on this computer to ask for credentials, not the credentials themselves. Your passphrase is kept in memory only. All this runs in the server, so sessions keep their access while the app is closed, and any connected app or computer with a tab of such a session can answer what aws-vault asks (the YubiKey is touched at the computer that runs aws-vault).
 
-## To Do and New
+## To Do and Inbox
 
-**To Do** needs no setup: add tasks, or let sessions add them. Terminus updates the list from your sessions after the first **Update Now** (in its ⋮ menu), and New is read by itself after you first refreshed it. If you keep notes of your own, such as `todo.md`, choose the file in Preferences: it reads them too, starts by itself, and never changes them. When it offers to check something for you, a session does that in the background, in auto mode, so that it seldom has to ask you for permission. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
+**To Do** needs no setup: add tasks, or let sessions add them. Terminus updates the list from your sessions after the first **Update Now** (in its ⋮ menu), and Inbox is read by itself after you first refreshed it. If you keep notes of your own, such as `todo.md`, choose the file in Preferences: it reads them too, starts by itself, and never changes them. When it offers to check something for you, a session does that in the background, in auto mode, so that it seldom has to ask you for permission. The short result stays in the list until you dismiss it, and **Show Session** opens the session in a tab.
 
 A task can have **subtasks**, its steps: right-click it and choose **Add Subtask…**. Terminus keeps yours under their task, and may give a bigger task steps of its own. A task with subtasks shows how many are done ("1/3"); click that to fold them away. Drag a task, or a theme's heading, onto a session (its conversation or its tab) to work on it there: it gets the same message as a double click. The session of a task shows it at its top, with a tick for done and a button that finds it in the list.
 
@@ -127,11 +127,11 @@ The open items of your projects' `TODO.md` files are in the list too: those in `
 
 To Do starts at the left (Ctrl+Shift+K shows and hides it). The list is updated once it was opened, also while it is hidden, by a Claude session without any tools. What is in these sources is sent to it.
 
-**New** is what is new for you in your mail, chat, Jira and the like. Every 15 minutes, or every 5 or 10 at the hours of the week when new things usually come (it counts when they come, by day and hour, in `todo.db`), a Claude session (Haiku) reads them through the MCP servers and claude.ai connectors of the account. It may use only the tools of those servers whose names start with a reading verb (search, read, get, list, …); the others are denied. What it finds is then sorted by a second, short question to Haiku: things about the same matter become one card with a short description, and similar ones in it (messages from one person, Jira events of one kind) become one line. Cards are under Just in, Needs you and Good to know; click one to open it. A card, a line or a single thing can become a task (＋, with who it is from and through what), be starred (it stays on top), or be archived: it goes from the list, but stays in `todo.db` (`feed_archive`), and is not shown again. The line above it says when it last looked, and ↻ looks now. Without such a connector, it says what it is for and how to connect one (claude.ai, Settings → Connectors, or `/mcp`). The number next to New counts the things found since you last clicked it (they show in bold); a click marks them all seen. 🔍 searches it (titles, details, who and where from). New is a tool window of its own, under To Do unless you move it; its 🔔 icon shows or hides it.
+**Inbox** is what is new for you in your mail, chat, Jira and the like. Every 15 minutes, or every 5 or 10 at the hours of the week when new things usually come (it counts when they come, by day and hour, in `todo.db`), a Claude session (Haiku) reads them through the MCP servers and claude.ai connectors of the account. It may use only the tools of those servers whose names start with a reading verb (search, read, get, list, …); the others are denied. What it finds is then sorted by a second, short question to Haiku: things about the same matter become one card with a short description, and similar ones in it (messages from one person, Jira events of one kind) become one line. Cards are under Just in, Needs you and Good to know; click one to open it. A card, a line or a single thing can become a task (＋, with who it is from and through what), be starred (it stays on top), or be archived: it goes from the list, but stays in `todo.db` (`feed_archive`), and is not shown again. The line above it says when it last looked, and ↻ looks now. Without such a connector, it says what it is for and how to connect one (claude.ai, Settings → Connectors, or `/mcp`). The number next to New counts the things found since you last clicked it (they show in bold); a click marks them all seen. 🔍 searches it (titles, details, who and where from). New is a tool window of its own, under To Do unless you move it; its 🔔 icon shows or hides it.
 
 ## Tool windows
 
-To Do, New, Agent and Running are laid out as in JetBrains' IDEs. Each has a place: the top or bottom half of the left or right side, or the left or right half of the bottom. A place shows one at a time. The bars at the window's edges have an icon for each: a click shows or hides it, and dragging the icon (or the header) to another part of a bar, or onto the panes at the side where it should go, moves it there; a frame shows where. The layout button at the end of a tool window's header (its icon shows the side it is at), or a right-click on its icon, moves it too, or hides it, and its "Show in Header" ticks choose what its header shows; drag a row by ⠿ to change the order. A ⋮ in a tool window has its own options: To Do's (Show Done Tasks, Update Now, Open My Notes, Undo Last Update), New's (what to show). Each window keeps where they are, which show, their sizes, and the agent it showed (if its session is still open).
+To Do, Inbox, Agent and Running are laid out as in JetBrains' IDEs. Each has a place: the top or bottom half of the left or right side, or the left or right half of the bottom. A place shows one at a time. The bars at the window's edges have an icon for each: a click shows or hides it, and dragging the icon (or the header) to another part of a bar, or onto the panes at the side where it should go, moves it there; a frame shows where. The layout button at the end of a tool window's header (its icon shows the side it is at), or a right-click on its icon, moves it too, or hides it, and its "Show in Header" ticks choose what its header shows; drag a row by ⠿ to change the order. A ⋮ in a tool window has its own options: To Do's (Show Done Tasks, Update Now, Open My Notes, Undo Last Update), Inbox's (what to show). Each window keeps where they are, which show, their sizes, and the agent it showed (if its session is still open).
 
 **Agent**: a click on "N agents" in a session's bar lists its running agents, and the 👁 button of an Agent call opens one. What it does shows in the Agent tool window, updated while it works.
 
@@ -143,7 +143,7 @@ To Do, New, Agent and Running are laid out as in JetBrains' IDEs. Each has a pla
 
 ## The server
 
-Sessions run in a server, not in the app itself. It also keeps your projects with their tabs and unsent prompts, To Do and New, and your shortcuts, so that every app connected to it has the same ones. How a window is split stays the app's own.
+Sessions run in a server, not in the app itself. It also keeps your projects with their tabs and unsent prompts, To Do and Inbox, and your shortcuts, so that every app connected to it has the same ones. How a window is split stays the app's own.
 
 When the app starts and finds no server running, it asks. **Install and Start** has it run all the time: it starts with the computer, also before anyone logs in (a systemd user service, `terminus-server.service`). **Start for Now** has it end with the app. Preferences > Server > **Run all the time** changes it later. On a Mac, the app's server always ends with the app.
 
@@ -180,7 +180,7 @@ You choose it when you add the computer, or with its ⚙ in Preferences (`termin
 | | Mini Host (the default) | Full Host |
 |---|---|---|
 | Its sessions can be used from the main server | ✓ | ✓ |
-| To Do and New | its own | the main server's |
+| To Do and Inbox | its own | the main server's |
 | AWS Vault | its own | the main server's |
 | Skills, hooks, settings, memory | its own | the same, if you turn it on |
 | Shortcuts | its own | the same: the last change goes to all |
@@ -236,7 +236,7 @@ The sessions of hosts are in Running and in Open a Session, and a tab says which
 
 The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. The menu at the top has the mode, the model, your usage limits and your previous prompts. Pinch a conversation to change its text size. Start a prompt with `/` for a command or `!` for the shell. The search finds open and earlier sessions, or words in a conversation. AWS Vault and Preferences stay on the desktop. It needs Android 10.
 
-The tabs at the bottom are Sessions, To-do and New. In To-do, tick, add and edit tasks, by area or by what's next. Tap one for its steps and links, and to start a session for it or open the one it has. In New, tap a topic to see what is in it. Star it, archive it, or make a task of it. What you have seen there no longer counts as new, on the desktop too. Updates of the list, Claude's questions about it, and New's sources stay on the desktop.
+The tabs at the bottom are Sessions, To-do and Inbox. In To-do, tick, add and edit tasks, by area or by what's next. Tap one for its steps and links, and to start a session for it or open the one it has. In Inbox, tap a topic to see what is in it. Star it, archive it, or make a task of it. What you have seen there no longer counts as new, on the desktop too. Updates of the list, Claude's questions about it, and Inbox's sources stay on the desktop.
 
 1. Build it and install it over USB: `android/publish.sh --usb`. It needs the Android SDK and Java 21.
 2. On the computer: Preferences > Server, turn on **Let other devices connect** and choose **Pair a Device…**.

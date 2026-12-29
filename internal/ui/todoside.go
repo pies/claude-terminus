@@ -1,6 +1,6 @@
 package ui
 
-// To Do and New are tool windows (tools.go): To Do at the left's top, New under it, unless the
+// To Do and Inbox are tool windows (tools.go): To Do at the left's top, Inbox under it, unless the
 // user put them elsewhere. Their icons in the edge bar (and Ctrl+Shift+K, win.todo, for To Do)
 // show them and hide them. Hidden, the list keeps being updated, as an open tab was.
 
@@ -20,7 +20,7 @@ func (w *Window) newToolWindows() {
 	}
 	list.available = func() bool { return w.todoList() != nil }
 	list.prepare = w.ensureTodo
-	feed := t.add("feed", "New: what is new in your mail, chat and Jira", "preferences-system-notifications-symbolic", toolPlace{Side: "left", Second: true})
+	feed := t.add("feed", "Inbox: what is new in your mail, chat and Jira", "ct-inbox-symbolic", toolPlace{Side: "left", Second: true})
 	feed.available = list.available
 	feed.parts = func() []toolPart {
 		if w.todo == nil {
@@ -87,7 +87,7 @@ func (w *Window) refreshTodo() {
 	w.tools.update()
 }
 
-// setTodo puts a list's view in To Do and its feed in New, in place of the ones there; nil leaves them empty.
+// setTodo puts a list's view in To Do and its feed in Inbox, in place of the ones there; nil leaves them empty.
 func (w *Window) setTodo(v *todoView) {
 	list, feed := w.tools.byID["todo"], w.tools.byID["feed"]
 	if old := w.todo; old != nil {

@@ -55,7 +55,7 @@ fun focused(was: List<String>, all: List<State>, me: String): List<String> {
   return (was - told.filter { it.focus != me }.map { it.id }.toSet() + (here - was.toSet())).takeLast(1000)
 }
 
-/** The to-do list that shows, with New; [all] are those that can be picked. */
+/** The to-do list that shows, with Inbox; [all] are those that can be picked. */
 data class Lists(val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
 
 /** Which session: on which computer ("": the paired one), its key there. */
@@ -365,7 +365,7 @@ class Hub(private val context: Context) {
     }
   }
 
-  // --- the to-do list and New ------------------------------------------------------------
+  // --- the to-do list and Inbox ------------------------------------------------------------
 
   /** The list is kept up to date while the app shows. */
   fun showLists(on: Boolean) = scope.launch {
@@ -402,7 +402,7 @@ class Hub(private val context: Context) {
     call("", Call("list-do", key = id, action = Action(what, args.toList())))
   }
 
-  /** The user has looked at New, and left it: what is there now isn't new any more. */
+  /** The user has looked at Inbox, and left it: what is there now isn't new any more. */
   fun seen() = scope.launch {
     if ((_lists.value.page?.feed?.unseen ?: 0) > 0) runCatching { list("SeeFeed") }
   }

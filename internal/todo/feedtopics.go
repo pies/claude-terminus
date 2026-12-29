@@ -118,7 +118,7 @@ func (t *Compiler) sortFeed(done func()) {
 				err = t.store.keepTopics(topics, items)
 			}
 			if err != nil { // they show unsorted; the next look tries again
-				slog.Warn("New: sorting into topics", "err", err)
+				slog.Warn("Inbox: sorting into topics", "err", err)
 			}
 			done()
 		})

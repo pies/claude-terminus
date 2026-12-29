@@ -190,7 +190,7 @@ button.todo-attention { color: @accent_color; }
 .todo-feed-row:not(:first-child) { border-top: 1px solid alpha(currentColor, 0.07); }
 .todo-feed-icon { opacity: 0.7; margin-top: 2px; }
 .todo-feed-starred { background-color: alpha(@warning_bg_color, 0.08); }
-/* New's topics: a card each, with what happened; opened, its parts and things. */
+/* Inbox's topics: a card each, with what happened; opened, its parts and things. */
 .todo-feed-section { font-size: 0.85em; font-weight: bold; opacity: 0.6; padding-top: 10px; padding-bottom: 2px; }
 .todo-feed-card { margin: 3px 8px; border-radius: 10px; background-color: alpha(currentColor, 0.045); }
 .todo-feed-card-head { padding: 7px 6px 3px 6px; }

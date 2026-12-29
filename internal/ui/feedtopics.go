@@ -12,7 +12,7 @@ import (
 	"terminus/internal/todo"
 )
 
-// New as something to catch up from: a card for each topic says what happened in it. A click
+// Inbox as something to catch up from: a card for each topic says what happened in it. A click
 // opens it: its parts, where things that say the same are one line, which opens too.
 
 // feedMeta is who and where things are from, and when the newest came.

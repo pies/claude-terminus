@@ -27,7 +27,7 @@ One idea that takes in several. Use it for a while before settling the details.
 
 ## Automation
 
-- **Automations and triggers, in New** (wanted). Sessions that start on a schedule or on an event (a failing pipeline, an MR comment, a Sentry issue) and leave a session to review.
+- **Automations and triggers, in Inbox** (wanted). Sessions that start on a schedule or on an event (a failing pipeline, an MR comment, a Sentry issue) and leave a session to review.
 
 ## Other agents
 

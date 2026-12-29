@@ -110,7 +110,7 @@ func TestToolsStateParts(t *testing.T) {
 }
 
 func TestToolsFrom(t *testing.T) {
-	// The defaults: To Do and New at the left, the agent and what runs at the right, nothing shown.
+	// The defaults: To Do and Inbox at the left, the agent and what runs at the right, nothing shown.
 	st := toolsFrom(windowState{})
 	if st.Places["todo"] != (toolPlace{Side: "left"}) || st.Places["feed"] != (toolPlace{Side: "left", Second: true}) ||
 		st.Places["agent"] != (toolPlace{Side: "right"}) || st.Places["running"] != (toolPlace{Side: "right", Second: true}) || len(st.Shown) != 0 || len(st.Sizes) != 0 {

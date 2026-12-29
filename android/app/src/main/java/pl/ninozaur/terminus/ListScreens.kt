@@ -86,7 +86,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** The three parts of the app, at the bottom. */
 enum class Place(val title: String, val icon: Int) {
-  SESSIONS("Sessions", R.drawable.ic_sessions), TODO("To-do", R.drawable.ic_todo), NEW("New", R.drawable.ic_new)
+  SESSIONS("Sessions", R.drawable.ic_sessions), TODO("To-do", R.drawable.ic_todo), INBOX("Inbox", R.drawable.ic_inbox)
 }
 
 @Composable
@@ -97,7 +97,7 @@ fun PlaceBar(hub: Hub, at: Place, go: (Place) -> Unit) {
     when (p) {
       Place.SESSIONS -> home.sessions.values.sumOf { all -> all.count { it.state == "waiting" } }
       Place.TODO -> 0
-      Place.NEW -> lists.page?.feed?.unseen ?: 0
+      Place.INBOX -> lists.page?.feed?.unseen ?: 0
     }
   }
   NavigationBar {
@@ -361,7 +361,7 @@ private fun TextDialog(title: String, was: String, hint: String, ok: String, onC
   )
 }
 
-// --- New -----------------------------------------------------------------------------------
+// --- Inbox -----------------------------------------------------------------------------------
 
 /** A time, short: 14:05 today, "Tue 14:05" this week, else "3 Dec". */
 fun shortTime(at: String?, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
@@ -389,7 +389,7 @@ fun feedStatus(f: Feed): String = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewScreen(hub: Hub, bar: @Composable () -> Unit) {
+fun InboxScreen(hub: Hub, bar: @Composable () -> Unit) {
   val lists by hub.lists.collectAsStateWithLifecycle()
   val home by hub.home.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
@@ -433,9 +433,9 @@ fun NewScreen(hub: Hub, bar: @Composable () -> Unit) {
     bottomBar = bar,
     topBar = {
       TopAppBar(title = {
-        if (query != null) SearchField(query!!, { query = it }, "Search in New")
+        if (query != null) SearchField(query!!, { query = it }, "Search in Inbox")
         else Column {
-          MText(Place.NEW.title)
+          MText(Place.INBOX.title)
           val sub = if (!home.connected) "Not connected" else feed?.let { feedStatus(it) }.orEmpty()
           if (sub.isNotEmpty()) MText(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -474,7 +474,7 @@ fun NewScreen(hub: Hub, bar: @Composable () -> Unit) {
       val isOpen = { key: String -> key in open || !query.isNullOrBlank() }
       if (f.loose.isNotEmpty()) {
         if (f.topics.isNotEmpty()) item("just in") { Header("Just in") }
-        items(f.loose, { "loose/" + it.key }) { NewCard { ItemView(it, acts) } }
+        items(f.loose, { "loose/" + it.key }) { InboxCard { ItemView(it, acts) } }
       }
       for ((title, topics) in listOf("Needs you" to f.topics.filter { it.needs }, "Good to know" to f.topics.filter { !it.needs })) {
         if (topics.isEmpty()) continue
@@ -504,13 +504,13 @@ private interface Acts {
 }
 
 @Composable
-private fun NewCard(content: @Composable () -> Unit) =
+private fun InboxCard(content: @Composable () -> Unit) =
   Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
     Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 2.dp)) { content() }
   }
 
 @Composable
-private fun TopicView(t: Topic, isOpen: (String) -> Boolean, toggle: (String) -> Unit, acts: Acts) = NewCard {
+private fun TopicView(t: Topic, isOpen: (String) -> Boolean, toggle: (String) -> Unit, acts: Acts) = InboxCard {
   val items = t.items
   val new = items.count { it.new }
   LayoutRow(Modifier.fillMaxWidth().clickable { toggle(t.name) }.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

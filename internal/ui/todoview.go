@@ -273,7 +273,7 @@ func (w *Window) newTodoView() *todoView {
 	over.AddCSSClass("todo-body")
 	v.bar = bar // in the To Do tool window's header
 	bar.SetHExpand(true)
-	// What is new in the sources: the New tool window shows it.
+	// What is new in the sources: the Inbox tool window shows it.
 	v.feed = v.newFeed()
 	bin := adw.NewBreakpointBin() // for how wide it is: the search's form
 	bin.SetSizeRequest(200, 120)

@@ -22,7 +22,7 @@ import (
 	"terminus/internal/todo"
 )
 
-// To-do lists (with New, their feed). The server keeps them up to date, with the app open or not:
+// To-do lists (with Inbox, their feed). The server keeps them up to date, with the app open or not:
 // it runs the updates, the feed, and the sessions that check tasks (listchecks.go). A client has a
 // copy (todo.NewCopy), which gets the parts that change; what the user does there comes as actions.
 //

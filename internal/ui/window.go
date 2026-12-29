@@ -19,8 +19,8 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
-	tools      *tools            // To Do, New and Agent, around the panes
-	feedBtn    *gtk.Button       // New's icon in the edge bar
+	tools      *tools            // To Do, Inbox and Agent, around the panes
+	feedBtn    *gtk.Button       // Inbox's icon in the edge bar
 	agent      *agentView        // the agent it shows, if any
 	runs       *runningView      // the sessions that run on this computer
 	onlyAction *gio.SimpleAction // the tab menu's Only Messages

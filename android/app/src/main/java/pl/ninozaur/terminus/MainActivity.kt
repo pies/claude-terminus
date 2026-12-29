@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
                 onStopOrDispose { hub.showLists(false) }
               }
               val go = { to: Place ->
-                if (place == Place.NEW && to != Place.NEW) hub.seen()
+                if (place == Place.INBOX && to != Place.INBOX) hub.seen()
                 place = to
               }
               BackHandler(place != Place.SESSIONS) { go(Place.SESSIONS) }
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
               when (place) {
                 Place.SESSIONS -> HomeScreen(hub, bar, open)
                 Place.TODO -> TodoScreen(hub, bar, open)
-                Place.NEW -> NewScreen(hub, bar)
+                Place.INBOX -> InboxScreen(hub, bar)
               }
             }
           }

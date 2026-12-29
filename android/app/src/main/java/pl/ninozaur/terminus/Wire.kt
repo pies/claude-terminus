@@ -199,7 +199,7 @@ data class Space(
   val tabs: List<Tab>? = null,
 )
 
-// --- the to-do list and New: internal/todo/page.go ---
+// --- the to-do list and Inbox: internal/todo/page.go ---
 
 @Serializable data class ListInfo(val id: String = "", val project: String? = null, val open: Int = 0)
 @Serializable data class ListPage(val id: String = "", val page: Page = Page())

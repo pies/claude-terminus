@@ -238,7 +238,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	serving := adw.NewPreferencesPage()
 	kept := adw.NewPreferencesGroup()
 	kept.SetTitle("Server")
-	kept.SetDescription("Sessions, To Do and New run in a server on this computer.")
+	kept.SetDescription("Sessions, To Do and Inbox run in a server on this computer.")
 	if row := a.installRow(); row != nil {
 		kept.Add(row)
 	}

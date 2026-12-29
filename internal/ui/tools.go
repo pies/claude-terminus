@@ -11,7 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
-// Tool windows, as in JetBrains' IDEs: To Do, New, an agent and what runs each have a place at the left,
+// Tool windows, as in JetBrains' IDEs: To Do, Inbox, an agent and what runs each have a place at the left,
 // the right or the bottom of the panes, in the first or the second half of that side. A place
 // shows one of them at a time. The bars at the window's edges have an icon for each: a click
 // shows it or hides it, and dragging the icon (or the header) to another part of a bar, or onto

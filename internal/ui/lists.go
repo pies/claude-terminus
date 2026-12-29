@@ -12,7 +12,7 @@ import (
 	"terminus/internal/todo"
 )
 
-// To-do lists (with New), which the server keeps (internal/server/lists.go). The app has a copy of each, and sends what the user does to it.
+// To-do lists (with Inbox), which the server keeps (internal/server/lists.go). The app has a copy of each, and sends what the user does to it.
 
 // farList is one of them. All of it is for the main loop.
 type farList struct {

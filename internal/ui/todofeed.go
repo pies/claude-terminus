@@ -29,7 +29,7 @@ type feedView struct {
 	options      *gtk.Popover // what to show, while it is open
 	serversShown string       // the sources it shows
 	keepExtra    func()
-	head         *gtk.Box // its title and buttons: in the New tool window's header
+	head         *gtk.Box // its title and buttons: in the Inbox tool window's header
 	title        *gtk.Label
 	countBox     *gtk.Box
 	refresh      *gtk.Button
@@ -46,7 +46,7 @@ func (v *todoView) newFeed() *feedView {
 	f := &feedView{open: map[string]bool{}, Box: vbox(0, "todo-feed"), v: v, items: vbox(0, "todo-feed-items"), count: label("", "todo-feed-count"),
 		status: label("", "todo-quiet", "todo-feed-status"), spinner: adw.NewSpinner()}
 	head := hbox(8, "todo-feed-head")
-	f.title = label("New", "heading", "tool-title")
+	f.title = label("Inbox", "heading", "tool-title")
 	head.Append(f.title)
 	f.count.SetVAlign(gtk.AlignCenter) // a small badge, not as tall as the bar
 	f.count.SetTooltipText("New since you last looked. Click: mark them all seen")
@@ -77,7 +77,7 @@ func (v *todoView) newFeed() *feedView {
 	head.Append(f.clearBox)
 	// The search: a field where there is room, else a button with the field in its popover (as To Do's).
 	f.find = gtk.NewSearchEntry()
-	const findTip = "Search in New: titles, details, who and where from"
+	const findTip = "Search in Inbox: titles, details, who and where from"
 	f.findSw = newSearchSwitch(f.find, findTip, 240, gap)
 	f.find.SetTooltipText(findTip)
 	f.find.ConnectSearchChanged(f.update)
@@ -186,7 +186,7 @@ func (f *feedView) update() {
 	f.fillTopics(items, topics)
 }
 
-// feedStatus is the line under New's header: what it does, or did last.
+// feedStatus is the line under Inbox's header: what it does, or did last.
 func feedStatus(at time.Time, looking bool, failed string) string {
 	switch {
 	case looking:
@@ -240,7 +240,7 @@ func (f *feedView) welcome() *gtk.Box {
 	for _, t := range []string{
 		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes (more often at your busy hours) a small session (Haiku) looks at them and sums up here what is new, by topic, what needs you first. It only reads.",
 		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then ↻.",
-		"Click a topic for what is in it. Add it to your list with ＋, star it, or archive it. Hide this part with the 🔔 button at the top.",
+		"Click a topic for what is in it. Add it to your list with ＋, star it, or archive it. Its icon at the edge of the window hides it.",
 	} {
 		l := wrapped(t, "todo-more")
 		l.SetXAlign(0)
@@ -249,7 +249,7 @@ func (f *feedView) welcome() *gtk.Box {
 	return box
 }
 
-// feedSearchField: up to this width New's search is a button, not a field.
+// feedSearchField: up to this width Inbox's search is a button, not a field.
 const feedSearchField = 380
 
 // headParts are what of its header the user may hide.
