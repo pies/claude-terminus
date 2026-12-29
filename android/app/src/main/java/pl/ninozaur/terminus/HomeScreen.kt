@@ -2,6 +2,8 @@ package pl.ninozaur.terminus
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text as MText
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +51,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
+import java.time.OffsetDateTime
 import kotlinx.coroutines.launch
 
 /** A session in the list: a project's tab, or one that is open in none. */
@@ -94,6 +99,10 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
   var showClosed by rememberSaveable { mutableStateOf(false) }
   var menu by remember { mutableStateOf(false) }
   var leaving by remember { mutableStateOf(false) }
+  var query by rememberSaveable { mutableStateOf<String?>(null) } // null: no search
+  var earlier by remember { mutableStateOf<List<Pair<String, Earlier>>?>(null) }
+  LaunchedEffect(query != null, home.connected) { if (query != null && home.connected) earlier = hub.earlier() }
+  BackHandler(query != null) { query = null }
   val turnOn = {
     hub.setNotify(true)
     StayConnected.start(context)
@@ -128,7 +137,8 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
     snackbarHost = { SnackbarHost(snack) },
     topBar = {
       TopAppBar(title = {
-        Column {
+        if (query != null) SearchField(query!!, { query = it }, "Search in all sessions")
+        else Column {
           MText("Terminus")
           val sub = when {
             home.connected -> computer?.name.orEmpty()
@@ -138,6 +148,11 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
           MText(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }, actions = {
+        if (query != null) {
+          IconButton(onClick = { query = null }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
+          return@TopAppBar
+        }
+        IconButton(onClick = { query = "" }) { MIcon(painterResource(R.drawable.ic_search), "Search") }
         IconButton(onClick = { menu = true }) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
         DropdownMenu(menu, { menu = false }) {
           DropdownMenuItem({ MText("Notifications") }, onClick = { setNotify(notify != true) }, trailingIcon = { Switch(notify == true, { setNotify(it) }) })
@@ -151,6 +166,10 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp)) {
       if (!home.connected && home.trouble != null) item("trouble") {
         Banner(home.trouble!!) { TextButton(onClick = { hub.wake() }) { MText("Try Again") } }
+      }
+      query?.let { q ->
+        found(q, all, home, earlier, opening, open) { at, e -> go("earlier/$at/${e.id}") { hub.resume(at, e) } }
+        return@LazyColumn
       }
       update?.let { b ->
         item("update") {
@@ -198,6 +217,35 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
     dismissButton = { TextButton(onClick = { leaving = false }) { MText("Cancel") } },
   )
 }
+
+/** What a search finds: the open sessions, then the earlier ones of all the computers. */
+private fun LazyListScope.found(q: String, all: List<Group>, home: Home, earlier: List<Pair<String, Earlier>>?, opening: String?, open: (Entry) -> Unit, resume: (String, Earlier) -> Unit) {
+  val here = if (q.isBlank()) emptyList() else all.flatMap { g -> g.entries.filter { fits(q, it.title, g.title, it.state?.cwd ?: it.tab?.cwd) } }
+  items(here, { it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
+  val tabs = all.flatMap { it.entries }.flatMap { listOfNotNull(it.tab?.id, it.state?.id) }.toSet()
+  val rest = earlier.orEmpty().filter { (_, e) -> e.id !in tabs && fits(q, e.title, e.cwd) }.take(200)
+  item("earlier") {
+    when {
+      earlier == null -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
+      rest.isNotEmpty() -> Header("Earlier sessions")
+      here.isEmpty() -> MText("Nothing found", Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+  }
+  items(rest, { (at, e) -> "earlier/$at/${e.id}" }) { (at, e) ->
+    LayoutRow(Modifier.fillMaxWidth().clickable { resume(at, e) }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(Modifier.weight(1f)) {
+        MText(e.title.ifEmpty { "Without a name" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val on = if (at == "") null else home.computers.firstOrNull { it.id == at }?.name?.let { "on $it" }
+        MText(listOfNotNull(e.cwd.trimEnd('/').substringAfterLast('/'), ago(e.time), on).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      if (opening == "earlier/$at/${e.id}") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+    }
+  }
+}
+
+private fun ago(time: String): String? = runCatching {
+  DateUtils.getRelativeTimeSpanString(OffsetDateTime.parse(time).toInstant().toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+}.getOrNull()
 
 private fun LazyListScope.group(g: Group, home: Home, opening: String?, open: (Entry) -> Unit, create: (Space) -> Unit) {
   val id = g.space?.id ?: "other"

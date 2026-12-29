@@ -234,7 +234,7 @@ The sessions of hosts are in Running and in Open a Session, and a tab says which
 
 ## On an Android phone
 
-The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. To Do, AWS Vault and Preferences stay on the desktop. It needs Android 10.
+The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. Choose the mode and the model below the prompt, and start it with `/` for a command or `!` for the shell. The search finds open and earlier sessions, or words in a conversation. To Do, AWS Vault and Preferences stay on the desktop. It needs Android 10.
 
 1. Build it and install it over USB: `android/publish.sh --usb`. It needs the Android SDK and Java 21.
 2. On the computer: Preferences > Server, turn on **Let other devices connect** and choose **Pair a Device…**.

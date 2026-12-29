@@ -30,7 +30,7 @@ data class Row(
 
 @Serializable data class Prompt(val key: String? = null, val text: String = "", val images: List<String>? = null)
 @Serializable data class Text(val text: String = "", val time: String? = null, val whole: Boolean = false)
-@Serializable data class Shell(val command: String = "", val out: String? = null, val err: String? = null, val running: Boolean = false)
+@Serializable data class Shell(val command: String = "", val out: String? = null, val err: String? = null, val running: Boolean = false, val hidden: Boolean = false)
 @Serializable data class Note(val text: String = "", val error: Boolean = false, val past: Long = 0)
 
 @Serializable
@@ -97,7 +97,16 @@ data class Update(
   val seq: Long = 0,
   val rows: List<Row>? = null,
   val state: State? = null,
+  val choices: Choices? = null,
 )
+
+/** What can be picked from. */
+@Serializable data class Choices(val commands: List<Command>? = null, val models: List<Model>? = null)
+@Serializable data class Command(val name: String = "", val description: String = "", val argumentHint: String = "")
+@Serializable data class Model(val value: String = "", val resolvedModel: String = "", val displayName: String = "", val description: String = "")
+
+/** A session of the computer, open or not. */
+@Serializable data class Earlier(val id: String = "", val cwd: String = "", val title: String = "", val time: String = "")
 
 @Serializable data class Overview(val sessions: List<State> = emptyList())
 @Serializable data class Past(val rows: List<Row>? = null, val past: Long = 0)
@@ -194,6 +203,7 @@ data class Call(
   val text: String? = null,
   val answers: Map<String, String>? = null,
   val space: JsonObject? = null,
+  val fields: JsonObject? = null,
 )
 
 @Serializable
@@ -208,6 +218,8 @@ data class Reply(
   val notices: Notices? = null,
   val computers: List<Known>? = null,
   val past: Past? = null,
+  val earlier: List<Earlier>? = null,
+  val result: JsonElement? = null,
   val update: Update? = null,
   val app: AppBuild? = null,
   val part: Part? = null,

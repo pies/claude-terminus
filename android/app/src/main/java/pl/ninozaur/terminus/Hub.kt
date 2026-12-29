@@ -9,7 +9,10 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +38,12 @@ data class Home(
   val computers: List<Known> = emptyList(), // the others
   val loaded: Boolean = false, // the lists came at least once
 )
+
+/** The open project whose folder it is, or else that has a session there. */
+fun spaceOf(all: List<Space>, cwd: String): Space? {
+  val open = all.filter { it.project != null && it.closed == 0L }
+  return open.firstOrNull { it.project?.folder?.trimEnd('/') == cwd.trimEnd('/') } ?: open.firstOrNull { s -> s.tabs.orEmpty().any { it.computer.isNullOrEmpty() && it.file.isNullOrEmpty() && it.cwd.trimEnd('/') == cwd.trimEnd('/') } }
+}
 
 /** Which session: on which computer ("": the paired one), its key there. */
 data class SessionRef(val computer: String, val key: String)
@@ -249,7 +258,31 @@ class Hub(private val context: Context) {
     val account = space.project?.account?.ifEmpty { null } ?: default("account")
     val mode = default("mode")
     val r = call("", Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode)))
-    val tab = json.encodeToJsonElement(Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
+    putTab(space, Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
+    return SessionRef("", r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** The sessions of all the computers that can be reached, the latest first. */
+  suspend fun earlier(): List<Pair<String, Earlier>> = coroutineScope {
+    withContext(one) { links.keys.toList() }
+      .map { id -> async { runCatching { call(id, Call("earlier")) }.getOrNull()?.earlier.orEmpty().map { id to it } } }.awaitAll().flatten()
+      .sortedByDescending { runCatching { java.time.OffsetDateTime.parse(it.second.time).toInstant() }.getOrDefault(java.time.Instant.EPOCH) }
+  }
+
+  /** Opens an earlier session, in the project of its folder if there is one. */
+  suspend fun resume(at: String, e: Earlier): SessionRef {
+    val space = if (at == "") spaceOf(_home.value.spaces, e.cwd) else null
+    val default = { name: String -> if (at == "") spacesDefaults?.get(name)?.jsonPrimitive?.content?.ifEmpty { null } else null }
+    val account = space?.project?.account?.ifEmpty { null } ?: default("account")
+    val mode = default("mode")
+    val r = call(at, Call("open", open = Open(id = e.id, resume = true, title = e.title, cwd = e.cwd, account = account, mode = mode)))
+    if (space != null) putTab(space, Tab(key = UUID.randomUUID().toString(), id = e.id, cwd = e.cwd, title = e.title, account = account, mode = mode))
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** Adds a tab to a project, for the desktop app too. */
+  private suspend fun putTab(space: Space, t: Tab) {
+    val tab = json.encodeToJsonElement(t)
     for (again in 0 until 5) {
       val raw = withContext(one) { spaces[space.id] } ?: break
       val tabs = (raw["tabs"] as? JsonArray).orEmpty() + tab
@@ -261,7 +294,6 @@ class Hub(private val context: Context) {
         delay(400)
       }
     }
-    return SessionRef("", r.key ?: throw ServerError("The session did not open"))
   }
 
   /** The conversation of a session, kept up to date until [close]. */

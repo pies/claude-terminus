@@ -55,4 +55,28 @@ class WireTest {
     val edit = json.decodeFromString<JsonObject>("""{"old_string":"a\nb","new_string":"c"}""")
     assertEquals(listOf(listOf("-a", "-b", "+c")), proposed("Edit", edit))
   }
+
+  @Test fun commandsThatFit() {
+    val theirs = listOf(Command("compact"), Command("status", "theirs"), Command("export"), Command("shop:compare"))
+    assertEquals(listOf("compact", "shop:compare"), suggestions("/com", theirs).map { it.name })
+    assertEquals(listOf("status"), suggestions("/STAT", theirs).map { it.name })
+    assertEquals(emptyList<Command>(), suggestions("/export", theirs) + suggestions("/compact now", theirs) + suggestions("a /com", theirs))
+    assertEquals("ls -l", shellCommand("! ls -l"))
+    assertNull(shellCommand("ls!"))
+  }
+
+  @Test fun searches() {
+    val row = json.decodeFromString<Row>("""{"n":1,"tool":{"name":"Bash","input":{"command":"go Test ./..."},"text":"ok"}}""")
+    assertEquals(listOf(true, true, false), listOf("go test", "OK", "fail").map { row.has(it) })
+    assertEquals(listOf(true, false), listOf("cart shop", "cart bank").map { fits(it, "Fix the cart", "/w/shop", null) })
+    val spaces = listOf(Space("a", project = Project("A"), tabs = listOf(Tab("t", cwd = "/w/b"))), Space("b", project = Project("B", folder = "/w/b/")), Space("c", project = Project("C", folder = "/w/c"), closed = 5))
+    assertEquals(listOf("b", null), listOf("/w/b", "/w/c").map { spaceOf(spaces, it)?.id })
+  }
+
+  @Test fun changesNotCommitted() {
+    val a = diffAnswer(json.decodeFromString<JsonObject>("""{"diff":{"stats":{"filesCount":2,"linesAdded":3,"linesRemoved":1},"perFileStats":[{"path":"a.go"},{"path":"b.go","isUntracked":true}],"hunks":[{"path":"a.go","hunks":[{"lines":["+x"]}]}]}}"""))
+    assertEquals("2 files, +3 −1\n\n- new: b.go", a.text)
+    assertEquals("a.go", a.changes.single().path)
+    assertEquals("This folder is not in a git repository.", diffAnswer(json.decodeFromString<JsonObject>("""{"noDiffReason":"no-repository"}""")).text)
+  }
 }

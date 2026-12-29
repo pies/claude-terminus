@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /** A row with a name that stays while the conversation shows. */
 data class Item(val id: String, val row: Row)
@@ -17,6 +18,8 @@ data class Shown(
   val reading: Boolean = false, // and they are being read
   val online: Boolean = false,
   val error: String? = null,
+  val commands: List<Command> = emptyList(), // Claude Code's
+  val models: List<Model> = emptyList(),
 )
 
 /** A session as the server has it: what changed since the number that came last comes as an update. */
@@ -47,7 +50,8 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
       }
       rows[r.n] = Item("$epoch/${r.n}", r)
     }
-    _shown.update { it.copy(items = earlier + rows.values, state = u.state ?: it.state, past = past, online = true, error = null) }
+    _shown.update { it.copy(items = earlier + rows.values, state = u.state ?: it.state, past = past, online = true, error = null,
+      commands = if (u.choices != null) u.choices.commands.orEmpty() else it.commands, models = if (u.choices != null) u.choices.models.orEmpty() else it.models) }
   }
 
   fun offline() = _shown.update { it.copy(online = false, reading = false) }
@@ -79,6 +83,10 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
       hub.call(ref.computer, c.copy(key = ref.key), 20_000)
     }
   }
+
+  /** Asks Claude Code for something. */
+  suspend fun query(what: String, fields: JsonObject? = null): JsonObject? =
+    hub.call(ref.computer, Call("query", key = ref.key, text = what, fields = fields), 90_000).result as? JsonObject
 
   suspend fun does(what: String, request: String? = null, always: Boolean? = null, text: String? = null, answers: Map<String, String>? = null) {
     hub.call(ref.computer, Call(what, key = ref.key, request = request, always = always, text = text, answers = answers))
