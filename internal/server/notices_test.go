@@ -146,3 +146,34 @@ func TestNoticesFromAfar(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 }
+
+// Each device shows the notices of the sessions that were used on it.
+func TestNoticesGoWhereItWasUsed(t *testing.T) {
+	_, path, s := onNetwork(t)
+	const id = "55555555-2222-4222-8222-222222222222"
+	key := ask(t, local(t, path), Call{Do: "open", Open: &Open{ID: id, Setup: Setup{Cwd: "/"}}}).Key
+	h := s.find(key)
+	away := func() bool {
+		h.mu.Lock()
+		h.last = &Notice{Kind: "finished", Body: "Done"}
+		h.tell()
+		h.mu.Unlock()
+		all := s.notices.list().All
+		return len(all) == 1 && all[0].Away
+	}
+	if away() {
+		t.Error("nobody used it: it is this computer's")
+	}
+	h.usedBy(&Call{Do: "start"}, true)
+	if away() {
+		t.Error("that was the app, not the user")
+	}
+	h.usedBy(&Call{Do: "prompt"}, true)
+	if !away() {
+		t.Error("only the phone used it")
+	}
+	h.usedBy(&Call{Do: "prompt"}, false)
+	if away() {
+		t.Error("both used it")
+	}
+}

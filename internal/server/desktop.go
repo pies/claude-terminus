@@ -49,7 +49,7 @@ func (s *Server) showWith(show onDesktop, wait time.Duration, done <-chan struct
 			}
 		}
 		for id, n := range now {
-			if _, ok := there[id]; ok || n.Shown {
+			if _, ok := there[id]; ok || n.Shown || n.Away {
 				continue
 			}
 			g := make(chan struct{})
@@ -92,7 +92,9 @@ func (s *Server) chosen(n Notice, choice, token string) {
 			return
 		}
 		if h := s.find(n.Key); h != nil {
-			if err := h.do(&Call{Do: "allow", Request: n.Request}); err != nil {
+			c := &Call{Do: "allow", Request: n.Request}
+			h.usedBy(c, false)
+			if err := h.do(c); err != nil {
 				slog.Warn("a permission was not given", "error", err)
 			}
 		}

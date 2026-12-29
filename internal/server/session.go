@@ -85,6 +85,7 @@ type Session struct {
 	programNow func() string // which Claude Code is installed
 	last       *Notice       // how its last turn ended, if the user should know
 	noticed    bool          // the notices have one of it
+	used, away bool          // the user did something in it on this computer; on another device
 	watchers   map[chan struct{}]bool
 }
 

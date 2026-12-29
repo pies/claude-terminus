@@ -240,7 +240,7 @@ The app in [`android/`](android) shows your projects and sessions, and what Clau
 2. On the computer: Preferences > Server, turn on **Let other devices connect** and choose **Pair a Device…**.
 3. Scan the code with the app. The phone has to be on the same network, or in the same VPN.
 
-With **Notifications** on, in its menu, the app stays connected in the background and tells you when Claude needs you or has finished. Permissions can be allowed from the notification, once the phone is unlocked.
+With **Notifications** on, in its menu, the app stays connected in the background and tells you when Claude needs you or has finished, in the sessions you used on the phone. Permissions can be allowed from the notification, once the phone is unlocked.
 
 After a change, run `android/publish.sh`: the phone gets the new version from the paired computer and offers **Update**. No cable is needed. So a session on the phone can improve the app it is shown in.
 

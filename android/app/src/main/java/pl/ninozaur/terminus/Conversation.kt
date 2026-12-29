@@ -71,8 +71,11 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
     _shown.update { it.copy(items = earlier + rows.values, past = past, reading = false) }
   }
 
+  private fun use() = hub.use(ref.key, _shown.value.state?.id)
+
   /** Sends a prompt: twice with the same key is still one prompt. */
   suspend fun send(text: String, images: List<String>) {
+    use()
     val prompt = Prompt(UUID.randomUUID().toString(), text, images.ifEmpty { null })
     val c = Call("prompt", key = ref.key, prompt = prompt, media = images.map { "image/jpeg" }.ifEmpty { null })
     try {
@@ -89,6 +92,7 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
     hub.call(ref.computer, Call("query", key = ref.key, text = what, fields = fields), 90_000).result as? JsonObject
 
   suspend fun does(what: String, request: String? = null, always: Boolean? = null, text: String? = null, answers: Map<String, String>? = null) {
+    if (what != "start" && what != "reload") use()
     hub.call(ref.computer, Call(what, key = ref.key, request = request, always = always, text = text, answers = answers))
   }
 }

@@ -70,6 +70,9 @@ func (a *App) concerns(l *link, n *server.Notice) bool {
 	if n.Session == "" {
 		return l.way == nil
 	}
+	if n.Away && l.way == nil { // (to another computer, this app is a device too)
+		return false
+	}
 	for c := range a.conversations() {
 		if c.S.ID == n.Session && c.pane != nil && (c.computer == nil) == (l.way == nil) {
 			return !c.pane.win.IsActive()

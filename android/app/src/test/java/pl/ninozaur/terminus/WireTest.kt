@@ -106,4 +106,9 @@ class WireTest {
     val odd = listOf(m("default", "x"), m("y"))
     assertEquals(odd, latest(odd, null))
   }
+
+  @Test fun noticesOfWhatWasUsedHere() {
+    val all = listOf(Notice("a", session = "1", key = "k1"), Notice("b", session = "2", key = "k2"), Notice("c", session = "3", key = "k3"), Notice("vault"))
+    assertEquals(listOf("a", "b", "vault"), all.filter { Alerts.concerns(it, listOf("1", "k2")) }.map { it.id })
+  }
 }

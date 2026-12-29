@@ -862,6 +862,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		k.s.notices.set("session/"+id, nil)
 		return nil
 	}
+	h.usedBy(c, k.device)
 	return h.do(c)
 }
 

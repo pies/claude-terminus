@@ -43,7 +43,7 @@ object Alerts {
     m.createNotificationChannel(NotificationChannel(CONNECTED, "Connection", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
     hub.scope.launch {
       val here = mutableMapOf<String, Notice>()
-      hub.notices.combine(hub.notify) { n, on -> if (on == true) n else emptyMap() }.collect { all ->
+      combine(hub.notices, hub.notify, hub.used) { n, on, used -> if (on == true) n.mapValues { (_, list) -> list.filter { concerns(it, used) } } else emptyMap() }.collect { all ->
         // A server that can't be reached for a moment keeps what it said.
         val now = all.flatMap { (computer, list) -> list.map { "$computer/${it.id}" to (computer to it) } }.toMap()
         for (id in here.keys - now.keys) {
@@ -68,6 +68,9 @@ object Alerts {
       }
     }
   }
+
+  /** Of the sessions, those that were used on this phone. */
+  fun concerns(n: Notice, used: List<String>) = n.session.isNullOrEmpty() || n.session in used || n.key in used
 
   private fun show(app: App, id: String, computer: String, n: Notice) {
     val b = NotificationCompat.Builder(app, channel(n.kind))
@@ -111,7 +114,7 @@ class AllowReceiver : BroadcastReceiver() {
   }
 }
 
-const val WHY = "Terminus stays connected to your computer, to tell you when Claude needs you or has finished. Android shows a notification for every app that does this."
+const val WHY = "Terminus stays connected to your computer, to tell you when Claude needs you or has finished, in the sessions you used on this phone. Android shows a notification for every app that does this."
 const val HIDE = "Swipe it away to hide it for now. To hide it for good, turn off “Connection” in the settings of Terminus’s notifications. The others still come."
 
 /**

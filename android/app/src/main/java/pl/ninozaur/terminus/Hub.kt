@@ -133,6 +133,7 @@ class Hub(private val context: Context) {
 
     private suspend fun news(r: Reply) = withContext(one) {
       r.update?.let { u -> conversations[SessionRef(id, u.key)]?.take(u) }
+      r.overview?.let { o -> o.sessions.filter { it.key in _used.value && it.id.isNotEmpty() && it.id !in _used.value }.forEach { use(it.id) } } // after /clear
       r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check }), limits = if (o.limits == null) it.limits else it.limits + (id to o.limits)) } }
       r.notices?.let { n -> _notices.update { it + (id to n.all.orEmpty()) } }
       r.spaces?.let { if (id == "") take(it) }
@@ -357,6 +358,21 @@ class Hub(private val context: Context) {
   /** The bytes of the newest build from [at] on. */
   suspend fun updatePart(b: AppBuild, at: Long): ByteArray =
     Base64.decode(call("", Call("phone-app-part", key = b.sha256, past = at), 60_000).part?.data.orEmpty(), Base64.DEFAULT)
+
+  // --- the sessions used here -----------------------------------------------------------
+
+  private val _used = MutableStateFlow(prefs.getString("used", "").orEmpty().split("\n").filter { it.isNotEmpty() })
+  /** The sessions in which the user did something on this phone, the latest last: it shows their notices. */
+  val used: StateFlow<List<String>> = _used
+
+  /** By the key and the ID, as either can change. */
+  @Synchronized fun use(vararg ids: String?) {
+    val new = ids.filter { !it.isNullOrEmpty() }.map { it!! }.distinct()
+    if (_used.value.takeLast(new.size) == new) return
+    val all = ((_used.value - new.toSet()) + new).takeLast(1000)
+    prefs.edit().putString("used", all.joinToString("\n")).apply()
+    _used.value = all
+  }
 
   // --- small settings -----------------------------------------------------------------
 
