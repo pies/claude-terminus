@@ -159,11 +159,11 @@ func TestNoticesHaveAFocus(t *testing.T) {
 		h.mu.Lock()
 		h.last = &Notice{Kind: "finished", Body: "Done"}
 		h.tell()
+		focus := h.state().Focus
 		h.mu.Unlock()
-		if all := s.notices.list().All; len(all) != 1 || all[0].Focus != want {
-			t.Errorf("%+v, not on %q", all, want)
+		if all := s.notices.list().All; len(all) != 1 || all[0].Focus != want || focus != want {
+			t.Errorf("%+v, %q, not on %q", all, focus, want)
 		}
-		eventually(t, "the overview says it", func() bool { return s.states()[0].Focus == want })
 	}
 	is("")
 	ask(t, k, Call{Do: "start", Key: key, From: "phone"})
