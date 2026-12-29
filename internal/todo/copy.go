@@ -63,6 +63,7 @@ var actions = map[string]any{
 	"SetFeedOptions": (*Compiler).SetFeedOptions, "AddFeed": (*Compiler).AddFeed, "AddFeedAll": (*Compiler).AddFeedAll,
 	"StarFeed":    func(t *Compiler, on bool, keys []string) { t.StarFeed(on, keys...) },
 	"DismissFeed": func(t *Compiler, keys []string) { t.DismissFeed(keys...) },
+	"Tick":        (*Compiler).Tick, "Reword": (*Compiler).Reword, "TaskOfFeed": (*Compiler).TaskOfFeed, // from a page
 }
 
 // NewCopy is an empty copy, which Take fills. send takes what the user does, in order.

@@ -83,17 +83,17 @@ func TestSubCounts(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 	// Counted on the whole list: what Show Done Tasks hides still counts.
-	if got := subCounts(openOnly(items)); got["bbbb"] != [2]int{0, 1} {
+	if got := subCounts(todo.OpenOnly(items)); got["bbbb"] != [2]int{0, 1} {
 		t.Errorf("open only: %v", got)
 	}
 }
 
 func TestIsTheme(t *testing.T) {
 	items := todo.Parse("- Shop\n  - Release\n    - Tag\n\n- Loose task\n")
-	if !isTheme(items[0], "") {
+	if !todo.WholeTheme(items[0], "") {
 		t.Error("a heading with tasks")
 	}
-	if isTheme(items[0].Children[0], "Shop") || isTheme(items[1], "") {
+	if todo.WholeTheme(items[0].Children[0], "Shop") || todo.WholeTheme(items[1], "") {
 		t.Error("a task, with steps or loose, is not a theme")
 	}
 }

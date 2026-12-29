@@ -63,7 +63,7 @@ func (v *todoView) taskMenu(row *gtk.Box, x, y float64, it *todo.Item, theme str
 			}
 			item(name, func() {
 				if c.S.Out != nil && !c.closed {
-					c.send(v.brief(it, theme))
+					c.send(v.list.Brief(it, theme))
 					v.app.focus(c)
 				}
 			})
@@ -107,7 +107,7 @@ func (v *todoView) askEvent(it *todo.Item, e todo.Event) {
 				if theme != "" {
 					t = theme + ": " + t
 				}
-				ids, names = append(ids, o.ID), append(names, "After: "+bare(t))
+				ids, names = append(ids, o.ID), append(names, "After: "+todo.Bare(t))
 			}
 			name := theme
 			if o.Depth == 0 && len(o.Children) > 0 {
@@ -344,7 +344,7 @@ func (v *todoView) askSub(it *todo.Item) {
 	}
 	titleF, detailsF := field("Subtask"), field("Details")
 	title, _ := todo.Split(it.Text)
-	d := adw.NewAlertDialog("Add Subtask", "Under “"+capital(bare(title))+"”")
+	d := adw.NewAlertDialog("Add Subtask", "Under “"+capital(todo.Bare(title))+"”")
 	d.SetExtraChild(rows)
 	d.AddResponse("cancel", "Cancel")
 	d.AddResponse("ok", "Add")

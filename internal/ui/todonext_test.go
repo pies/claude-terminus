@@ -24,12 +24,12 @@ const areas = `- Podcasts ^aaaa
 func TestNextSections(t *testing.T) {
 	kinds := map[string]string{"cccc": todo.Judge, "gggg": todo.Later, "iiii": todo.Reply, "dddd": todo.Test}
 	prio := map[string]int{"kkkk": 1}
-	got := nextSections(todo.Parse(areas), kinds, prio, nil, func(id string) (bool, bool) { return id == "jjjj", false })
+	got := todo.NextSections(todo.Parse(areas), kinds, prio, nil, func(id string) (bool, bool) { return id == "jjjj", false })
 	var said []string
 	for _, s := range got {
-		line := s.name + ":"
-		for _, x := range s.tasks {
-			line += " " + x.it.ID + "(" + x.place + ")"
+		line := s.Name + ":"
+		for _, x := range s.Tasks {
+			line += " " + x.It.ID + "(" + x.Place + ")"
 		}
 		said = append(said, line)
 	}
@@ -38,13 +38,13 @@ func TestNextSections(t *testing.T) {
 		t.Errorf("\n%s\n%s", s, want)
 	}
 	// What a task waited for happened: it is on top, whatever its kind.
-	got = nextSections(todo.Parse(areas), map[string]string{"jjjj": todo.Waiting}, nil, map[string]bool{"jjjj": false}, func(id string) (bool, bool) { return false, id == "jjjj" })
-	if got[0].name != "First" || got[0].tasks[0].it.ID != "jjjj" {
+	got = todo.NextSections(todo.Parse(areas), map[string]string{"jjjj": todo.Waiting}, nil, map[string]bool{"jjjj": false}, func(id string) (bool, bool) { return false, id == "jjjj" })
+	if got[0].Name != "First" || got[0].Tasks[0].It.ID != "jjjj" {
 		t.Errorf("%+v", got[0])
 	}
 	// Put back: apart, whatever its priority; an idea stays one.
-	got = nextSections(todo.Parse(areas), kinds, prio, map[string]bool{"kkkk": true, "gggg": true}, func(string) (bool, bool) { return false, false })
-	if n := len(got); got[n-2].name != "Not now" || len(got[n-2].tasks) != 1 || got[n-2].tasks[0].it.ID != "kkkk" || got[n-1].tasks[0].it.ID != "gggg" {
+	got = todo.NextSections(todo.Parse(areas), kinds, prio, map[string]bool{"kkkk": true, "gggg": true}, func(string) (bool, bool) { return false, false })
+	if n := len(got); got[n-2].Name != "Not now" || len(got[n-2].Tasks) != 1 || got[n-2].Tasks[0].It.ID != "kkkk" || got[n-1].Tasks[0].It.ID != "gggg" {
 		t.Errorf("%+v", got)
 	}
 }
@@ -65,13 +65,13 @@ func TestGroupsInList(t *testing.T) {
 	}
 	// A group with nothing open goes with its done tasks.
 	done := todo.Parse("- Shop\n  - Fixes:\n    + one\n  - two\n")
-	if left := openOnly(done); len(left[0].Children) != 1 || left[0].Children[0].Text != "two" {
+	if left := todo.OpenOnly(done); len(left[0].Children) != 1 || left[0].Children[0].Text != "two" {
 		t.Errorf("%+v", left[0].Children)
 	}
 }
 
 func TestGroupsLast(t *testing.T) {
-	got := groupsLast(todo.Parse(areas)[0].Children)
+	got := todo.GroupsLast(todo.Parse(areas)[0].Children)
 	if got[0].ID != "gggg" || got[1].ID != "bbbb" {
 		t.Errorf("%s %s", got[0].ID, got[1].ID)
 	}

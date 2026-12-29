@@ -73,17 +73,17 @@ func TestFeedCards(t *testing.T) {
 		{Key: "6", Topic: "Errors"},
 		{Key: "7", Topic: "gone"},
 	}
-	cards, loose := feedCards(items, map[string]todo.FeedTopic{"Certificates": {Name: "Certificates"}, "Errors": {Name: "Errors"}})
-	if len(loose) != 2 || len(cards) != 2 || cards[0].Name != "Certificates" || len(cards[0].items) != 3 {
+	cards, loose := todo.FeedCards(items, map[string]todo.FeedTopic{"Certificates": {Name: "Certificates"}, "Errors": {Name: "Errors"}})
+	if len(loose) != 2 || len(cards) != 2 || cards[0].Name != "Certificates" || len(cards[0].Items) != 3 {
 		t.Fatalf("%+v %+v", cards, loose)
 	}
-	if p := cards[0].parts; len(p) != 2 || len(p[0].items) != 2 || p[1].items[0].Key != "4" {
+	if p := cards[0].Parts; len(p) != 2 || len(p[0].Items) != 2 || p[1].Items[0].Key != "4" {
 		t.Errorf("%+v", p)
 	}
-	if len(cards[1].parts) != 2 { // things without a part don't go together
-		t.Errorf("%+v", cards[1].parts)
+	if len(cards[1].Parts) != 2 { // things without a part don't go together
+		t.Errorf("%+v", cards[1].Parts)
 	}
-	if m := feedMeta(cards[0].items); m != "Ann · Slack, Email · "+when(at) {
+	if m := feedMeta(cards[0].Items); m != "Ann · Slack, Email · "+when(at) {
 		t.Error(m)
 	}
 }

@@ -1,0 +1,270 @@
+package todo
+
+import (
+	"errors"
+	"slices"
+	"time"
+)
+
+// Page is the list and its feed ready to be shown, for a client that is not made of this code: the
+// phone app. What it doesn't know it says by the tasks' IDs (Tick and the like).
+type Page struct {
+	Open  int                 `json:"open"`
+	Error string              `json:"error,omitempty"`
+	Areas []PagePart          `json:"areas"` // the themes and their groups, in the list's order
+	Next  []PagePart          `json:"next"`  // the same tasks by what's next
+	Tasks map[string]PageTask `json:"tasks"`
+	Feed  PageFeed            `json:"feed"`
+}
+
+// PagePart is a heading with tasks, by their IDs.
+type PagePart struct {
+	Key   string   `json:"key"`
+	Name  string   `json:"name"`
+	Note  string   `json:"note,omitempty"`
+	Depth int      `json:"depth,omitempty"` // of a group in a theme: 1, and more in another group
+	Tasks []string `json:"tasks,omitempty"`
+}
+
+type PageTask struct {
+	Text     string     `json:"text"` // all of it, to be edited
+	Title    string     `json:"title"`
+	Details  string     `json:"details,omitempty"`
+	Place    string     `json:"place,omitempty"`
+	Priority int        `json:"priority,omitempty"`
+	Kind     string     `json:"kind,omitempty"`
+	From     string     `json:"from,omitempty"`
+	FromLink string     `json:"fromLink,omitempty"`
+	Links    []Link     `json:"links,omitempty"`
+	Waits    string     `json:"waits,omitempty"` // for what
+	Ready    bool       `json:"ready,omitempty"` // that happened
+	Note     string     `json:"note,omitempty"`  // what a check of that found
+	NotDone  string     `json:"notDone,omitempty"`
+	Checking bool       `json:"checking,omitempty"`
+	Back     bool       `json:"back,omitempty"` // put back with Not Now
+	Session  string     `json:"session,omitempty"`
+	Steps    []PageStep `json:"steps,omitempty"`
+}
+
+type PageStep struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done,omitempty"`
+	Depth int    `json:"depth,omitempty"`
+}
+
+type PageFeed struct {
+	At      time.Time   `json:"at,omitzero"` // when it last looked
+	Looking bool        `json:"looking,omitempty"`
+	Failed  string      `json:"failed,omitempty"` // "none": there is no source to read; "off": all are turned off
+	Unseen  int         `json:"unseen,omitempty"`
+	Loose   []PageItem  `json:"loose,omitempty"` // not sorted yet
+	Topics  []PageTopic `json:"topics,omitempty"`
+}
+
+type PageTopic struct {
+	Name    string      `json:"name"`
+	Summary string      `json:"summary,omitempty"`
+	Needs   bool        `json:"needs,omitempty"`
+	Parts   []PageLines `json:"parts"`
+}
+
+// PageLines are things that say the same, or one on its own.
+type PageLines struct {
+	Title string     `json:"title,omitempty"`
+	Items []PageItem `json:"items"`
+}
+
+type PageItem struct {
+	FeedItem
+	New bool `json:"new,omitempty"`
+}
+
+// Page shows the open tasks, and the feed.
+func (t *Compiler) Page(now time.Time) *Page {
+	items := Parse(t.Text())
+	p := &Page{Open: OpenCount(items), Error: t.Error, Areas: []PagePart{}, Next: []PagePart{}, Tasks: map[string]PageTask{}}
+	events, prio, kinds, origins, back := t.Events(), t.Priorities(), t.Kinds(), t.Origins(), t.NotNow(now)
+
+	loose := PagePart{Key: "loose"}
+	var walk func(items []*Item, place string, in *PagePart, depth int)
+	walk = func(items []*Item, place string, in *PagePart, depth int) {
+		var ready, rest []string
+		for _, it := range items {
+			if HoldsTasks(it) || it.Done || it.ID == "" {
+				continue
+			}
+			task := t.pageTask(it, place)
+			e, waits := events[it.ID]
+			if waits {
+				task.Waits, task.Ready, task.Note = e.Label(), !e.Waiting(), e.Note
+			}
+			task.Priority, task.Kind, task.Back = prio[it.ID], kinds[it.ID], back[it.ID]
+			task.From, task.FromLink = origins[it.ID].Label(), origins[it.ID].Link
+			p.Tasks[it.ID] = task
+			if task.Ready { // on top, as in the desktop app
+				ready = append(ready, it.ID)
+			} else {
+				rest = append(rest, it.ID)
+			}
+		}
+		in.Tasks = append(ready, rest...)
+		if depth > 0 {
+			p.Areas = append(p.Areas, *in)
+		}
+		for _, it := range items {
+			if HoldsTasks(it) && it.OpenTasks() > 0 {
+				name := it.Name()
+				if place != "" {
+					name = place + ": " + name
+				}
+				walk(it.Children, name, &PagePart{Key: KeyOf(it), Name: Capital(it.Name()), Depth: depth}, depth+1)
+			}
+		}
+	}
+	walk(items, "", &loose, 0)
+	if len(loose.Tasks) > 0 {
+		p.Areas = slices.Insert(p.Areas, 0, loose)
+	}
+	for _, s := range NextSections(OpenOnly(items), kinds, prio, back, func(id string) (bool, bool) {
+		e, ok := events[id]
+		return ok && e.Waiting(), ok && !e.Waiting()
+	}) {
+		part := PagePart{Key: s.Key, Name: s.Name}
+		for _, x := range s.Tasks {
+			if _, ok := p.Tasks[x.It.ID]; ok {
+				part.Tasks = append(part.Tasks, x.It.ID)
+			}
+		}
+		if len(part.Tasks) > 0 {
+			p.Next = append(p.Next, part)
+		}
+	}
+	p.Feed = t.pageFeed()
+	return p
+}
+
+func (t *Compiler) pageTask(it *Item, place string) PageTask {
+	title, details := Split(it.Text)
+	k := PageTask{Text: it.Text, Title: Capital(Bare(title)), Details: Capital(Bare(details)), Place: place, Links: t.Links(it.Text), Checking: t.Checking(it), Session: t.SessionOf(it.ID)}
+	k.NotDone, _ = t.NotDoneWhy(it)
+	var steps func(items []*Item, depth int)
+	steps = func(items []*Item, depth int) {
+		for _, c := range items {
+			title, details := Split(c.Text)
+			if details = Bare(details); details != "" {
+				title += " · " + details
+			}
+			k.Steps = append(k.Steps, PageStep{c.ID, Capital(Bare(title)), c.Done, depth})
+			steps(c.Children, depth+1)
+		}
+	}
+	steps(it.Children, 0)
+	return k
+}
+
+func (t *Compiler) pageFeed() (f PageFeed) {
+	f.At, f.Looking, f.Failed, _ = t.FeedStatus()
+	switch f.Failed {
+	case FeedNoSources:
+		f.Failed = "none"
+	case FeedAllOff:
+		f.Failed = "off"
+	}
+	seen := t.FeedSeen()
+	item := func(it FeedItem) PageItem { return PageItem{it, it.Got.After(seen)} }
+	all := t.Feed()
+	for _, it := range all {
+		if it.Got.After(seen) {
+			f.Unseen++
+		}
+	}
+	cards, loose := FeedCards(all, t.FeedTopics())
+	for _, it := range loose {
+		f.Loose = append(f.Loose, item(it))
+	}
+	for _, c := range cards {
+		tp := PageTopic{Name: c.Name, Summary: c.Summary, Needs: c.Needs}
+		for _, part := range c.Parts {
+			l := PageLines{Title: part.Title}
+			for _, it := range part.Items {
+				l.Items = append(l.Items, item(it))
+			}
+			tp.Parts = append(tp.Parts, l)
+		}
+		f.Topics = append(f.Topics, tp)
+	}
+	return f
+}
+
+// --- what a page's user does ----------------------------------------------------------------
+
+var errGone = errors.New("The task is no longer on the list")
+
+// placeOf is the item with the ID, and what it is under, as the desktop app has it.
+func placeOf(items []*Item, id, place string) (*Item, string) {
+	for _, it := range items {
+		if it.ID == id {
+			return it, place
+		}
+		name := it.Text
+		if HoldsTasks(it) {
+			name = it.Name()
+		}
+		if place != "" {
+			name = place + ": " + name
+		}
+		if f, at := placeOf(it.Children, id, name); f != nil {
+			return f, at
+		}
+	}
+	return nil, ""
+}
+
+// Tick makes a task or a step done, or open again. It is no error if it is that already.
+func (t *Compiler) Tick(id string, done bool) error {
+	it, place := placeOf(Parse(t.Text()), id, "")
+	if it == nil || id == "" {
+		return errGone
+	}
+	if it.Done != done {
+		t.Toggle(it, place)
+	}
+	return nil
+}
+
+// Reword gives a task another text.
+func (t *Compiler) Reword(id, text string) error {
+	if it, _ := placeOf(Parse(t.Text()), id, ""); it == nil || id == "" {
+		return errGone
+	}
+	return t.EditItem(id, text, "", "", t.Origins()[id])
+}
+
+// TaskOfFeed makes one task of the feed's things with these keys.
+func (t *Compiler) TaskOfFeed(title, detail string, keys []string) error {
+	var items []FeedItem
+	for _, it := range t.Feed() {
+		if slices.Contains(keys, it.Key) {
+			items = append(items, it)
+		}
+	}
+	if len(items) == 0 {
+		return errors.New("That is no longer there")
+	}
+	t.AddFeedAll(title, detail, items)
+	return nil
+}
+
+// Work is what a session for a task starts with (WorkText with details, the user's own words), and
+// the session that works on it already.
+func (t *Compiler) Work(id, details string) (text, session string, err error) {
+	it, place := placeOf(Parse(t.Text()), id, "")
+	if it == nil || id == "" {
+		return "", "", errGone
+	}
+	if text = t.WorkText(it, place); details != "" {
+		text = t.Brief(it, place) + "\n\n" + details
+	}
+	return text, t.SessionOf(id), nil
+}

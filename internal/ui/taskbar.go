@@ -104,7 +104,7 @@ func (b *taskBar) update() {
 	b.setting = true
 	b.tick.SetActive(at.it.Done)
 	b.setting = false
-	b.tick.SetVisible(!isTheme(at.it, at.path)) // a theme is done when its tasks are
+	b.tick.SetVisible(!todo.WholeTheme(at.it, at.path)) // a theme is done when its tasks are
 	b.tick.SetTooltipText("Done")
 	if at.it.Done {
 		b.tick.SetTooltipText("Not done after all")
@@ -144,7 +144,7 @@ func findPlaceOf(items []*todo.Item, id string) place {
 				return in
 			}
 			name := it.Text
-			if holdsTasks(it) {
+			if todo.HoldsTasks(it) {
 				name = it.Name()
 			}
 			if in.path != "" {
@@ -167,14 +167,14 @@ func (p place) texts() (theme, title, details string) {
 		in = append(in, i.Name())
 	}
 	theme = strings.Join(in, " › ")
-	if isTheme(p.it, p.path) {
+	if todo.WholeTheme(p.it, p.path) {
 		return theme, p.it.Name(), plural(p.it.OpenTasks(), "open task")
 	}
 	title, details = todo.Split(p.it.Text)
-	if t := bare(title); t != "" {
+	if t := todo.Bare(title); t != "" {
 		title = t
 	}
-	return theme, title, bare(details)
+	return theme, title, todo.Bare(details)
 }
 
 // unfold takes what the item is in out of the folded ones.

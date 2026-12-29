@@ -14,92 +14,19 @@ import (
 
 const (
 	sortNext = "next"
-	notNow   = "notnow" // the section of the tasks put back
 )
 
-// nextSection is a part of the list by what's next.
-type nextSection struct {
-	key, name string
-	tasks     []nextTask
-}
-
-// nextTask is a task (with its steps), and the theme and groups it is in.
-type nextTask struct {
-	it    *todo.Item
-	place string
-}
-
-// nextSections sorts the open tasks into sections: what is urgent or someone waits for, then
-// work, what to judge and test, what waits, what the user put back, and what is for later. Within
-// one, the order stays, by priority.
-func nextSections(items []*todo.Item, kinds map[string]string, prio map[string]int, back map[string]bool, waits func(id string) (waiting, ready bool)) []nextSection {
-	out := []nextSection{{key: "first", name: "First"}, {key: "todo", name: "To do"}, {key: todo.Judge, name: "To judge"}, {key: todo.Test, name: "To test"},
-		{key: todo.Waiting, name: "Waiting"}, {key: notNow, name: "Not now"}, {key: todo.Later, name: "Later"}}
-	section := func(it *todo.Item) int {
-		waiting, ready := waits(it.ID)
-		p := prio[it.ID]
-		switch kind := kinds[it.ID]; {
-		case kind == todo.Later && !ready:
-			return 6
-		case back[it.ID]:
-			return 5
-		case ready, kind == todo.Reply:
-			return 0
-		case waiting, kind == todo.Waiting:
-			return 4
-		case p == 1 || p == 2:
-			return 0
-		case kind == todo.Judge:
-			return 2
-		case kind == todo.Test:
-			return 3
-		}
-		return 1
-	}
-	var walk func(items []*todo.Item, place string)
-	walk = func(items []*todo.Item, place string) {
-		for _, it := range items {
-			if holdsTasks(it) {
-				name := it.Name()
-				if place != "" {
-					name = place + ": " + name
-				}
-				walk(it.Children, name)
-			} else {
-				s := &out[section(it)]
-				s.tasks = append(s.tasks, nextTask{it, place})
-			}
-		}
-	}
-	walk(items, "")
-	rank := func(t nextTask) int {
-		if p := prio[t.it.ID]; p > 0 {
-			return p
-		}
-		return 6
-	}
-	for i := range out {
-		slices.SortStableFunc(out[i].tasks, func(a, b nextTask) int { return rank(a) - rank(b) })
-	}
-	return slices.DeleteFunc(out, func(s nextSection) bool { return len(s.tasks) == 0 })
-}
-
-// holdsTasks is whether an item is a theme or a group, not a task.
-func holdsTasks(it *todo.Item) bool {
-	return it.Group() || it.Depth == 0 && len(it.Children) > 0
-}
-
 // next is a section of the list by what's next. Not now and Later are folded until they are opened.
-func (v *todoView) next(s nextSection) *gtk.Box {
-	key := "next:" + s.key
-	folded := slices.Contains(v.list.State.Collapsed, key) != (s.key == todo.Later || s.key == notNow) && !v.searching()
-	if folded && v.seek != "" && slices.ContainsFunc(s.tasks, func(t nextTask) bool { return t.it.ID == v.seek }) {
+func (v *todoView) next(s todo.NextSection) *gtk.Box {
+	key := "next:" + s.Key
+	folded := slices.Contains(v.list.State.Collapsed, key) != (s.Key == todo.Later || s.Key == todo.NotNowSection) && !v.searching()
+	if folded && v.seek != "" && slices.ContainsFunc(s.Tasks, func(t todo.NextTask) bool { return t.It.ID == v.seek }) {
 		toggleIn(&v.list.State.Collapsed, key) // the task to show is in it
 		v.later(v.list.SaveView)
 		folded = false
 	}
 	box := vbox(0, "todo-theme")
-	top, _ := v.heading(s.name, "", folded, len(s.tasks), func() {
+	top, _ := v.heading(s.Name, "", folded, len(s.Tasks), func() {
 		toggleIn(&v.list.State.Collapsed, key)
 		v.later(v.list.SaveView)
 	})
@@ -107,11 +34,11 @@ func (v *todoView) next(s nextSection) *gtk.Box {
 	if folded {
 		return box
 	}
-	v.section = s.key
+	v.section = s.Key
 	defer func() { v.section = "" }()
-	for _, t := range s.tasks {
-		v.place = t.place
-		v.rows(box, t.it, t.place, 0, false)
+	for _, t := range s.Tasks {
+		v.place = t.Place
+		v.rows(box, t.It, t.Place, 0, false)
 		v.place = ""
 	}
 	return box
@@ -136,7 +63,7 @@ func (v *todoView) notNowButton(it *todo.Item) *gtk.Button {
 		return nil
 	}
 	text, tip, on := "Not now", "Put it back until tomorrow morning: it goes to Not now, further down", true
-	if v.section == notNow {
+	if v.section == todo.NotNowSection {
 		text, tip, on = "Now", "Take it up again", false
 	}
 	b := gtk.NewButtonWithLabel(text)
@@ -181,11 +108,11 @@ func (v *todoView) staleCard(tasks []*todo.Item) *gtk.Box {
 	for _, it := range tasks {
 		title, details := todo.Split(it.Text)
 		b := gtk.NewCheckButton()
-		l := wrapped(capital(bare(title)))
+		l := wrapped(capital(todo.Bare(title)))
 		b.SetChild(l)
 		b.SetActive(v.keepStale[it.ID])
 		keep[it.ID] = b.Active()
-		b.SetTooltipText(capital(bare(details)))
+		b.SetTooltipText(capital(todo.Bare(details)))
 		b.ConnectToggled(func() {
 			keep[it.ID] = b.Active()
 			v.keepStale[it.ID] = b.Active()

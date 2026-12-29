@@ -234,7 +234,9 @@ The sessions of hosts are in Running and in Open a Session, and a tab says which
 
 ## On an Android phone
 
-The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. The menu at the top has the mode, the model, your usage limits and your previous prompts. Pinch a conversation to change its text size. Start a prompt with `/` for a command or `!` for the shell. The search finds open and earlier sessions, or words in a conversation. To Do, AWS Vault and Preferences stay on the desktop. It needs Android 10.
+The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. The menu at the top has the mode, the model, your usage limits and your previous prompts. Pinch a conversation to change its text size. Start a prompt with `/` for a command or `!` for the shell. The search finds open and earlier sessions, or words in a conversation. AWS Vault and Preferences stay on the desktop. It needs Android 10.
+
+The tabs at the bottom are Sessions, To-do and New. In To-do, tick, add and edit tasks, by area or by what's next. Tap one for its steps and links, and to start a session for it or open the one it has. In New, tap a topic to see what is in it. Star it, archive it, or make a task of it. What you have seen there no longer counts as new, on the desktop too. Updates of the list, Claude's questions about it, and New's sources stay on the desktop.
 
 1. Build it and install it over USB: `android/publish.sh --usb`. It needs the Android SDK and Java 21.
 2. On the computer: Preferences > Server, turn on **Let other devices connect** and choose **Pair a Device…**.

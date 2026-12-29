@@ -23,7 +23,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -53,6 +55,9 @@ fun focused(was: List<String>, all: List<State>, me: String): List<String> {
   return (was - told.filter { it.focus != me }.map { it.id }.toSet() + (here - was.toSet())).takeLast(1000)
 }
 
+/** The to-do list that shows, with New; [all] are those that can be picked. */
+data class Lists(val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
+
 /** Which session: on which computer ("": the paired one), its key there. */
 data class SessionRef(val computer: String, val key: String)
 
@@ -74,6 +79,10 @@ class Hub(private val context: Context) {
   private val _update = MutableStateFlow<AppBuild?>(null)
   /** A newer build of this app that the computer has. */
   val update: StateFlow<AppBuild?> = _update
+
+  private val _lists = MutableStateFlow(Lists())
+  val lists: StateFlow<Lists> = _lists
+  private var showLists = false
 
   private val links = mutableMapOf<String, Link>()
   private val spaces = linkedMapOf<String, JsonObject>()
@@ -131,6 +140,7 @@ class Hub(private val context: Context) {
         _home.update { it.copy(connected = true, trouble = null) }
         runCatching { k.call(Call("notices")) }
         checkUpdate()
+        if (showLists) scope.launch { watchList() }
         runCatching { k.call(Call("computers")).computers.orEmpty() }.getOrNull()?.let { behind(it) }
       } else {
         runCatching { k.call(Call("notices")) }
@@ -144,6 +154,7 @@ class Hub(private val context: Context) {
       r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check }), limits = if (o.limits == null) it.limits else it.limits + (id to o.limits)) } }
       r.notices?.let { n -> _notices.update { it + (id to n.all.orEmpty()) } }
       r.spaces?.let { if (id == "") take(it) }
+      r.page?.let { p -> if (id == "") _lists.update { if (it.id == p.id) it.copy(page = p.page, error = null) else it } }
     }
   }
 
@@ -241,6 +252,8 @@ class Hub(private val context: Context) {
     _home.value = Home()
     _notices.value = emptyMap()
     _update.value = null
+    _lists.value = Lists()
+    prefs.edit().remove("list").apply()
   }
 
   private fun link(computer: String): Connection = links[computer]?.k ?: throw Lost()
@@ -261,13 +274,12 @@ class Hub(private val context: Context) {
   }
 
   /** Starts a session in a project, and puts its tab there for the desktop app too. */
-  suspend fun create(space: Space, folder: String): SessionRef {
-    val id = UUID.randomUUID().toString()
+  suspend fun create(space: Space?, folder: String, id: String = UUID.randomUUID().toString(), list: String? = null): SessionRef {
     val default = { name: String -> spacesDefaults?.get(name)?.jsonPrimitive?.content?.ifEmpty { null } }
-    val account = space.project?.account?.ifEmpty { null } ?: default("account")
+    val account = space?.project?.account?.ifEmpty { null } ?: default("account")
     val mode = default("mode")
-    val r = call("", Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode)))
-    putTab(space, Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
+    val r = call("", Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode, list = list)))
+    if (space != null) putTab(space, Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
     return SessionRef("", r.key ?: throw ServerError("The session did not open"))
   }
 
@@ -353,6 +365,69 @@ class Hub(private val context: Context) {
     }
   }
 
+  // --- the to-do list and New ------------------------------------------------------------
+
+  /** The list is kept up to date while the app shows. */
+  fun showLists(on: Boolean) = scope.launch {
+    if (showLists == on) return@launch
+    showLists = on
+    if (on) watchList() else _lists.value.id?.let { id -> runCatching { call("", Call("unlist", key = id)) } }
+  }
+
+  fun pickList(id: String) = scope.launch {
+    val was = _lists.value.id
+    if (was == id) return@launch
+    prefs.edit().putString("list", id).apply()
+    if (was != null) runCatching { call("", Call("unlist", key = was)) }
+    watchList()
+  }
+
+  private suspend fun watchList() {
+    try {
+      val all = call("", Call("lists")).lists.orEmpty()
+      val want = prefs.getString("list", null)
+      val l = all.firstOrNull { it.id == want } ?: all.firstOrNull { it.project.isNullOrEmpty() } ?: all.firstOrNull()
+      _lists.update { it.copy(all = all, id = l?.id, page = it.page.takeIf { _ -> it.id == l?.id }, error = if (l == null) "${_computer.value?.name} keeps no to-do list yet" else null) }
+      if (l != null) call("", Call("list-page", key = l.id))
+    } catch (e: ServerError) {
+      val old = e.message.orEmpty().let { it.startsWith("Unknown call") || it == "The session is not open" } // what a server says to a call it doesn't know
+      _lists.update { it.copy(error = if (old) "Terminus on ${_computer.value?.name} is older than this app. This shows once its server has restarted, which it does by itself when no session works" else e.message) }
+    } catch (_: java.io.IOException) { // again with the next connection
+    }
+  }
+
+  /** Does something to the list; what comes of it is there when this returns. */
+  suspend fun list(what: String, vararg args: JsonElement) {
+    val id = _lists.value.id ?: throw Lost()
+    call("", Call("list-do", key = id, action = Action(what, args.toList())))
+  }
+
+  /** The user has looked at New, and left it: what is there now isn't new any more. */
+  fun seen() = scope.launch {
+    if ((_lists.value.page?.feed?.unseen ?: 0) > 0) runCatching { list("SeeFeed") }
+  }
+
+  /** Opens the session that works on a task, or starts one and tells it what to do. */
+  suspend fun work(task: String, details: String): SessionRef {
+    val list = _lists.value
+    val id = list.id ?: throw Lost()
+    val was = list.page?.tasks?.get(task)?.session?.ifEmpty { null }
+    if (was != null) {
+      _home.value.sessions.forEach { (at, all) -> all.firstOrNull { it.id == was || it.key == was }?.let { return SessionRef(at, it.key) } }
+    }
+    val w = call("", Call("list-work", key = id, request = task, text = details)).work ?: throw ServerError("The task was not found")
+    if (!w.session.isNullOrEmpty()) return resume("", Earlier(w.session, w.cwd, w.title.orEmpty()))
+    if (was != null) earlier().firstOrNull { it.second.id == was }?.let { (at, e) -> return resume(at, e) } // on another computer
+    val spaces = _home.value.spaces
+    val project = list.all.firstOrNull { it.id == id }?.project?.ifEmpty { null }
+    val space = spaces.firstOrNull { project != null && it.project?.name == project && it.closed == 0L } ?: spaceOf(spaces, w.cwd)
+    val session = UUID.randomUUID().toString()
+    val ref = create(space, w.cwd, session, id)
+    list("LinkSession", JsonPrimitive(task), JsonPrimitive(session))
+    call("", Call("prompt", key = ref.key, prompt = Prompt(UUID.randomUUID().toString(), w.text)))
+    return ref
+  }
+
   // --- this app's own updates ---------------------------------------------------------
 
   fun checkUpdate() = scope.launch {
@@ -387,6 +462,15 @@ class Hub(private val context: Context) {
   private val _notify = MutableStateFlow(if (prefs.contains("notify")) prefs.getBoolean("notify", false) else null)
   /** Stay connected for notifications; null: the user wasn't asked yet. */
   val notify: StateFlow<Boolean?> = _notify
+
+  private val _byNext = MutableStateFlow(prefs.getBoolean("byNext", false))
+  /** The to-do list by what's next, not by area. */
+  val byNext: StateFlow<Boolean> = _byNext
+
+  fun setByNext(on: Boolean) {
+    prefs.edit().putBoolean("byNext", on).apply()
+    _byNext.value = on
+  }
 
   private val _zoom = MutableStateFlow(prefs.getFloat("zoom", 1f))
   /** The size of a conversation's text, beside what is set in Android. */

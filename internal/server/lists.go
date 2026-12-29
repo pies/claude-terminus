@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -60,6 +61,21 @@ type ListNews struct {
 	Parts todo.Parts `json:"parts,omitempty"`
 }
 
+// ListPage is a list ready to be shown (todo.Page), all of it at each change.
+type ListPage struct {
+	ID   string     `json:"id"`
+	Page *todo.Page `json:"page"`
+}
+
+// ListWork is for a session that is to work on a task: what it is told, and where it works. If one
+// did already and is on this computer, it is that one's.
+type ListWork struct {
+	Text    string `json:"text"`
+	Cwd     string `json:"cwd"`
+	Session string `json:"session,omitempty"`
+	Title   string `json:"title,omitempty"`
+}
+
 const (
 	lookEvery  = 30 * time.Second
 	listUnused = 10 * time.Minute // then a list goes whose project was closed
@@ -94,6 +110,7 @@ type listWatcher struct {
 	k    *conn
 	news chan struct{}
 	stop chan struct{}
+	page bool       // it gets the page, not the parts
 	mu   sync.Mutex // one push at a time: the parts have to come in order
 	has  map[string][32]byte
 }
@@ -482,6 +499,9 @@ func (w *listWatcher) wake() {
 func (w *listWatcher) push() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.page {
+		return w.pushPage()
+	}
 	news := ListNews{ID: w.l.id}
 	var err error
 	if !w.l.ask(func() {
@@ -504,6 +524,22 @@ func (w *listWatcher) push() error {
 		err = w.k.send(Reply{List: &news})
 	}
 	return err
+}
+
+func (w *listWatcher) pushPage() error {
+	var page *todo.Page
+	if !w.l.ask(func() { page = w.l.t.Page(time.Now()) }) {
+		return errors.New("The list is no longer kept here")
+	}
+	data, err := json.Marshal(page)
+	if err != nil {
+		return err
+	}
+	if sum := sha256.Sum256(data); sum != w.has["page"] {
+		w.has["page"] = sum
+		return w.k.send(Reply{Page: &ListPage{w.l.id, page}})
+	}
+	return nil
 }
 
 func (w *listWatcher) run() {
@@ -564,7 +600,30 @@ func (k *conn) listCall(c *Call, r *Reply) error {
 	switch c.Do {
 	case "list":
 		r.Key = l.id
-		k.watchList(l)
+		k.watchList(l, false)
+	case "list-page":
+		r.Key = l.id
+		k.watchList(l, true)
+	case "list-work":
+		w := &ListWork{}
+		var err error
+		if !l.ask(func() {
+			w.Text, w.Session, err = l.t.Work(c.Request, c.Text)
+			w.Cwd = cmp.Or(l.t.Folder, claude.Home)
+		}) {
+			return errors.New("The list is no longer kept here")
+		}
+		path := ""
+		if w.Session != "" {
+			path = claude.FindTranscript(w.Session)
+		}
+		if w.Session = ""; path != "" {
+			if i, err := claude.ReadInfo(path); err == nil && claude.IsDir(i.Cwd) {
+				w.Session, w.Cwd, w.Title = i.ID, i.Cwd, i.DisplayTitle()
+			}
+		}
+		r.Work = w
+		return err
 	case "list-do":
 		if c.Action == nil {
 			return errors.New("Nothing to do to the list")
@@ -590,8 +649,8 @@ func (k *conn) listWatcher(l *list) *listWatcher {
 }
 
 // watchList sends the client the list from now on: all of it first, also if it has it already.
-func (k *conn) watchList(l *list) {
-	w := &listWatcher{l: l, k: k, news: make(chan struct{}, 1), stop: make(chan struct{}), has: map[string][32]byte{}}
+func (k *conn) watchList(l *list, page bool) {
+	w := &listWatcher{l: l, k: k, page: page, news: make(chan struct{}, 1), stop: make(chan struct{}), has: map[string][32]byte{}}
 	k.listMu.Lock()
 	defer k.listMu.Unlock()
 	if k.gone {

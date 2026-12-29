@@ -63,6 +63,10 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 				onNews(nil, r.Overview)
 				continue
 			}
+			if r.Page != nil {
+				onNews(&Update{Page: r.Page}, nil)
+				continue
+			}
 			if r.List != nil {
 				onNews(&Update{List: r.List}, nil)
 				continue

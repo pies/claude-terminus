@@ -84,7 +84,7 @@ func (c *Conversation) work(t *taskDrag) bool {
 	if t == nil || c.closed {
 		return false
 	}
-	text := t.from.workText(t.it, t.theme)
+	text := t.from.list.WorkText(t.it, t.theme)
 	if t.it.ID != "" {
 		t.from.list.LinkSession(t.it.ID, c.S.ID)
 		c.todoList = t.from.list.Target

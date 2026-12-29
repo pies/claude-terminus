@@ -37,6 +37,29 @@ class WireTest {
     assertEquals(listOf("c"), g[1].entries.map { it.state?.key })
   }
 
+  @Test fun aPageOfTheList() {
+    val p = json.decodeFromString<Reply>("""{"page":{"id":"l","page":{"open":2,"areas":[{"key":"a","name":"Shop","tasks":["x"]},{"key":"b","name":"Web","depth":1,"tasks":["y"]}],"next":[{"key":"first","name":"First","tasks":["y"]}],
+      "tasks":{"x":{"text":"Fix it","title":"Fix it","place":"Shop","kind":"judge","steps":[{"id":"s","title":"One","done":true},{"id":"t","title":"Two"}]},"y":{"text":"Ask Ann","title":"Ask Ann","place":"Shop: Web","links":[{"name":"SHOP-1","url":"https://x.test"}]}},
+      "feed":{"unseen":1,"loose":[{"key":"1","source":"Email","title":"Hello","at":"2026-12-30T09:05:00Z","new":true}],"topics":[{"name":"Prices","summary":"Ann asks","needs":true,"parts":[{"items":[{"key":"2","title":"Prices?","who":"Ann","source":"Slack"}]}]}]}}}}""").page!!.page
+    assertEquals(listOf("Shop", "Web"), parts(p, false, "").map { it.name })
+    assertEquals(listOf("Web"), parts(p, false, "ann").map { it.name })
+    assertEquals("To judge · 1/2 steps", taskMeta(p.tasks["x"]!!, false))
+    assertEquals("Shop › Web · SHOP-1", taskMeta(p.tasks["y"]!!, true))
+    assertEquals("Ann · Slack", feedMeta(p.feed.topics[0].items))
+    assertEquals(0, found(p.feed, "", setOf("2")).topics.size)
+    assertEquals(1, found(p.feed, "prices", emptySet()).topics.size)
+    assertEquals(0, found(p.feed, "prices", emptySet()).loose.size)
+  }
+
+  @Test fun shortTimes() {
+    val day = java.time.LocalDate.of(2026, 12, 30)
+    val utc = java.time.ZoneId.of("UTC")
+    assertEquals("09:05", shortTime("2026-12-30T09:05:00Z", day, utc))
+    assertEquals("28 Nov", shortTime("2026-11-28T09:05:00Z", day, utc).replace("lis", "Nov"))
+    assertEquals("", shortTime(null, day, utc))
+    assertEquals("", shortTime("0001-01-01T00:00:00Z", day, utc))
+  }
+
   @Test fun answersNeedOneForEachQuestion() {
     val input = json.decodeFromString<JsonObject>("""{"questions":[{"question":"Which?","options":[{"label":"A","description":"x"},{"label":"B"}],"multiSelect":true},{"question":"When?","options":[{"label":"Now"}]}]}""")
     val q = questions(input)

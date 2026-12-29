@@ -579,7 +579,7 @@ func (k *conn) slow(c *Call) bool {
 			}
 			k.answer(c, r, nil)
 		}()
-	case "lists", "list", "list-do", "list-history":
+	case "lists", "list", "list-page", "list-work", "list-do", "list-history":
 		go func() {
 			var r Reply
 			err := k.listCall(c, &r)

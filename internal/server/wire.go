@@ -136,6 +136,7 @@ type Update struct {
 
 	// Or one of these is set, and nothing else:
 	List    *ListNews    `json:"-"` // news of a to-do list
+	Page    *ListPage    `json:"-"` // or all of it, ready to be shown
 	Spaces  *Workspace   `json:"-"` // of the projects
 	Notices *Notices     `json:"-"` // all there are now
 	Claude  *ClaudeCodes `json:"-"`
@@ -300,6 +301,8 @@ type Reply struct {
 	Update    json.RawMessage    `json:"update,omitempty"`
 	List      *ListNews          `json:"list,omitempty"` // news, after "list"
 	Lists     []ListInfo         `json:"lists,omitempty"`
+	Page      *ListPage          `json:"page,omitempty"` // news, after "list-page"
+	Work      *ListWork          `json:"work,omitempty"` // list-work
 	Sharing   []Sharing          `json:"sharing,omitempty"`
 	Preview   *SharePreview      `json:"preview,omitempty"` // share
 	Shared    *SharedReply       `json:"shared,omitempty"`

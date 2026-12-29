@@ -199,6 +199,76 @@ data class Space(
   val tabs: List<Tab>? = null,
 )
 
+// --- the to-do list and New: internal/todo/page.go ---
+
+@Serializable data class ListInfo(val id: String = "", val project: String? = null, val open: Int = 0)
+@Serializable data class ListPage(val id: String = "", val page: Page = Page())
+@Serializable data class ListWork(val text: String = "", val cwd: String = "", val session: String? = null, val title: String? = null)
+@Serializable data class Action(val `do`: String, val args: List<JsonElement> = emptyList())
+
+@Serializable
+data class Page(
+  val open: Int = 0,
+  val error: String? = null,
+  val areas: List<PagePart> = emptyList(),
+  val next: List<PagePart> = emptyList(),
+  val tasks: Map<String, PageTask> = emptyMap(),
+  val feed: Feed = Feed(),
+)
+
+@Serializable data class PagePart(val key: String = "", val name: String = "", val depth: Int = 0, val tasks: List<String> = emptyList())
+
+@Serializable
+data class PageTask(
+  val text: String = "",
+  val title: String = "",
+  val details: String? = null,
+  val place: String? = null,
+  val priority: Int = 0,
+  val kind: String? = null,
+  val from: String? = null,
+  val fromLink: String? = null,
+  val links: List<TaskLink>? = null,
+  val waits: String? = null,
+  val ready: Boolean = false,
+  val note: String? = null,
+  val notDone: String? = null,
+  val checking: Boolean = false,
+  val back: Boolean = false,
+  val session: String? = null,
+  val steps: List<TaskStep>? = null,
+)
+
+@Serializable data class TaskLink(val name: String = "", val url: String? = null, val about: String? = null, val state: String? = null)
+@Serializable data class TaskStep(val id: String = "", val title: String = "", val done: Boolean = false, val depth: Int = 0)
+
+@Serializable
+data class Feed(
+  val at: String? = null,
+  val looking: Boolean = false,
+  val failed: String? = null,
+  val unseen: Int = 0,
+  val loose: List<FeedItem> = emptyList(),
+  val topics: List<Topic> = emptyList(),
+)
+
+@Serializable data class Topic(val name: String = "", val summary: String? = null, val needs: Boolean = false, val parts: List<Lines> = emptyList()) {
+  val items get() = parts.flatMap { it.items }
+}
+@Serializable data class Lines(val title: String? = null, val items: List<FeedItem> = emptyList())
+@Serializable
+data class FeedItem(
+  val key: String = "",
+  val source: String = "",
+  val title: String = "",
+  val detail: String = "",
+  val who: String = "",
+  val link: String = "",
+  val at: String? = null,
+  val star: Boolean = false,
+  val new: Boolean = false,
+)
+
 @Serializable data class Auth(val device: String? = null, val token: String? = null, val code: String? = null, val name: String? = null)
 
 @Serializable
@@ -214,6 +284,7 @@ data class Open(
   val model: String? = null,
   val effort: String? = null,
   val dirs: List<String>? = null,
+  val list: String? = null, // whose tools it gets
 )
 
 @Serializable
@@ -237,6 +308,7 @@ data class Call(
   val space: JsonObject? = null,
   val fields: JsonObject? = null,
   val from: String? = null,
+  val action: Action? = null,
 )
 
 @Serializable
@@ -255,6 +327,9 @@ data class Reply(
   val result: JsonElement? = null,
   val update: Update? = null,
   val app: AppBuild? = null,
+  val lists: List<ListInfo>? = null,
+  val page: ListPage? = null,
+  val work: ListWork? = null,
   val part: Part? = null,
 )
 

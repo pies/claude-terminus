@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text as MText
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           val computer by hub.computer.collectAsStateWithLifecycle()
           var at by rememberSaveable { mutableStateOf<List<String>?>(null) } // the session that shows: computer, key
+          var place by rememberSaveable { mutableStateOf(Place.SESSIONS) }
           val scope = rememberCoroutineScope()
           var busy by remember { mutableStateOf(false) }
           var error by remember { mutableStateOf<String?>(null) }
@@ -78,7 +81,24 @@ class MainActivity : ComponentActivity() {
               BackHandler { at = null }
               SessionScreen(hub, shown) { at = null }
             }
-            else -> HomeScreen(hub) { at = listOf(it.computer, it.key) }
+            else -> {
+              LifecycleStartEffect(Unit) {
+                hub.showLists(true)
+                onStopOrDispose { hub.showLists(false) }
+              }
+              val go = { to: Place ->
+                if (place == Place.NEW && to != Place.NEW) hub.seen()
+                place = to
+              }
+              BackHandler(place != Place.SESSIONS) { go(Place.SESSIONS) }
+              val bar = @Composable { PlaceBar(hub, place, go) }
+              val open = { ref: SessionRef -> at = listOf(ref.computer, ref.key) }
+              when (place) {
+                Place.SESSIONS -> HomeScreen(hub, bar, open)
+                Place.TODO -> TodoScreen(hub, bar, open)
+                Place.NEW -> NewScreen(hub, bar)
+              }
+            }
           }
           if (connection) AlertDialog(
             onDismissRequest = { connection = false },

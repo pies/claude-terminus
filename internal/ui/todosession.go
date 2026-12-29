@@ -161,7 +161,7 @@ func rankBest(items []*todo.Item, score func(*todo.Item) float64, ascending, ste
 		own := score(it)
 		c := *it
 		var sub float64
-		c.Children, sub = rankBest(it.Children, score, ascending, !holdsTasks(it))
+		c.Children, sub = rankBest(it.Children, score, ascending, !todo.HoldsTasks(it))
 		r := ranked{&c, own}
 		if len(c.Children) > 0 { // a theme ranks by its tasks, not by its own line
 			r.best = sub

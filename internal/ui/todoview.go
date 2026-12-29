@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
@@ -474,7 +472,7 @@ func (v *todoView) render() {
 	}
 	v.stamp()
 	if t.State.HideDone {
-		items = openOnly(items)
+		items = todo.OpenOnly(items)
 	}
 	items = v.sorted(withOthers(items))
 	// The task of the tab that shows is marked.
@@ -528,11 +526,11 @@ func (v *todoView) render() {
 	if v.byNext() {
 		groups = nil
 		events, prio := t.Events(), t.Priorities()
-		for _, s := range nextSections(items, v.kinds, prio, back, func(id string) (bool, bool) {
+		for _, s := range todo.NextSections(items, v.kinds, prio, back, func(id string) (bool, bool) {
 			e, ok := events[id]
 			return ok && e.Waiting(), ok && !e.Waiting()
 		}) {
-			parts = append(parts, part{v.next(s), s.name, len(s.tasks)})
+			parts = append(parts, part{v.next(s), s.Name, len(s.Tasks)})
 		}
 	}
 	for _, g := range groups {
@@ -736,7 +734,7 @@ func (v *todoView) filter(items []*todo.Item, path string, terms []string, origi
 	for _, it := range items {
 		path := path + " " + it.Text
 		for _, k := range todo.Key.FindAllString(it.Text, -1) {
-			if i := v.issue(k); i != nil {
+			if i := v.list.Issue(k); i != nil {
 				path += " " + i.Summary
 			}
 		}
@@ -755,7 +753,7 @@ func (v *todoView) filter(items []*todo.Item, path string, terms []string, origi
 // laterCount is how many open tasks are for later.
 func laterCount(items []*todo.Item, kinds map[string]string) (n int) {
 	for _, it := range items {
-		if holdsTasks(it) {
+		if todo.HoldsTasks(it) {
 			n += laterCount(it.Children, kinds)
 		} else if !it.Done && kinds[it.ID] == todo.Later {
 			n++
@@ -778,26 +776,6 @@ func subCounts(items []*todo.Item) map[string][2]int {
 	}
 	walk(items)
 	return out
-}
-
-// openOnly leaves out done items, and themes and groups that have nothing open.
-func openOnly(items []*todo.Item) (out []*todo.Item) {
-	for _, it := range items {
-		if it.Done || holdsTasks(it) && it.OpenTasks() == 0 {
-			continue
-		}
-		c := *it
-		c.Children = openOnly(it.Children)
-		out = append(out, &c)
-	}
-	return out
-}
-
-func (v *todoView) issue(key string) *todo.Issue {
-	if i := slices.IndexFunc(v.list.Issues, func(i todo.Issue) bool { return i.Key == key }); i >= 0 {
-		return &v.list.Issues[i]
-	}
-	return nil
 }
 
 // --- the navigation --------------------------------------------------------------------
@@ -864,17 +842,7 @@ func (v *todoView) showPlace() {
 
 // --- themes and tasks ------------------------------------------------------------------
 
-// capital starts a theme with a capital letter, unless its first word is not a plain lowercase
-// word: a name written otherwise ("iPhone"), or a file or a site ("go.mod", "ninozaur.com").
-func capital(name string) string {
-	word, _, _ := strings.Cut(name, " ")
-	word = strings.TrimRight(word, ":,")
-	if word == "" || strings.IndexFunc(word, func(r rune) bool { return !unicode.IsLower(r) && r != '-' }) >= 0 {
-		return name
-	}
-	r, n := utf8.DecodeRuneInString(name)
-	return string(unicode.ToUpper(r)) + name[n:]
-}
+var capital = todo.Capital
 
 // doubleClick is how soon a second click makes a double click.
 func doubleClick() time.Duration {

@@ -15,47 +15,6 @@ import (
 // New as something to catch up from: a card for each topic says what happened in it. A click
 // opens it: its parts, where things that say the same are one line, which opens too.
 
-type feedCard struct {
-	todo.FeedTopic
-	items []todo.FeedItem
-	parts []feedPart
-}
-
-type feedPart struct {
-	title string // "" for a thing on its own
-	items []todo.FeedItem
-}
-
-// feedCards are the topics of these things, in their order (the starred, then the newest
-// first), and the things that aren't sorted.
-func feedCards(items []todo.FeedItem, topics map[string]todo.FeedTopic) (cards []*feedCard, loose []todo.FeedItem) {
-	by := map[string]*feedCard{}
-	for _, it := range items {
-		tp, ok := topics[it.Topic]
-		if !ok {
-			loose = append(loose, it)
-			continue
-		}
-		c := by[it.Topic]
-		if c == nil {
-			c = &feedCard{FeedTopic: tp}
-			by[it.Topic] = c
-			cards = append(cards, c)
-		}
-		c.items = append(c.items, it)
-		i := -1
-		if it.Part != "" {
-			i = slices.IndexFunc(c.parts, func(p feedPart) bool { return p.title == it.Part })
-		}
-		if i < 0 {
-			c.parts = append(c.parts, feedPart{title: it.Part})
-			i = len(c.parts) - 1
-		}
-		c.parts[i].items = append(c.parts[i].items, it)
-	}
-	return cards, loose
-}
-
 // feedMeta is who and where things are from, and when the newest came.
 func feedMeta(items []todo.FeedItem) string {
 	var who, from []string
@@ -85,7 +44,7 @@ func feedMeta(items []todo.FeedItem) string {
 
 // fillTopics shows the cards, what needs the user first.
 func (f *feedView) fillTopics(items []todo.FeedItem, topics map[string]todo.FeedTopic) {
-	cards, loose := feedCards(items, topics)
+	cards, loose := todo.FeedCards(items, topics)
 	section := func(title string) {
 		if len(cards) > 0 { // else it is a plain list: nothing was sorted yet
 			f.items.Append(label(title, "todo-feed-section"))
@@ -139,7 +98,7 @@ func (f *feedView) opens(w *gtk.Box, key string) {
 	control(w, click)
 }
 
-func (f *feedView) card(c *feedCard) *gtk.Box {
+func (f *feedView) card(c *todo.FeedCard) *gtk.Box {
 	card := vbox(0, "todo-feed-card")
 	head := vbox(2, "todo-feed-card-head")
 	what := hbox(6)
@@ -147,7 +106,7 @@ func (f *feedView) card(c *feedCard) *gtk.Box {
 	text := wrapped(cmp.Or(c.Summary, c.Name), "todo-feed-summary") // its name is only for sorting, and for a task made of it
 	text.SetHExpand(true)
 	what.Append(text)
-	if n := unseenCount(c.items, f.v.list.FeedSeen()); n > 0 {
+	if n := unseenCount(c.Items, f.v.list.FeedSeen()); n > 0 {
 		head.AddCSSClass("todo-feed-unseen")
 		badge := label(fmt.Sprint(n), "todo-feed-count")
 		badge.SetVAlign(gtk.AlignStart)
@@ -156,13 +115,13 @@ func (f *feedView) card(c *feedCard) *gtk.Box {
 	}
 	f.opens(what, c.Name)
 	head.Append(what)
-	head.Append(f.foot(card, c.items, c.Name, c.Summary, "this topic"))
+	head.Append(f.foot(card, c.Items, c.Name, c.Summary, "this topic"))
 	card.Append(head)
 	if f.isOpen(c.Name) {
 		in := vbox(0, "todo-feed-parts")
-		for _, p := range c.parts {
-			if len(p.items) == 1 {
-				in.Append(f.itemRow(p.items[0]))
+		for _, p := range c.Parts {
+			if len(p.Items) == 1 {
+				in.Append(f.itemRow(p.Items[0]))
 			} else {
 				in.Append(f.part(c, p))
 			}
@@ -173,26 +132,26 @@ func (f *feedView) card(c *feedCard) *gtk.Box {
 }
 
 // part is a line for things that say the same.
-func (f *feedView) part(c *feedCard, p feedPart) *gtk.Box {
-	key := c.Name + "\x00" + p.title
+func (f *feedView) part(c *todo.FeedCard, p todo.FeedPart) *gtk.Box {
+	key := c.Name + "\x00" + p.Title
 	part := vbox(0, "todo-feed-part")
 	head := vbox(2)
 	what := hbox(6)
 	what.Append(f.fold(key))
-	title := wrapped(p.title, "todo-feed-item")
+	title := wrapped(p.Title, "todo-feed-item")
 	title.SetHExpand(true)
 	what.Append(title)
-	times := label(fmt.Sprintf("×%d", len(p.items)), "todo-quiet")
+	times := label(fmt.Sprintf("×%d", len(p.Items)), "todo-quiet")
 	times.SetVAlign(gtk.AlignStart)
 	what.Append(times)
 	f.opens(what, key)
 	head.Append(what)
-	head.Append(f.foot(part, p.items, p.title, p.items[0].Detail, "these"))
-	setClass(head, "todo-feed-unseen", unseenCount(p.items, f.v.list.FeedSeen()) > 0)
+	head.Append(f.foot(part, p.Items, p.Title, p.Items[0].Detail, "these"))
+	setClass(head, "todo-feed-unseen", unseenCount(p.Items, f.v.list.FeedSeen()) > 0)
 	part.Append(head)
 	if f.isOpen(key) {
 		in := vbox(0, "todo-feed-parts")
-		for _, it := range p.items {
+		for _, it := range p.Items {
 			in.Append(f.itemRow(it))
 		}
 		part.Append(in)

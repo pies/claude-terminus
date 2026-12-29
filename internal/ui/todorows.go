@@ -80,7 +80,7 @@ func (v *todoView) theme(it *todo.Item, items []*todo.Item) *gtk.Box {
 	ready := func(it *todo.Item) bool { e, ok := events[it.ID]; return ok && !e.Waiting() && !it.Done }
 	items = append(slices.DeleteFunc(slices.Clone(items), func(it *todo.Item) bool { return !ready(it) }),
 		slices.DeleteFunc(slices.Clone(items), ready)...) // a task whose event happened: on top
-	for _, i := range groupsLast(items) {
+	for _, i := range todo.GroupsLast(items) {
 		v.rows(box, i, name, 0, false)
 	}
 	return box
@@ -94,7 +94,7 @@ func (v *todoView) placeHead(it *todo.Item, key, note, in string, folded bool, o
 		// list is drawn anew after each.
 		if now := time.Now(); v.headClicked == key && now.Sub(v.headAt) < doubleClick() {
 			v.headClicked = ""
-			v.later(func() { v.app.startWork(v, it, v.workText(it, in), false); v.render() })
+			v.later(func() { v.app.startWork(v, it, v.list.WorkText(it, in), false); v.render() })
 		} else {
 			v.headClicked, v.headAt = key, now
 		}
@@ -148,25 +148,9 @@ func (v *todoView) group(box *gtk.Box, it *todo.Item, theme string, margin int) 
 	if theme != "" {
 		name = theme + ": " + name
 	}
-	for _, c := range groupsLast(it.Children) {
+	for _, c := range todo.GroupsLast(it.Children) {
 		v.rows(box, c, name, margin+groupIndent, false)
 	}
-}
-
-// groupsLast puts the groups after the tasks that are in none: a task after a group would look
-// like one of its.
-func groupsLast(items []*todo.Item) []*todo.Item {
-	out := slices.Clone(items)
-	slices.SortStableFunc(out, func(a, b *todo.Item) int {
-		switch {
-		case a.Group() == b.Group():
-			return 0
-		case a.Group():
-			return 1
-		}
-		return -1
-	})
-	return out
 }
 
 const (
@@ -222,75 +206,24 @@ func urlMarkup(text string) string {
 	return out + markdown.Escape(text[at:])
 }
 
-var (
-	keyAtEnd = regexp.MustCompile(`\s+[-–—]\s+` + todo.Key.String() + `$`)
-	dashes   = regexp.MustCompile(`\s+[-–—](\s+[-–—]\s)`)
-	dashEnd  = regexp.MustCompile(`[\s,]+[-–—]?\s*$`)
-)
-
-// bare is a task's text without the merge requests and Jira keys that are shown as buttons.
-func bare(text string) string {
-	if todo.MR.MatchString(text) {
-		text = dashes.ReplaceAllString(strings.Join(strings.Fields(todo.MR.ReplaceAllString(text, " ")), " "), "$1")
-	}
-	for keyAtEnd.MatchString(text) {
-		text = keyAtEnd.ReplaceAllString(text, "")
-	}
-	return dashEnd.ReplaceAllString(text, "")
-}
-
 // links are the buttons for a text's Jira tasks and merge requests.
 func (v *todoView) links(text string) (out []gtk.Widgetter) {
-	seen := map[string]bool{}
-	button := func(icon, name, tip, url string) {
-		if seen[name] {
-			return
-		}
-		seen[name] = true
+	for _, k := range v.list.Links(text) {
 		line := hbox(5)
-		if icon != "" {
-			i := gtk.NewImageFromIconName(icon)
+		if k.State != "" {
+			i := gtk.NewImageFromIconName("ct-" + k.State)
 			i.SetPixelSize(11)
 			line.Append(i)
 		}
-		line.Append(label(name))
+		line.Append(label(k.Name))
 		b := gtk.NewButton()
 		b.SetCSSClasses([]string{"flat", "todo-key"})
 		b.SetVAlign(gtk.AlignStart)
-		b.SetTooltipText(tip)
+		b.SetTooltipText(k.About)
 		b.SetChild(line)
-		b.SetSensitive(url != "")
-		b.ConnectClicked(func() { v.openURL(url) })
+		b.SetSensitive(k.URL != "")
+		b.ConnectClicked(func() { v.openURL(k.URL) })
 		out = append(out, b)
-	}
-	for _, key := range todo.Key.FindAllString(todo.MR.ReplaceAllString(text, " "), -1) {
-		if i := v.issue(key); i != nil {
-			icon := map[string]string{"new": "ct-task-new", "done": "ct-task-done"}[v.list.Stage(*i)]
-			if icon == "" {
-				icon = "ct-task-started"
-			}
-			button(icon, key, i.Summary+"\n"+i.Status.Name+" · open in the browser", i.URL)
-		} else if strings.HasSuffix(strings.TrimSpace(todo.MR.ReplaceAllString(text, " ")), key) { // finished, or someone else's
-			url := ""
-			for _, i := range v.list.Issues {
-				if at := strings.LastIndex(i.URL, "/"); at > 0 {
-					url = i.URL[:at+1] + key
-				}
-			}
-			button("", key, "Open in the browser", url)
-		}
-	}
-	for _, m := range todo.MR.FindAllStringSubmatch(text, -1) {
-		name := m[1] + "!" + m[2]
-		mr, icon := v.list.State.MRs[name], ""
-		state := map[string]string{"opened": "Open", "merged": "Merged", "closed": "Closed"}[mr.State]
-		if state != "" {
-			icon = "ct-mr-" + mr.State
-		}
-		if mr.Draft && mr.State == "opened" {
-			state = "Draft"
-		}
-		button(icon, m[1][strings.LastIndex(m[1], "/")+1:]+" !"+m[2], strings.TrimSpace(mr.Title+"\n"+strings.TrimPrefix(state+" · "+name, " · ")), m[0])
 	}
 	return out
 }
@@ -327,7 +260,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 	}
 	startNow := func() {
 		v.composing = ""
-		v.later(func() { v.app.startWork(v, it, v.workText(it, theme), false); v.render() })
+		v.later(func() { v.app.startWork(v, it, v.list.WorkText(it, theme), false); v.render() })
 	}
 	compose := func() {
 		if v.composing == full {
@@ -381,7 +314,7 @@ func (v *todoView) rows(box *gtk.Box, it *todo.Item, theme string, margin int, s
 			frame.Append(f())
 		}
 		if v.composing == full {
-			frame.Append(v.composerBox(it, full, v.brief(it, theme), 0))
+			frame.Append(v.composerBox(it, full, v.list.Brief(it, theme), 0))
 		}
 		box.Append(frame)
 		if v.composing == full && v.toComposer { // just opened: the frame goes to the top of the list
@@ -424,7 +357,7 @@ func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
 	text.SetHExpand(true)
 	text.SetVAlign(gtk.AlignStart)
 	l := wrapped("")
-	l.SetMarkup(urlMarkup(capital(bare(title))))
+	l.SetMarkup(urlMarkup(capital(todo.Bare(title))))
 	l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 	line := hbox(6)
 	if chip := priorityChip(v.list.Priorities()[it.ID]); chip != nil {
@@ -444,7 +377,7 @@ func (v *todoView) taskText(it *todo.Item) (text *gtk.Box, ready bool) {
 		text.Append(p)
 		v.place = "" // not for its steps
 	}
-	if details = bare(details); details != "" {
+	if details = todo.Bare(details); details != "" {
 		// Less to see than the title: smaller, dimmer, two lines at most (all of it on hover).
 		d := wrapped("", "todo-more")
 		d.SetMarkup(urlMarkup(capital(details)))
@@ -565,14 +498,6 @@ func (v *todoView) checkButton(it *todo.Item) gtk.Widgetter {
 	return b
 }
 
-// idOf is " ^k3f9", the item's ID as the Terminus MCP's tools know it; "" if it has none.
-func idOf(it *todo.Item) string {
-	if it.ID == "" {
-		return ""
-	}
-	return " ^" + it.ID
-}
-
 // closedBox is what was finished in the last days; its tick puts a thing back on the list.
 func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 	box := vbox(0, "todo-theme", "todo-closed")
@@ -596,7 +521,7 @@ func (v *todoView) closedBox(entries []todo.Entry) *gtk.Box {
 		if e.How != "" {
 			how = `<span alpha="65%"> · ` + markdown.Escape(e.How) + "</span>"
 		}
-		l.SetMarkup(theme + urlMarkup(bare(e.Text)) + how)
+		l.SetMarkup(theme + urlMarkup(todo.Bare(e.Text)) + how)
 		l.ConnectActivateLink(func(uri string) bool { openLink(uri, l); return true })
 		l.SetHExpand(true)
 		l.SetVAlign(gtk.AlignStart)

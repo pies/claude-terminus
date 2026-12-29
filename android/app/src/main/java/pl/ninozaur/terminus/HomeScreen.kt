@@ -86,7 +86,7 @@ fun groups(h: Home): List<Group> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
+fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Unit) {
   val home by hub.home.collectAsStateWithLifecycle()
   val computer by hub.computer.collectAsStateWithLifecycle()
   val notify by hub.notify.collectAsStateWithLifecycle()
@@ -135,6 +135,7 @@ fun HomeScreen(hub: Hub, onOpen: (SessionRef) -> Unit) {
 
   Scaffold(
     snackbarHost = { SnackbarHost(snack) },
+    bottomBar = bar,
     topBar = {
       TopAppBar(title = {
         if (query != null) SearchField(query!!, { query = it }, "Search in all sessions")
@@ -261,7 +262,7 @@ private fun LazyListScope.group(g: Group, home: Home, opening: String?, open: (E
 }
 
 @Composable
-private fun Header(text: String, end: @Composable () -> Unit = {}) {
+fun Header(text: String, end: @Composable () -> Unit = {}) {
   LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
     MText(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     end()
@@ -269,7 +270,7 @@ private fun Header(text: String, end: @Composable () -> Unit = {}) {
 }
 
 @Composable
-private fun Banner(text: String, buttons: @Composable () -> Unit) {
+fun Banner(text: String, buttons: @Composable () -> Unit) {
   Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       MText(text)
