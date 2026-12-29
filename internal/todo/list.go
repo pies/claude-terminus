@@ -260,6 +260,17 @@ func plainSpaces(said string) string {
 	})
 }
 
+var (
+	twoDashesEdit = regexp.MustCompile(`(?m)^(L\d+ *[=+] +)[-+] ( *[-+] +\S)`)
+	twoDashes     = regexp.MustCompile(`(?m)^( *)[-+] +([-+] +\S)`)
+)
+
+// oneDash takes out the dash that Claude sometimes puts before a whole item: "L7 + -   - text" is
+// "L7 +   - text", with the indent that it meant. In a whole list the first dash is at the indent.
+func oneDash(said string) string {
+	return twoDashes.ReplaceAllString(twoDashesEdit.ReplaceAllString(said, "$1$2"), "$1$2")
+}
+
 var blanks = regexp.MustCompile(`\n{3,}`)
 
 // checkFile tidies the new list, or says why it can't be a good one.

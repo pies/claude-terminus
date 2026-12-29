@@ -324,6 +324,30 @@ func TestPlainSpaces(t *testing.T) {
 	}
 }
 
+func TestOneDash(t *testing.T) {
+	for in, want := range map[string]string{
+		"L7 + -   - Seasons:":               "L7 +   - Seasons:",
+		"L7 = - - fix":                      "L7 = - fix",
+		"L7 + - + done":                     "L7 + + done",
+		"L7 + - fix - the rest | a - b":     "L7 + - fix - the rest | a - b",
+		"L7 x":                              "L7 x",
+		"- Shop\n    -   - Seasons:\n  - a": "- Shop\n    - Seasons:\n  - a",
+		"- Shop\n  - -5 degrees\n  - b":     "- Shop\n  - -5 degrees\n  - b",
+	} {
+		if got := oneDash(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	// All the way: the group is in its theme, with its task.
+	list, err := applyEdits("- Shop\n  - fix\n", oneDash("L2 + -   - Seasons:\nL2 +     - block"))
+	if err == nil {
+		list, err = checkFile(list, "", 2)
+	}
+	if want := "- Shop\n  - fix\n  - Seasons:\n    - block\n"; err != nil || list != want {
+		t.Errorf("%v %q", err, list)
+	}
+}
+
 func TestListWithoutNotes(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))

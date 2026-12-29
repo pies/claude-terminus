@@ -1,5 +1,9 @@
 # What's New
 
+## 2.0.1
+
+- **To Do no longer stops updating over a doubled dash.** Claude sometimes writes one before a task. It failed with “a line that isn't an item”.
+
 ## 2.0.0
 
 - **The app is called Terminus now.** It was Claude Terminus. The command is `terminus`. Your settings, tabs and accounts come along, and the old command and folders still work.
