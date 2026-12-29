@@ -2,6 +2,7 @@
 
 ## 2.0.1
 
+- **An app for Android phones.** See your projects, sessions and their progress. Send prompts, and answer questions and permissions. Pair it with a QR code; it updates itself from your computer.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
 - **Fix: To Do stopped updating over a doubled dash.** Claude sometimes writes one before a task. The error was “a line that isn't an item”.

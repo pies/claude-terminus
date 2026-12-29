@@ -1,0 +1,338 @@
+package pl.ninozaur.terminus
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.util.Base64
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** All that the main screen shows. */
+data class Home(
+  val connected: Boolean = false,
+  val trouble: String? = null, // why not
+  val spaces: List<Space> = emptyList(),
+  val sessions: Map<String, List<State>> = emptyMap(), // by computer; "": the one the phone is paired with
+  val computers: List<Known> = emptyList(), // the others
+  val loaded: Boolean = false, // the lists came at least once
+)
+
+/** Which session: on which computer ("": the paired one), its key there. */
+data class SessionRef(val computer: String, val key: String)
+
+/**
+ * The app's connections, and what the servers last said. It works on one thread at a time
+ * ([scope]); the screens read the flows.
+ */
+class Hub(private val context: Context) {
+  private val one = Dispatchers.Default.limitedParallelism(1)
+  val scope = CoroutineScope(SupervisorJob() + one)
+  private val prefs = context.getSharedPreferences("terminus", Context.MODE_PRIVATE)
+
+  private val _computer = MutableStateFlow(prefs.getString("computer", null)?.let { runCatching { json.decodeFromString<Computer>(it) }.getOrNull() })
+  val computer: StateFlow<Computer?> = _computer
+  private val _home = MutableStateFlow(Home())
+  val home: StateFlow<Home> = _home
+  private val _notices = MutableStateFlow<Map<String, List<Notice>>>(emptyMap())
+  val notices: StateFlow<Map<String, List<Notice>>> = _notices
+  private val _update = MutableStateFlow<AppBuild?>(null)
+  /** A newer build of this app that the computer has. */
+  val update: StateFlow<AppBuild?> = _update
+
+  private val links = mutableMapOf<String, Link>()
+  private val spaces = linkedMapOf<String, JsonObject>()
+  private var spacesOrder: List<String> = emptyList()
+  private var spacesDefaults: JsonObject? = null
+  private val conversations = mutableMapOf<SessionRef, Conversation>()
+  private var wanted = false
+
+  /** One server: it stays connected while the app wants that. */
+  private inner class Link(val id: String, val to: List<String>) {
+    var k: Connection? = null
+    val kick = Channel<Unit>(Channel.CONFLATED)
+    val job = scope.launch {
+      var pause = 1000L
+      while (isActive) {
+        val c = _computer.value ?: return@launch
+        try {
+          val (k, _) = Connection.open(c, to)
+          this@Link.k = k
+          pause = 1000L
+          val start = scope.launch { runCatching { greeted(k) } }
+          try {
+            k.run { news(it) }
+          } finally {
+            start.cancel()
+            k.close()
+          }
+          lost(null)
+        } catch (e: ServerError) {
+          lost(e.message)
+          pause = 30_000L // it won't be different in a second
+        } catch (e: java.io.IOException) {
+          lost(e.message)
+        } catch (e: kotlinx.serialization.SerializationException) {
+          lost("The answer of ${c.name} was not understood")
+        }
+        withTimeoutOrNull(pause) { kick.receive() }
+        pause = (pause * 2).coerceAtMost(30_000L)
+      }
+    }
+
+    private fun lost(why: String?) {
+      k = null
+      _home.update { h ->
+        if (id == "") h.copy(connected = false, trouble = why) else h.copy(sessions = h.sessions - id)
+      }
+      if (id != "") _notices.update { it - id }
+      conversations.filterKeys { it.computer == id }.values.forEach { it.offline() }
+    }
+
+    private suspend fun greeted(k: Connection) {
+      k.call(Call("follow"))
+      if (id == "") {
+        k.call(Call("spaces"))
+        _home.update { it.copy(connected = true, trouble = null) }
+        runCatching { k.call(Call("notices")) }
+        checkUpdate()
+        runCatching { k.call(Call("computers")).computers.orEmpty() }.getOrNull()?.let { behind(it) }
+      } else {
+        runCatching { k.call(Call("notices")) }
+      }
+      conversations.filterKeys { it.computer == id }.values.forEach { watch(it) }
+    }
+
+    private suspend fun news(r: Reply) = withContext(one) {
+      r.update?.let { u -> conversations[SessionRef(id, u.key)]?.take(u) }
+      r.overview?.let { o -> _home.update { it.copy(sessions = it.sessions + (id to o.sessions.filter { s -> !s.check })) } }
+      r.notices?.let { n -> _notices.update { it + (id to n.all.orEmpty()) } }
+      r.spaces?.let { if (id == "") take(it) }
+    }
+  }
+
+  private fun behind(all: List<Known>) {
+    _home.update { it.copy(computers = all) }
+    links.keys.filter { id -> id != "" && all.none { it.id == id } }.forEach { links.remove(it)?.end() }
+    for (c in all) if (c.id !in links) links[c.id] = Link(c.id, c.way)
+  }
+
+  private fun Link.end() {
+    job.cancel()
+    k?.close()
+  }
+
+  private fun take(w: Workspace) {
+    for (s in w.spaces.orEmpty()) s["id"]?.jsonPrimitive?.content?.let { spaces[it] = s }
+    w.ids?.let { ids ->
+      spaces.keys.retainAll(ids.toSet())
+      spacesOrder = ids
+    }
+    w.defaults?.let { spacesDefaults = it }
+    val list = spacesOrder.mapNotNull { spaces[it] } + spaces.filterKeys { it !in spacesOrder }.values
+    _home.update { h -> h.copy(loaded = true, spaces = list.mapNotNull { runCatching { json.decodeFromJsonElement<Space>(it) }.getOrNull() }) }
+  }
+
+  // --- being connected ---------------------------------------------------------------
+
+  /** Connects, or finds out at once whether the connection is still good. */
+  fun wake() = scope.launch {
+    wanted = true
+    if (_computer.value == null) return@launch
+    if ("" !in links) links[""] = Link("", emptyList())
+    for (l in links.values.toList()) {
+      val k = l.k
+      if (k == null) l.kick.trySend(Unit) else launch { k.check(4000) }
+    }
+    checkUpdate()
+  }
+
+  /** Lets go: nobody looks, and nobody wants notifications. */
+  fun sleep() = scope.launch {
+    wanted = false
+    links.values.forEach { it.end() }
+    links.clear()
+    _home.update { it.copy(connected = false, trouble = null) }
+    conversations.values.forEach { it.offline() }
+  }
+
+  init {
+    // The network came back or changed: no need to wait for the next try.
+    val net = context.getSystemService(ConnectivityManager::class.java)
+    net.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        scope.launch { if (wanted) wake() }
+      }
+    })
+    scope.launch {
+      var n = 0
+      while (true) { // a computer that sleeps, or left the network, says nothing of it
+        delay(60_000)
+        if (!wanted) continue
+        links.values.toList().forEach { l -> l.k?.let { k -> launch { k.check(15_000) } } }
+        if (++n % 5 == 0 || App.shown) checkUpdate()
+      }
+    }
+  }
+
+  suspend fun pair(l: PairLink) {
+    val c = Computer(l.name, l.addrs, l.fingerprint)
+    val (k, r) = Connection.open(c, pair = Auth(code = l.code, name = Build.MODEL))
+    k.close()
+    val p = r.paired ?: throw ServerError("${l.name} did not pair")
+    withContext(one) {
+      forget()
+      val paired = c.copy(device = p.device, token = p.token)
+      prefs.edit().putString("computer", json.encodeToString(paired)).commit()
+      _computer.value = paired
+      wake()
+    }
+  }
+
+  /** Forgets the computer; it forgets the phone too, if it can be reached. */
+  fun leave() = scope.launch {
+    links[""]?.k?.let { k -> runCatching { k.call(Call("leave"), 3000) } }
+    forget()
+  }
+
+  private fun forget() {
+    links.values.forEach { it.end() }
+    links.clear()
+    conversations.clear()
+    spaces.clear()
+    prefs.edit().remove("computer").commit()
+    _computer.value = null
+    _home.value = Home()
+    _notices.value = emptyMap()
+    _update.value = null
+  }
+
+  private fun link(computer: String): Connection = links[computer]?.k ?: throw Lost()
+
+  suspend fun call(computer: String, c: Call, most: Long = 30_000): Reply =
+    withContext(one) { link(computer) }.call(c, most)
+
+  // --- sessions ----------------------------------------------------------------------
+
+  /** Opens the session of a tab, if it isn't open. */
+  suspend fun open(tab: Tab): SessionRef {
+    val at = tab.computer.orEmpty()
+    val id = tab.id ?: throw ServerError("This tab has no session yet")
+    _home.value.sessions[at]?.firstOrNull { it.id == id || it.key == id }?.let { return SessionRef(at, it.key) }
+    val r = call(at, Call("open", open = Open(id = id, resume = tab.fork == null, fork = tab.fork, at = tab.at, title = tab.title,
+      mode = tab.mode, cwd = tab.cwd, account = tab.account, model = tab.model, effort = tab.effort, dirs = tab.dirs)))
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** Starts a session in a project, and puts its tab there for the desktop app too. */
+  suspend fun create(space: Space, folder: String): SessionRef {
+    val id = UUID.randomUUID().toString()
+    val default = { name: String -> spacesDefaults?.get(name)?.jsonPrimitive?.content?.ifEmpty { null } }
+    val account = space.project?.account?.ifEmpty { null } ?: default("account")
+    val mode = default("mode")
+    val r = call("", Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode)))
+    val tab = json.encodeToJsonElement(Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
+    for (again in 0 until 5) {
+      val raw = withContext(one) { spaces[space.id] } ?: break
+      val tabs = (raw["tabs"] as? JsonArray).orEmpty() + tab
+      try {
+        call("", Call("space-put", space = JsonObject(raw + ("tabs" to JsonArray(tabs)))))
+        break
+      } catch (e: ServerError) { // the desktop app was first: again, with what it changed
+        if (again == 4) throw e
+        delay(400)
+      }
+    }
+    return SessionRef("", r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** The conversation of a session, kept up to date until [close]. */
+  fun conversation(ref: SessionRef): Conversation = Conversation(this, ref).also { c ->
+    scope.launch {
+      conversations[ref] = c
+      if (links[ref.computer]?.k != null) watch(c)
+    }
+  }
+
+  fun close(c: Conversation) = scope.launch {
+    if (conversations[c.ref] !== c) return@launch
+    conversations.remove(c.ref)
+    runCatching { call(c.ref.computer, Call("unwatch", key = c.ref.key)) }
+  }
+
+  private fun watch(c: Conversation) = scope.launch {
+    try {
+      call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq))
+    } catch (e: ServerError) {
+      // The server started again, and doesn't have it open: its ID finds it.
+      val s = c.shown.value.state
+      if (s == null || s.id.isEmpty()) {
+        c.failed(e.message)
+        return@launch
+      }
+      try {
+        val r = call(c.ref.computer, Call("open", open = Open(id = s.id, resume = true, cwd = s.cwd, title = s.title)))
+        if (r.key != null && r.key != c.ref.key) {
+          conversations.remove(c.ref)
+          c.ref = SessionRef(c.ref.computer, r.key)
+          conversations[c.ref] = c
+        }
+        call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq))
+      } catch (e: ServerError) {
+        c.failed(e.message)
+      } catch (_: Lost) {
+      }
+    } catch (_: Lost) { // it is watched again with the next connection
+    }
+  }
+
+  /** The session the user looks at: its notices go, on all devices. */
+  fun looking(computer: String, session: String?) = scope.launch {
+    for ((id, l) in links) {
+      val k = l.k ?: continue
+      launch { runCatching { k.call(Call("present", text = session?.takeIf { id == computer }.orEmpty())) } }
+    }
+  }
+
+  // --- this app's own updates ---------------------------------------------------------
+
+  fun checkUpdate() = scope.launch {
+    val k = links[""]?.k ?: return@launch
+    val b = runCatching { k.call(Call("phone-app")).app }.getOrNull()
+    val mine = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+    _update.value = b?.takeIf { it.code > mine }
+  }
+
+  /** The bytes of the newest build from [at] on. */
+  suspend fun updatePart(b: AppBuild, at: Long): ByteArray =
+    Base64.decode(call("", Call("phone-app-part", key = b.sha256, past = at), 60_000).part?.data.orEmpty(), Base64.DEFAULT)
+
+  // --- small settings -----------------------------------------------------------------
+
+  private val _notify = MutableStateFlow(if (prefs.contains("notify")) prefs.getBoolean("notify", false) else null)
+  /** Stay connected for notifications; null: the user wasn't asked yet. */
+  val notify: StateFlow<Boolean?> = _notify
+
+  fun setNotify(on: Boolean) {
+    prefs.edit().putBoolean("notify", on).apply()
+    _notify.value = on
+  }
+}

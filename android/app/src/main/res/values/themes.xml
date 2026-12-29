@@ -1,0 +1,4 @@
+<resources>
+  <style name="Theme.Terminus" parent="android:Theme.Material.Light.NoActionBar" />
+  <color name="icon_back">#2d2830</color>
+</resources>

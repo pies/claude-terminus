@@ -232,6 +232,18 @@ The sessions of hosts are in Running and in Open a Session, and a tab says which
 | `terminus-server token`, `login NAME mine` or `own` | the Claude login that hosts get |
 | `terminus-server vault`, `claude`, `todo` | the aws-vault command, Claude Code's version, the To Do list |
 
+## On an Android phone
+
+The app in [`android/`](android) shows your projects and sessions, and what Claude is doing in each. Read a conversation, send prompts with pictures, stop Claude, start a session, and answer its questions and permissions. To Do, AWS Vault and Preferences stay on the desktop. It needs Android 10.
+
+1. Build it and install it over USB: `android/publish.sh --usb`. It needs the Android SDK and Java 21.
+2. On the computer: Preferences > Server, turn on **Let other devices connect** and choose **Pair a Device…**.
+3. Scan the code with the app. The phone has to be on the same network, or in the same VPN.
+
+With **Notifications** on, in its menu, the app stays connected in the background and tells you when Claude needs you or has finished. Permissions can be allowed from the notification, once the phone is unlocked.
+
+After a change, run `android/publish.sh`: the phone gets the new version from the paired computer and offers **Update**. No cable is needed. So a session on the phone can improve the app it is shown in.
+
 ## The Terminus MCP
 
 Each session that Terminus starts gets the `terminus` MCP server (`terminus mcp`), with tools for the To Do list of its project. A session started for a task (from the list) knows that task: it keeps its details current and ticks it when the work is done.

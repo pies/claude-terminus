@@ -159,7 +159,7 @@ type Call struct {
 	Key      string            `json:"key,omitempty"`      // the session
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
-	Past     int64             `json:"past,omitempty"` // history: Note.Past, or that of the part after it
+	Past     int64             `json:"past,omitempty"` // history: Note.Past, or that of the part after it; phone-app-part: from where
 	Open     *Open             `json:"open,omitempty"`
 	Prompt   *Prompt           `json:"prompt,omitempty"`
 	Media    []string          `json:"media,omitempty"` // the types of the prompt's images
@@ -305,6 +305,7 @@ type Reply struct {
 	Text      string             `json:"text,omitempty"` // mcp, claude-update, claude-renew
 	Folder    *Folder            `json:"folder,omitempty"`
 	Moving    *Moving            `json:"moving,omitempty"`  // move-files
-	Part      *Part              `json:"part,omitempty"`    // move-read
+	Part      *Part              `json:"part,omitempty"`    // move-read, phone-app-part
+	App       *PhoneApp          `json:"app,omitempty"`     // phone-app
 	History   []todo.Change      `json:"history,omitempty"` // of a task
 }

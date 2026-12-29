@@ -14,18 +14,30 @@ import (
 func neighbours(t *testing.T) (desk, laptop *station, onDesk, onLaptop *Client) {
 	t.Helper()
 	desk, laptop = stationAt(t), stationAt(t)
-	free, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	freePort := func() *net.UDPAddr {
+		free, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer free.Close()
+		return free.LocalAddr().(*net.UDPAddr)
 	}
-	at := free.LocalAddr().(*net.UDPAddr)
-	free.Close()
+	at := freePort()
 	desk.net.findPort = at.Port
 	laptop.net.findPort = 0 // the same computer: the port is taken
 	laptop.net.everybody = func(int) []net.Addr { return []net.Addr{at} }
 	onLaptop = laptop.enter(t)
 	onDesk = desk.enter(t)
 	ask(t, onDesk, Call{Do: "network", Text: "on"})
+	for range 5 { // another program can take a free port before desk does
+		desk.net.mu.Lock()
+		if desk.net.radio == nil {
+			*at = *freePort()
+			desk.net.findPort = at.Port
+			desk.net.hear()
+		}
+		desk.net.mu.Unlock()
+	}
 	t.Cleanup(func() { desk.net.close(); laptop.net.close() })
 	return
 }

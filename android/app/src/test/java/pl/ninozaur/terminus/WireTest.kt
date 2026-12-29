@@ -1,0 +1,58 @@
+package pl.ninozaur.terminus
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class WireTest {
+  @Test fun onlyWhatIsSaidIsSent() {
+    assertEquals("""{"do":"watch","id":3,"key":"k","epoch":0,"seq":0}""", json.encodeToString(Call("watch", id = 3, key = "k", epoch = 0, seq = 0)))
+    assertEquals("""{"do":"open","open":{"id":"a","cwd":"/w"}}""", json.encodeToString(Call("open", open = Open("a", cwd = "/w"))))
+  }
+
+  @Test fun anUpdateWithWhatIsNotKnownHere() {
+    val r = json.decodeFromString<Reply>("""{"update":{"key":"k","epoch":5,"seq":9,"new":1,"rows":[{"n":0,"seq":2,"prompt":{"text":"Hi"}},
+      {"n":1,"seq":3,"tool":{"id":"t","name":"Bash","input":{"command":"ls\n-l"},"done":true,"text":"a","changes":null}}],
+      "state":{"key":"k","id":"i","cwd":"/w","state":"working","busy":true,"todos":{"":[{"id":"1","subject":"One","status":"completed"},{"id":"2","subject":"Two","active":"Doing two","status":"in_progress"},{"id":"3","subject":"Three","status":"pending"}]}}}}""")
+    val u = r.update!!
+    assertEquals("ls", summary(u.rows!![1].tool!!, "/w"))
+    assertEquals(Step(1, 2, 3, "Doing two"), stepOf(u.state!!.todos!![""]))
+    assertEquals("Doing two", progress(u.state))
+  }
+
+  @Test fun sessionsAreInTheirProjects() {
+    val h = Home(
+      spaces = listOf(
+        Space("s1", project = Project("Shop", icon = "🛒"), tabs = listOf(Tab("t1", id = "a", cwd = "/w"), Tab("t2", file = "x"), Tab("t3", id = "b", computer = "pc", cwd = "/w"))),
+        Space("s2", tabs = emptyList()),
+      ),
+      sessions = mapOf("" to listOf(State(key = "a0", id = "a", title = "Cart"), State(key = "c", id = "c")), "pc" to listOf(State(key = "b", id = "b"))),
+    )
+    val g = groups(h)
+    assertEquals(listOf("🛒 Shop", "Other sessions"), g.map { it.title })
+    assertEquals(listOf("a0", "b"), g[0].entries.map { it.state?.key })
+    assertEquals("Cart", g[0].entries[0].title)
+    assertEquals(listOf("c"), g[1].entries.map { it.state?.key })
+  }
+
+  @Test fun answersNeedOneForEachQuestion() {
+    val input = json.decodeFromString<JsonObject>("""{"questions":[{"question":"Which?","options":[{"label":"A","description":"x"},{"label":"B"}],"multiSelect":true},{"question":"When?","options":[{"label":"Now"}]}]}""")
+    val q = questions(input)
+    assertNull(answers(q, mapOf(0 to setOf("A")), emptyMap()))
+    assertEquals(mapOf("Which?" to "A, B, C", "When?" to "Later"), answers(q, mapOf(0 to setOf("B", "A"), 1 to setOf("Now")), mapOf(0 to "C ", 1 to "Later")))
+  }
+
+  @Test fun names() {
+    assertEquals("Opus 5.6", modelName("claude-opus-5-6[1m]"))
+    assertEquals("Haiku 4.5", modelName("claude-haiku-4-5-20251001"))
+    assertEquals("Sonnet 5", modelName("claude-sonnet-5"))
+    assertEquals("shop: find_all", toolName("mcp__shop__find_all"))
+  }
+
+  @Test fun diffs() {
+    val edit = json.decodeFromString<JsonObject>("""{"old_string":"a\nb","new_string":"c"}""")
+    assertEquals(listOf(listOf("-a", "-b", "+c")), proposed("Edit", edit))
+  }
+}

@@ -1,0 +1,229 @@
+package pl.ninozaur.terminus
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
+
+// What the server sends and gets: internal/server/wire.go has all of it, with what it means. Only
+// what this app uses is here.
+
+const val PROTOCOL = 1
+
+val json = Json {
+  ignoreUnknownKeys = true
+  explicitNulls = false
+  coerceInputValues = true
+}
+
+@Serializable
+data class Row(
+  val n: Int = 0,
+  val seq: Long = 0,
+  val prompt: Prompt? = null,
+  val text: Text? = null,
+  val tool: Tool? = null,
+  val shell: Shell? = null,
+  val request: Request? = null,
+  val note: Note? = null,
+)
+
+@Serializable data class Prompt(val key: String? = null, val text: String = "", val images: List<String>? = null)
+@Serializable data class Text(val text: String = "", val time: String? = null, val whole: Boolean = false)
+@Serializable data class Shell(val command: String = "", val out: String? = null, val err: String? = null, val running: Boolean = false)
+@Serializable data class Note(val text: String = "", val error: Boolean = false, val past: Long = 0)
+
+@Serializable
+data class Tool(
+  val id: String = "",
+  val name: String = "",
+  val input: JsonObject? = null,
+  val time: String? = null,
+  val done: Boolean = false,
+  val error: Boolean = false,
+  val text: String? = null,
+  val images: List<String>? = null,
+  val changes: List<Change>? = null,
+)
+
+@Serializable data class Change(val path: String = "", val hunks: List<Hunk>? = null, val created: Boolean = false)
+@Serializable data class Hunk(val lines: List<String>? = null)
+
+@Serializable
+data class Request(
+  val id: String = "",
+  val tool: String = "",
+  val name: String = "",
+  val about: String? = null,
+  val input: JsonObject? = null,
+  val open: Boolean = false,
+  val verdict: String? = null,
+  val suggestions: List<JsonElement>? = null,
+)
+
+@Serializable data class Todo(val id: String = "", val subject: String = "", val active: String? = null, val status: String = "")
+@Serializable data class Task(val id: String = "", val kind: String = "", val text: String = "")
+@Serializable data class Icon(val icon: String? = null)
+
+@Serializable
+data class State(
+  val key: String = "",
+  val id: String = "",
+  val cwd: String = "",
+  val title: String? = null,
+  val state: String = "", // waiting, working, error, idle; "": claude doesn't run
+  val waiting: String? = null,
+  val busy: Boolean = false,
+  val interrupted: Boolean = false,
+  val starting: Boolean = false,
+  val compacting: Boolean = false,
+  val retry: String? = null,
+  val error: String? = null,
+  val mode: String? = null,
+  val model: String? = null,
+  val context: Int = 0,
+  val contextSize: Int = 0,
+  val background: List<Task>? = null,
+  val agents: List<Task>? = null,
+  val todos: Map<String, List<Todo>>? = null,
+  val icon: Icon? = null,
+  val check: Boolean = false,
+)
+
+@Serializable
+data class Update(
+  val key: String = "",
+  val epoch: Long = 0,
+  val seq: Long = 0,
+  val rows: List<Row>? = null,
+  val state: State? = null,
+)
+
+@Serializable data class Overview(val sessions: List<State> = emptyList())
+@Serializable data class Past(val rows: List<Row>? = null, val past: Long = 0)
+@Serializable data class Paired(val device: String = "", val token: String = "")
+@Serializable data class Known(val id: String = "", val name: String = "", val way: List<String> = emptyList())
+
+@Serializable
+data class Notice(
+  val id: String = "",
+  val kind: String = "",
+  val title: String = "",
+  val body: String? = null,
+  val urgent: Boolean = false,
+  val session: String? = null,
+  val key: String? = null,
+  val request: String? = null,
+)
+
+@Serializable data class Notices(val all: List<Notice>? = null)
+
+/** The projects. A space is kept as it came too: to change it, all of it goes back. */
+@Serializable
+data class Workspace(
+  val epoch: String = "",
+  val seq: Long = 0,
+  val defaults: JsonObject? = null,
+  val spaces: List<JsonObject>? = null,
+  val ids: List<String>? = null,
+)
+
+@Serializable data class Project(val name: String = "", val icon: String? = null, val folder: String? = null, val account: String? = null)
+
+@Serializable
+data class Tab(
+  val key: String = "",
+  val icon: String? = null,
+  val id: String? = null,
+  val computer: String? = null,
+  val file: String? = null,
+  val cwd: String = "",
+  val account: String? = null,
+  val model: String? = null,
+  val mode: String? = null,
+  val title: String? = null,
+  val effort: String? = null,
+  val fork: String? = null,
+  val at: String? = null,
+  val dirs: List<String>? = null,
+  val todo: Boolean = false,
+)
+
+@Serializable
+data class Space(
+  val id: String = "",
+  val seq: Long = 0,
+  val project: Project? = null,
+  val closed: Long = 0,
+  val tabs: List<Tab>? = null,
+)
+
+@Serializable data class Auth(val device: String? = null, val token: String? = null, val code: String? = null, val name: String? = null)
+
+@Serializable
+data class Open(
+  val id: String,
+  val resume: Boolean = false,
+  val fork: String? = null,
+  val at: String? = null,
+  val title: String? = null,
+  val mode: String? = null,
+  val cwd: String,
+  val account: String? = null,
+  val model: String? = null,
+  val effort: String? = null,
+  val dirs: List<String>? = null,
+)
+
+@Serializable
+data class Call(
+  val `do`: String,
+  val id: Long = 0,
+  val protocol: Int? = null,
+  val auth: Auth? = null,
+  val to: List<String>? = null,
+  val key: String? = null,
+  val epoch: Long? = null,
+  val seq: Long? = null,
+  val past: Long? = null,
+  val open: Open? = null,
+  val prompt: Prompt? = null,
+  val media: List<String>? = null,
+  val request: String? = null,
+  val always: Boolean? = null,
+  val text: String? = null,
+  val answers: Map<String, String>? = null,
+  val space: JsonObject? = null,
+)
+
+@Serializable
+data class Reply(
+  val id: Long = 0,
+  val error: String? = null,
+  val hops: Int = 0,
+  val paired: Paired? = null,
+  val key: String? = null,
+  val overview: Overview? = null,
+  val spaces: Workspace? = null,
+  val notices: Notices? = null,
+  val computers: List<Known>? = null,
+  val past: Past? = null,
+  val update: Update? = null,
+  val app: AppBuild? = null,
+  val part: Part? = null,
+)
+
+/** The newest build of this app that the computer has. */
+@Serializable data class AppBuild(val code: Long = 0, val version: String = "", val size: Long = 0, val sha256: String = "")
+@Serializable data class Part(val data: String? = null)
+
+/** Where Claude is in its list of steps, as claude.Session.StepOf. */
+data class Step(val done: Int, val step: Int, val count: Int, val current: String)
+
+fun stepOf(todos: List<Todo>?): Step? {
+  if (todos.isNullOrEmpty()) return null
+  val done = todos.count { it.status == "completed" }
+  val now = todos.firstOrNull { it.status == "in_progress" }
+  val step = (done + if (now != null) 1 else 0).coerceIn(1, todos.size)
+  return Step(done, step, todos.size, now?.let { it.active?.ifEmpty { null } ?: it.subject } ?: "")
+}

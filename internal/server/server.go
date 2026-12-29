@@ -610,6 +610,16 @@ func (k *conn) slow(c *Call) bool {
 			text, err := k.s.mcp(*c.MCP, "")
 			k.answer(c, Reply{Text: text}, err)
 		}()
+	case "phone-app":
+		go func() {
+			a, err := phoneApp()
+			k.answer(c, Reply{App: a}, err)
+		}()
+	case "phone-app-part":
+		go func() {
+			p, err := phoneAppData(c.Key, c.Past)
+			k.answer(c, Reply{Part: p}, err)
+		}()
 	case "computers":
 		go func() { k.answer(c, Reply{Computers: k.s.others.list(k.device)}, nil) }()
 	case "add-computer":
