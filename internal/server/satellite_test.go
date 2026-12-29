@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,7 +98,8 @@ func TestSatelliteChangesWait(t *testing.T) {
 	at := func(s *station, name string) string { return filepath.Join(s.sharer.store.Dir, name) }
 	write := func(s *station, name, text string) {
 		os.MkdirAll(filepath.Dir(at(s, name)), 0o755)
-		if err := os.WriteFile(at(s, name), []byte(text), 0o644); err != nil {
+		tmp := filepath.Join(s.sharer.store.Dir, "half-written") // in one step: half a file is a change too
+		if err := cmp.Or(os.WriteFile(tmp, []byte(text), 0o644), os.Rename(tmp, at(s, name))); err != nil {
 			t.Fatal(err)
 		}
 	}

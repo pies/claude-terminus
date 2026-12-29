@@ -385,7 +385,7 @@ func TestReload(t *testing.T) {
 	d.connect(t, path)
 	d.must(t, Call{Do: "prompt", Prompt: &Prompt{Text: "Hi"}})
 	d.must(t, Call{Do: "reload", Setup: &Setup{Cwd: "/", Effort: "low", Env: []string{"A=1"}}})
-	eventually(t, "it waits", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.copy.State.Stale })
+	eventually(t, "it waits", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.copy.State != nil && d.copy.State.Stale })
 	if n := len(f.starts()); n != 1 {
 		t.Fatalf("started %d times", n)
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func put(t *testing.T, path, text string) {
 }
 
 func projectAt(home, cwd string) string {
-	return filepath.Join(home, ".claude/projects", strings.NewReplacer("/", "-", ".", "-").Replace(cwd))
+	return filepath.Join(home, ".claude/projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(cwd, "-"))
 }
 
 func TestMove(t *testing.T) {
