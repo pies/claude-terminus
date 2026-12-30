@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -138,6 +139,7 @@ type Compiler struct {
 	store                                                    *store    // where the list is kept
 	text                                                     string    // the list, as kept
 	version                                                  int       // one more at each change of it
+	bad                                                      int       // answers in a row that could not be used
 	jiraAt, linksAt, retryAt, triedAt, pokedAt, expiredAt    time.Time
 	talks                                                    map[string]taskTalk // tasks' sessions, by ID
 	quick                                                    func(system, message string) (string, error)
@@ -657,11 +659,12 @@ func (t *Compiler) compile() {
 				}
 				t.forced = again // start over
 				if err != nil {
-					t.Error, t.retryAt = err.Error(), time.Now().Add(retry)
+					t.failed(err)
 				}
 				t.Changed()
 				return
 			}
+			t.bad = 0
 			for i, a := range s.Answers {
 				s.Answers[i].Used = a.Used || used[a.ID]
 			}
@@ -674,6 +677,23 @@ func (t *Compiler) compile() {
 			t.giveTitles()
 		})
 	}()
+}
+
+// failed: an update changed nothing. The next one tries again; an answer that can't be used shows
+// as an error only when that goes on.
+func (t *Compiler) failed(err error) {
+	t.retryAt = time.Now().Add(retry)
+	var bad badAnswer
+	if errors.As(err, &bad) {
+		slog.Warn("To Do: an update could not be used", "err", err)
+		if t.bad++; t.bad < badAnswers {
+			if t.bad == 1 { // once more, now
+				t.forced, t.retryAt = true, time.Time{}
+			}
+			return
+		}
+	}
+	t.Error = err.Error()
 }
 
 // take puts Claude's answer in place. again: the list changed meanwhile (something was ticked,
@@ -691,7 +711,7 @@ func (t *Compiler) take(said, message, old string, mrs []gitlabMR) (again bool, 
 	if !whole { // only what changed
 		edits, ok := part(said, "edits")
 		if !ok {
-			return false, errors.New("Claude's answer had no list in it")
+			return false, unusable("Claude's answer had no list in it")
 		}
 		if file, err = applyEdits(tagged(old, t.Kinds()), edits); err != nil {
 			return false, err

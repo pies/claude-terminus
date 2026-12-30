@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -277,19 +276,23 @@ var blanks = regexp.MustCompile(`\n{3,}`)
 // most: how many times shorter than the old one it may be.
 func checkFile(new, old string, most int) (string, error) {
 	if strings.TrimSpace(new) == "" {
-		return "", fmt.Errorf("Claude's answer had no list in it")
+		return "", unusable("Claude's answer had no list in it")
 	}
 	count, before := 0, 0
-	all := lines(new)
+	all, had := readFile(new), map[string]bool{}
+	for _, l := range lines(old) {
+		had[strings.TrimSpace(l)] = true
+	}
 	for n, l := range all {
-		all[n] = tidy(l)
-		if all[n] == "" {
-			continue
+		if goesRE.MatchString(l) && !had[strings.TrimSpace(l)] { // Claude's mark for one that goes, not a task
+			ignored(l)
+			all[n] = ""
+		} else if l != "" {
+			count++
 		}
-		count++
-		if !lineRE.MatchString(all[n]) {
-			return "", fmt.Errorf("Claude's list has a line that isn't an item: %.80s", all[n])
-		}
+	}
+	if count == 0 {
+		return "", unusable("Claude's answer had no list in it")
 	}
 	for _, l := range lines(old) {
 		if strings.TrimSpace(l) != "" {
@@ -297,7 +300,7 @@ func checkFile(new, old string, most int) (string, error) {
 		}
 	}
 	if before > 10 && count*most < before {
-		return "", fmt.Errorf("Claude's list lost too much (%d lines before, %d now)", before, count)
+		return "", unusable("Claude's list lost too much (%d lines before, %d now)", before, count)
 	}
 	all = withoutEmptyGroups(all, old)
 	return strings.Trim(blanks.ReplaceAllString(strings.Join(all, "\n"), "\n\n"), "\n") + "\n", nil
@@ -406,8 +409,6 @@ func numbered(text string) string {
 	return strings.Join(out, "\n")
 }
 
-var editRE = regexp.MustCompile(`^L(\d+)\s*([=x+])(?:\s(.*))?$`)
-
 // applyEdits changes the list as Claude said: "L12 = - text" puts a new text on line 12,
 // "L13 x" drops line 13, "L14 + - text" adds a line after line 14. The lines are numbered as in
 // the message. A blank line goes before each top-level item, and nowhere else.
@@ -417,27 +418,36 @@ func applyEdits(old, edits string) (string, error) {
 		all = nil
 	}
 	set, drop, add := map[int]string{}, map[int]bool{}, map[int][]string{}
+	said, read := 0, 0
+	after := 0 // the line that got a new one last: what has no number goes on with it
 	for _, e := range lines(edits) {
-		e = strings.TrimRight(e, " \t")
-		if t := strings.TrimSpace(e); t == "" || strings.EqualFold(t, "none") {
+		if t := strings.Trim(plainLine(e), " .-*"); t == "" || strings.EqualFold(t, "none") || strings.EqualFold(t, "none if nothing changes") {
 			continue
 		}
-		m := editRE.FindStringSubmatch(e)
-		if m == nil {
-			return "", fmt.Errorf("Claude's answer has a change the app can't read: %.80s", e)
+		said++
+		changes := readChange(e, len(all))
+		if item, marked, ok := readItem(e); len(changes) == 0 && marked && ok && len(add[after]) > 0 && !startRE.MatchString(e) {
+			changes = []change{{after, "+", item}}
 		}
-		n, _ := strconv.Atoi(m[1])
-		if n > len(all) || n == 0 && m[2] != "+" {
-			return "", fmt.Errorf("Claude's answer changes line %d, which the list doesn't have", n)
+		if len(changes) == 0 {
+			ignored(e)
+			continue
 		}
-		switch m[2] {
-		case "=":
-			set[n] = m[3]
-		case "x":
-			drop[n] = true
-		case "+":
-			add[n] = append(add[n], m[3])
+		read++
+		for _, c := range changes {
+			switch c.do {
+			case "=":
+				set[c.n] = c.text
+			case "x":
+				drop[c.n] = true
+			case "+":
+				after = c.n
+				add[c.n] = append(add[c.n], c.text)
+			}
 		}
+	}
+	if said > 0 && read == 0 {
+		return "", unusable("Claude's answer has no change the app can read: %.80s", strings.TrimSpace(edits))
 	}
 	var out []string
 	keep := func(l string) {

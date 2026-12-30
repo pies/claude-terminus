@@ -4,7 +4,7 @@ Answer with exactly four parts and nothing else:
 <edits>
 the changes to the file, one per line, by the numbers its lines have in the message (L1, L2, …):
 L12 = - the new text of line 12, with its indent
-L13 x   (line 13 goes)
+L13 x   (line 13 goes: just the number and x, no dash)
 L14 + - a new line after line 14, with its indent (L0 + puts one first; several after the same line keep their order)
 none if nothing changes. Blank lines take care of themselves.
 </edits>

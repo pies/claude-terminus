@@ -12,7 +12,7 @@
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
 - **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
-- **Fix: To Do stopped updating over a doubled dash.** Claude sometimes writes one before a task. The error was “a line that isn't an item”.
+- **Fix: To Do stopped updating over how Claude wrote a line.** It now reads other bullets, spaces and checkboxes as what they mean, and skips what means nothing. If an answer is no use, it asks again.
 
 ## 2.0.0
 

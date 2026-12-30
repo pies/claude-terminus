@@ -40,8 +40,8 @@ func TestParse(t *testing.T) {
 }
 
 func TestCheckFile(t *testing.T) {
-	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", "", 2); err == nil {
-		t.Errorf("%q", got)
+	if got, err := checkFile("\n- a\n\n\n\n-\tb\n", "", 2); err != nil || got != "- a\n\n- b\n" {
+		t.Errorf("%q %v", got, err)
 	}
 	if got, err := checkFile("- a  \n\n\n\n- b\n", "", 2); err != nil || got != "- a\n\n- b\n" {
 		t.Errorf("%q %v", got, err)
@@ -179,11 +179,14 @@ func TestCompile(t *testing.T) {
 	if noIDs(c.Text()) != "- changed meanwhile\n" || !c.forced || c.Error != "" {
 		t.Error(c.Text(), c.forced, c.Error)
 	}
+	// An answer without a list: again at once, then later, and the user hears of the third.
 	tick, answer, c.forced = false, "Sorry.", false
-	c.compile()
-	(<-posts)()
-	if c.Error == "" || noIDs(c.Text()) != "- changed meanwhile\n" || c.retryAt.IsZero() {
-		t.Error("a bad answer", c.Error)
+	for n := 1; n <= badAnswers; n++ {
+		c.compile()
+		(<-posts)()
+		if (c.Error != "") != (n == badAnswers) || c.forced != (n == 1) || c.retryAt.IsZero() != (n == 1) || noIDs(c.Text()) != "- changed meanwhile\n" {
+			t.Errorf("bad answer %d: %q %v %v", n, c.Error, c.forced, c.retryAt)
+		}
 	}
 	// While the other app runs, nothing is compiled.
 	c.Other = func() bool { return true }
