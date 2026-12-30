@@ -8,6 +8,7 @@
 - **New is called Inbox now.** It works as before, and keeps its place in the window.
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
+- **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
 - **Fix: To Do stopped updating over a doubled dash.** Claude sometimes writes one before a task. The error was “a line that isn't an item”.
 

@@ -96,6 +96,40 @@ func TestFeedStar(t *testing.T) {
 	}
 }
 
+func TestFeedOfSourcesThatAreOff(t *testing.T) {
+	c := newTestCompiler(t)
+	now := time.Now()
+	c.store.addFeed([]FeedItem{{Key: "s", Source: "Slack", At: now}, {Key: "e", Source: "Sentry", At: now}, {Key: "m", Source: "Email", At: now}, {Key: "x", Source: "Elsewhere", At: now}, {Key: "star", Source: "Slack", At: now}}, now)
+	c.StarFeed(true, "star")
+	c.keepServers([]FeedServer{{Name: "plugin:slack:slack", Status: "connected"}, {Name: "sentry", Status: "needs-auth"}, {Name: "claude.ai Gmail", Status: "connected"}})
+	has := func(want string) {
+		t.Helper()
+		got := ""
+		for _, it := range c.Feed() {
+			got += it.Key + " "
+		}
+		for _, k := range strings.Fields(want) {
+			if !strings.Contains(" "+got, " "+k+" ") {
+				t.Errorf("%q is missing in %q", k, got)
+			}
+		}
+		if len(strings.Fields(got)) != len(strings.Fields(want)) {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	has("star s e m x")
+	o := c.FeedOptions()
+	o.Off = []string{"plugin_slack_slack"}
+	c.SetFeedOptions(o)
+	has("star e m x")
+	o.Off = []string{"plugin_slack_slack", "sentry", "claude_ai_Gmail"}
+	c.SetFeedOptions(o)
+	has("star") // also what nobody knows the source of
+	o.Off = nil
+	c.SetFeedOptions(o)
+	has("star s e m x") // nothing was lost
+}
+
 func TestFeedArchive(t *testing.T) {
 	c := newTestCompiler(t)
 	now := time.Now()

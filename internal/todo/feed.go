@@ -251,14 +251,15 @@ func (s *store) setFeedState(k, v string) {
 	s.db.Exec(`INSERT INTO feed_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
 }
 
-// Feed is what is new and not dealt with yet, the newest first.
+// Feed is what is new and not dealt with yet, the newest first, of the sources that are on.
 func (t *Compiler) Feed() []FeedItem {
 	if t.store == nil {
 		return nil
 	}
 	if t.feed == nil {
 		t.topics = t.store.feedTopics()
-		t.feed = t.store.feedItems()
+		servers, _ := t.FeedServers()
+		t.feed = t.FeedOptions().shown(t.store.feedItems(), servers)
 		if t.feed == nil {
 			t.feed = []FeedItem{}
 		}
@@ -673,6 +674,7 @@ func (t *Compiler) SetFeedOptions(o FeedOptions) {
 	if data, err := json.Marshal(o); err == nil {
 		t.store.setFeedState("options", string(data))
 	}
+	t.feed = nil // what a source brought goes and comes back with it
 	t.feedVersion++
 	t.Changed()
 }
@@ -763,6 +765,7 @@ func (t *Compiler) keepServers(servers []FeedServer) {
 	if data, err := json.Marshal(sourceServers(servers)); err == nil {
 		t.store.setFeedState("servers", string(data))
 		t.store.setFeedState("servers_at", time.Now().Format(time.RFC3339))
+		t.feed = nil
 	}
 }
 
@@ -796,6 +799,36 @@ func (o FeedOptions) wants(key, kind string) bool {
 		return o.JiraAssigned || o.JiraChanges
 	}
 	return true
+}
+
+// shown leaves out what came from sources that are off now; the starred stay. An item has only its
+// source's name as Claude wrote it ("Slack"), so it goes when no server it can be from is on.
+func (o FeedOptions) shown(items []FeedItem, servers []FeedServer) []FeedItem {
+	if len(servers) == 0 {
+		return items // not known yet
+	}
+	on := func(s FeedServer) bool { return o.wants(s.Key, s.Kind) }
+	any := slices.ContainsFunc(servers, on)
+	return slices.DeleteFunc(items, func(it FeedItem) bool {
+		if it.Star {
+			return false
+		}
+		if !any {
+			return true
+		}
+		kind, name := kindOf(it.Source), strings.ToLower(serverKey(it.Source))
+		known := false
+		for _, s := range servers {
+			if s.Kind != kind || kind == "other" && (name == "" || !strings.Contains(strings.ToLower(s.Key), name)) {
+				continue
+			}
+			if on(s) {
+				return false
+			}
+			known = true
+		}
+		return known
+	})
 }
 
 // prompt is what the session is told, for these options and the kinds of sources it reads.
