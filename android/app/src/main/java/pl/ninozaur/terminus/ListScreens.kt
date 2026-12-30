@@ -481,11 +481,10 @@ fun InboxScreen(hub: Hub, bar: @Composable () -> Unit) {
           IconButton(onClick = { query = null }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
           return@TopAppBar
         }
-        if (feed?.looking == true) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
-        else IconButton(onClick = { run { hub.list("LookAtFeed") } }, enabled = feed != null) { MIcon(painterResource(R.drawable.ic_refresh), "Look now") }
         IconButton(onClick = { query = "" }) { MIcon(painterResource(R.drawable.ic_search), "Search") }
         IconButton(onClick = { menu = true }) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
         DropdownMenu(menu, { menu = false }) {
+          DropdownMenuItem({ MText(if (feed?.looking == true) "Looking…" else "Look now") }, onClick = { menu = false; run { hub.list("LookAtFeed") } }, enabled = feed != null && !feed.looking)
           DropdownMenuItem({ MText("Mark all seen") }, onClick = { menu = false; run { hub.list("SeeFeed") } }, enabled = (feed?.unseen ?: 0) > 0)
           DropdownMenuItem({ MText("Archive all but the starred") }, onClick = { menu = false; run { hub.list("DismissFeed", JsonArray(listOf(JsonPrimitive("")))) } }, enabled = feed != null)
         }
