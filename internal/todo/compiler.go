@@ -940,7 +940,7 @@ func (t *Compiler) askClaude(message string) (string, error) {
 
 // runClaude asks Claude, without tools, and gives the answer.
 func (t *Compiler) runClaude(model, system, message string, timeout time.Duration) (string, error) {
-	return claude.Ask(t.Account(), t.dir(), model, system, message, timeout)
+	return claude.Ask(t.Worker(), t.dir(), model, system, message, timeout)
 }
 
 // keep saves the list, every line with an ID, and takes it as it is now.

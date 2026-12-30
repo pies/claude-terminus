@@ -106,7 +106,7 @@ func (t *Compiler) sortFeed(done func()) {
 		return
 	}
 	message := sortMessage(items, t.store.feedTopics())
-	account, dir := t.Account(), t.dir()
+	account, dir := t.Worker(), t.dir()
 	go func() {
 		answer, err := claude.Ask(account, dir, feedModel, sortPrompt, message, feedSortTimeout)
 		var topics []sortedTopic

@@ -107,6 +107,7 @@ var storeMigrations = []string{
 	`ALTER TABLE feed ADD COLUMN topic TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE feed ADD COLUMN part TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE feed ADD COLUMN sorted INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE feed ADD COLUMN account TEXT NOT NULL DEFAULT '?'`,
 	// What was dismissed before the archive: into it.
 	`INSERT OR IGNORE INTO feed_archive (key, source, title, detail, who, link, at, got, star, how, archived)
 		SELECT key, source, title, detail, who, link, at, got, star, CASE gone WHEN 2 THEN 'task' ELSE 'archived' END, got FROM feed WHERE gone > 0`,

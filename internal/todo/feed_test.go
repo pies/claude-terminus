@@ -14,7 +14,7 @@ func TestFeedTools(t *testing.T) {
 		"mcp__claude_ai_Slack__slack_search_public_and_private", "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments",
 		"mcp__claude_ai_Atlassian_MCP__addCommentToJiraIssue", "mcp__claude_ai_Atlassian_MCP__transitionJiraIssue",
 		"mcp__claude_ai_Atlassian_MCP__authenticate", "mcp__datagrip__read_file", "mcp__claude_ai_Claude_Docs__read"}
-	read, other, sources := feedTools(tools, DefaultFeedOptions())
+	read, other, sources := feedTools(tools, "", DefaultFeedOptions())
 	want := []string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Slack__slack_read_channel",
 		"mcp__claude_ai_Slack__slack_search_public_and_private", "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments"}
 	if !slices.Equal(read, want) {
@@ -101,7 +101,7 @@ func TestFeedOfSourcesThatAreOff(t *testing.T) {
 	now := time.Now()
 	c.store.addFeed([]FeedItem{{Key: "s", Source: "Slack", At: now}, {Key: "e", Source: "Sentry", At: now}, {Key: "m", Source: "Email", At: now}, {Key: "x", Source: "Elsewhere", At: now}, {Key: "star", Source: "Slack", At: now}}, now)
 	c.StarFeed(true, "star")
-	c.keepServers([]FeedServer{{Name: "plugin:slack:slack", Status: "connected"}, {Name: "sentry", Status: "needs-auth"}, {Name: "claude.ai Gmail", Status: "connected"}})
+	c.keepServers("", []FeedServer{{Name: "plugin:slack:slack", Status: "connected"}, {Name: "sentry", Status: "needs-auth"}, {Name: "claude.ai Gmail", Status: "connected"}})
 	has := func(want string) {
 		t.Helper()
 		got := ""
@@ -155,7 +155,7 @@ func TestFeedOptions(t *testing.T) {
 	o := DefaultFeedOptions()
 	o.Off = []string{"claude_ai_Gmail"}
 	o.SlackDMs, o.SlackMentions = false, false
-	read, _, _ := feedTools([]string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Atlassian__getJiraIssue"}, o)
+	read, _, _ := feedTools([]string{"mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Atlassian__getJiraIssue"}, "", o)
 	if !slices.Equal(read, []string{"mcp__claude_ai_Atlassian__getJiraIssue"}) {
 		t.Errorf("%q", read)
 	}

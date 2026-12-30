@@ -504,7 +504,7 @@ fun InboxScreen(hub: Hub, bar: @Composable () -> Unit) {
           Quiet(when {
             !query.isNullOrBlank() -> "Nothing found"
             feed.failed == NO_SOURCES -> "What is new for you, in one place. Connect your mail, Slack, Jira or calendar to Claude (in claude.ai, Settings → Connectors), and it is summed up here by topic. It only reads."
-            feed.failed == ALL_OFF -> "Every source is off. Turn one on in the desktop app"
+            feed.failed == ALL_OFF -> "Nothing is chosen to read. Choose in the desktop app which sources this Inbox reads"
             else -> "Nothing new"
           })
         }

@@ -18,7 +18,7 @@ func TestFeedStatus(t *testing.T) {
 	}{
 		{at, true, "boom", "Looking…"}, // looking wins
 		{at, false, todo.FeedNoSources, "No sources yet"},
-		{at, false, todo.FeedAllOff, "All sources off"},
+		{at, false, todo.FeedAllOff, "No source chosen"},
 		{at, false, "no connector", "Failed: no connector"},
 		{at, false, "", "Looked at 09:05"},
 		{time.Time{}, false, "", "Not looked yet"},

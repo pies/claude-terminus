@@ -35,18 +35,19 @@ const (
 
 // FeedItem is one new thing in a source.
 type FeedItem struct {
-	Key    string    `json:"key"`    // stable: the Jira key, the message's link, the thread's ID
-	Source string    `json:"source"` // Email, Slack, Jira, …
-	Title  string    `json:"title"`
-	Detail string    `json:"detail"`
-	Who    string    `json:"who"`
-	Link   string    `json:"link"`
-	At     time.Time `json:"at"`
-	Star   bool      `json:"star"` // the user marked it important
-	Got    time.Time `json:"-"`    // when the feed found it
-	Topic  string    `json:"-"`    // the matter it belongs to (FeedTopic); "" if not sorted
-	Part   string    `json:"-"`    // what it and others in the topic come to; "" if it stands alone
-	Sorted bool      `json:"-"`    // it was put into a topic as it is now
+	Key     string    `json:"key"`    // stable: the Jira key, the message's link, the thread's ID
+	Source  string    `json:"source"` // Email, Slack, Jira, …
+	Title   string    `json:"title"`
+	Detail  string    `json:"detail"`
+	Who     string    `json:"who"`
+	Link    string    `json:"link"`
+	At      time.Time `json:"at"`
+	Star    bool      `json:"star"` // the user marked it important
+	Got     time.Time `json:"-"`    // when the feed found it
+	Topic   string    `json:"-"`    // the matter it belongs to (FeedTopic); "" if not sorted
+	Part    string    `json:"-"`    // what it and others in the topic come to; "" if it stands alone
+	Sorted  bool      `json:"-"`    // it was put into a topic as it is now
+	Account string    `json:"-"`    // the Claude account whose source it came from; unknownAccount for old ones
 }
 
 const feedSchema = `
@@ -63,7 +64,8 @@ CREATE TABLE IF NOT EXISTS feed (
 	star   INTEGER NOT NULL DEFAULT 0, -- 1: the user marked it important
 	topic  TEXT NOT NULL DEFAULT '',   -- the matter it belongs to (feed_topics)
 	part   TEXT NOT NULL DEFAULT '',   -- what it and others in the topic come to
-	sorted INTEGER NOT NULL DEFAULT 0  -- 1: it was put into a topic as it is now
+	sorted INTEGER NOT NULL DEFAULT 0, -- 1: it was put into a topic as it is now
+	account TEXT NOT NULL DEFAULT '?'  -- the Claude account whose source it came from
 );
 -- When new things come: how many happened at each hour of each day of the week (local time).
 CREATE TABLE IF NOT EXISTS feed_stats (
@@ -89,7 +91,7 @@ CREATE TABLE IF NOT EXISTS feed_archive (
 CREATE TABLE IF NOT EXISTS feed_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);`
 
 func (s *store) feedItems() (out []FeedItem) {
-	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star, got, topic, part, sorted FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
+	rows, err := s.db.Query(`SELECT key, source, title, detail, who, link, at, star, got, topic, part, sorted, account FROM feed WHERE gone = 0 ORDER BY star DESC, at DESC, got DESC LIMIT 100`)
 	if err != nil {
 		return nil
 	}
@@ -97,7 +99,7 @@ func (s *store) feedItems() (out []FeedItem) {
 	for rows.Next() {
 		var f FeedItem
 		var at, got int64
-		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star, &got, &f.Topic, &f.Part, &f.Sorted) == nil {
+		if rows.Scan(&f.Key, &f.Source, &f.Title, &f.Detail, &f.Who, &f.Link, &at, &f.Star, &got, &f.Topic, &f.Part, &f.Sorted, &f.Account) == nil {
 			f.At, f.Got = time.Unix(at, 0), time.Unix(got, 0)
 			out = append(out, f)
 		}
@@ -118,10 +120,10 @@ func (s *store) addFeed(items []FeedItem, now time.Time) error {
 		if known == 0 && !f.At.IsZero() && f.At.Unix() > 0 {
 			s.countFeed(f.At)
 		}
-		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link,
+		_, err := s.db.Exec(`INSERT INTO feed (key, source, title, detail, who, link, at, got, account) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET title = excluded.title, detail = excluded.detail, who = excluded.who, link = excluded.link, account = excluded.account,
 			sorted = CASE WHEN excluded.at > at THEN 0 ELSE sorted END, at = MAX(at, excluded.at)`,
-			f.Key, f.Source, f.Title, f.Detail, f.Who, f.Link, f.At.Unix(), now.Unix())
+			f.Key, f.Source, f.Title, f.Detail, f.Who, f.Link, f.At.Unix(), now.Unix(), f.Account)
 		if err != nil {
 			return err
 		}
@@ -279,7 +281,14 @@ func (t *Compiler) FeedStatus() (at time.Time, looking bool, failed string, sour
 	if s := t.store.feedState("sources"); s != "" {
 		sources = strings.Split(s, ",")
 	}
-	return at, t.feeding, t.store.feedState("error"), sources
+	failed = t.store.feedState("error")
+	if o := t.FeedOptions(); o.Chosen && len(o.Sources) == 0 { // no need to look to know that
+		failed = FeedAllOff
+		if servers, _ := t.FeedServers(); len(servers) > 0 && !slices.ContainsFunc(servers, FeedServer.Connected) {
+			failed = FeedNoSources
+		}
+	}
+	return at, t.feeding, failed, sources
 }
 
 // FeedSeen is when the user last reset the count of new things; those found after it are unseen.
@@ -390,6 +399,15 @@ func (t *Compiler) readFeed(now bool) {
 	if off := os.Getenv("TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
 		return
 	}
+	t.settleSources()
+	o := t.FeedOptions()
+	accounts := o.accounts()
+	if len(accounts) == 0 { // none chosen: nothing to start a session for
+		if now {
+			t.LookAtServers()
+		}
+		return
+	}
 	last, _ := time.Parse(time.RFC3339, t.store.feedState("at"))
 	tried, _ := time.Parse(time.RFC3339, t.store.feedState("tried"))
 	if !now && t.Source == "" && last.IsZero() && tried.IsZero() {
@@ -400,33 +418,26 @@ func (t *Compiler) readFeed(now bool) {
 	if !now && (time.Since(last) < every || time.Since(tried) < every) {
 		return
 	}
-	since := last.Add(-5 * time.Minute) // a little overlap: what came while it looked
-	if last.IsZero() {
-		since = time.Now().Add(-feedFirst)
+	since := map[string]time.Time{}
+	for _, a := range accounts {
+		since[a] = time.Now().Add(-feedFirst)
+		if at := t.readAt(a, last); !at.IsZero() {
+			since[a] = at.Add(-5 * time.Minute) // a little overlap: what came while it looked
+		}
 	}
 	t.feeding = true
 	t.feedVersion++
 	t.Changed()
 	start := time.Now()
 	t.store.setFeedState("tried", start.Format(time.RFC3339))
-	account, dir, o := t.Account(), t.dir(), t.FeedOptions()
+	dir := t.dir()
 	go func() {
-		var servers []FeedServer
-		items, sources, err := readFeed(account, dir, since, o, &servers)
+		reads := readAccounts(accounts, func(account string) (r accountRead) {
+			r.items, r.sources, r.err = readFeed(account, dir, since[account], o, &r.servers)
+			return r
+		})
 		t.Post(func() {
-			if servers != nil {
-				t.keepServers(servers)
-			}
-			if err != nil {
-				t.store.setFeedState("error", err.Error())
-			} else {
-				t.store.setFeedState("error", "")
-				t.store.setFeedState("at", start.Format(time.RFC3339))
-				t.store.setFeedState("sources", strings.Join(sources, ","))
-				if err := t.store.addFeed(items, start); err != nil {
-					t.store.setFeedState("error", err.Error())
-				}
-			}
+			t.keepReads(reads, start)
 			t.sortFeed(func() { // the new things show once they are sorted
 				t.feeding = false
 				t.feed = nil
@@ -475,9 +486,9 @@ func verb(tool string) string {
 	return ""
 }
 
-// feedTools splits the tools of the account's sources into those the feed may use and those of
+// feedTools splits the tools of an account's sources into those the feed may use and those of
 // the same servers that it must not.
-func feedTools(tools []string, o FeedOptions) (read, other []string, sources []string) {
+func feedTools(tools []string, account string, o FeedOptions) (read, other []string, sources []string) {
 	for _, name := range tools {
 		rest, ok := strings.CutPrefix(name, "mcp__")
 		if !ok {
@@ -487,7 +498,7 @@ func feedTools(tools []string, o FeedOptions) (read, other []string, sources []s
 		if !ok || !sourceServer.MatchString(server) {
 			continue
 		}
-		if slices.Contains(readVerbs, verb(tool)) && o.wants(server, kindOf(server)) {
+		if slices.Contains(readVerbs, verb(tool)) && o.wants(account, server, kindOf(server)) {
 			read = append(read, name)
 			s := strings.TrimPrefix(server, "claude_ai_")
 			if !slices.Contains(sources, s) {
@@ -550,9 +561,9 @@ func readFeed(account, dir string, since time.Time, o FeedOptions, servers *[]Fe
 		return nil, nil, err
 	}
 	*servers = all
-	read, other, sources := feedTools(tools, o)
+	read, other, sources := feedTools(tools, account, o)
 	if len(read) == 0 {
-		if _, _, any := feedTools(tools, DefaultFeedOptions()); len(any) > 0 {
+		if _, _, any := feedTools(tools, account, FeedOptions{account: account, SlackDMs: true, SlackMentions: true, JiraAssigned: true, JiraChanges: true}); len(any) > 0 {
 			return nil, nil, errors.New(FeedAllOff)
 		}
 		return nil, nil, errors.New(FeedNoSources)
@@ -588,6 +599,9 @@ func readFeed(account, dir string, since time.Time, o FeedOptions, servers *[]Fe
 		return nil, nil, fmt.Errorf("%.300s", "Claude: "+r.Result)
 	}
 	items, err := parseFeed(r.Result)
+	for i := range items {
+		items[i].Account = account
+	}
 	return items, sources, err
 }
 
@@ -639,30 +653,24 @@ func cmpOr(s ...string) string {
 	return ""
 }
 
-// FeedOptions are what the feed looks for: from which of the account's sources (all of them
-// at first), and in chat and Jira, what.
+// FeedOptions are what the feed looks for: from which sources, of any Claude account, and in chat
+// and Jira, what. Until the user chooses, the app's own list reads all that its account has.
 type FeedOptions struct {
-	Off           []string `json:"off"`            // the keys of the servers not to read
-	SlackDMs      bool     `json:"slack_dms"`      // direct and group messages
-	SlackMentions bool     `json:"slack_mentions"` // mentions, and replies in the user's threads
-	JiraAssigned  bool     `json:"jira_assigned"`  // issues given to the user
-	JiraChanges   bool     `json:"jira_changes"`   // comments and changes on the user's issues
-	Extra         string   `json:"extra"`          // the user's own words: what else, or what not
+	Chosen        bool         `json:"chosen"`            // Sources says what to read, not Off
+	Sources       []FeedSource `json:"sources,omitempty"` // what to read
+	Worker        *string      `json:"worker,omitempty"`  // the account that does the list's work; nil: the one of its sessions
+	Off           []string     `json:"off"`               // not chosen yet: the keys of the account's servers not to read
+	SlackDMs      bool         `json:"slack_dms"`         // direct and group messages
+	SlackMentions bool         `json:"slack_mentions"`    // mentions, and replies in the user's threads
+	JiraAssigned  bool         `json:"jira_assigned"`     // issues given to the user
+	JiraChanges   bool         `json:"jira_changes"`      // comments and changes on the user's issues
+	Extra         string       `json:"extra"`             // the user's own words: what else, or what not
+
+	account string // not chosen yet: whose servers it reads
 }
 
 func DefaultFeedOptions() FeedOptions {
 	return FeedOptions{SlackDMs: true, SlackMentions: true, JiraAssigned: true, JiraChanges: true}
-}
-
-// FeedOptions are the list's, over the defaults.
-func (t *Compiler) FeedOptions() FeedOptions {
-	o := DefaultFeedOptions()
-	if t.store != nil {
-		if s := t.store.feedState("options"); s != "" {
-			json.Unmarshal([]byte(s), &o)
-		}
-	}
-	return o
 }
 
 func (t *Compiler) SetFeedOptions(o FeedOptions) {
@@ -671,6 +679,9 @@ func (t *Compiler) SetFeedOptions(o FeedOptions) {
 		return
 	}
 	o.Extra = strings.TrimSpace(o.Extra)
+	if t.store.feedState("error") == FeedAllOff { // that may be over now
+		t.store.setFeedState("error", "")
+	}
 	if data, err := json.Marshal(o); err == nil {
 		t.store.setFeedState("options", string(data))
 	}
@@ -679,12 +690,13 @@ func (t *Compiler) SetFeedOptions(o FeedOptions) {
 	t.Changed()
 }
 
-// FeedServer is an MCP server of the account that is a source: connected, or not (yet).
+// FeedServer is an MCP server of a Claude account that is a source: connected, or not (yet).
 type FeedServer struct {
-	Name   string `json:"name"`   // as Claude Code shows it: "claude.ai Slack"
-	Key    string `json:"key"`    // as its tools' names have it: "claude_ai_Slack"
-	Status string `json:"status"` // connected, needs-auth, failed, …
-	Kind   string `json:"kind"`   // mail, chat, jira, calendar or other
+	Name    string `json:"name"`              // as Claude Code shows it: "claude.ai Slack"
+	Key     string `json:"key"`               // as its tools' names have it: "claude_ai_Slack"
+	Status  string `json:"status"`            // connected, needs-auth, failed, …
+	Kind    string `json:"kind"`              // mail, chat, jira, calendar or other
+	Account string `json:"account,omitempty"` // the Claude account that is logged in to it
 }
 
 // Label is its name without "claude.ai ".
@@ -721,54 +733,6 @@ func sourceServers(servers []FeedServer) (out []FeedServer) {
 	return out
 }
 
-// FeedServers are the account's sources as last seen, and whether it looks at them now.
-func (t *Compiler) FeedServers() ([]FeedServer, bool) {
-	var out []FeedServer
-	if t.store != nil {
-		json.Unmarshal([]byte(t.store.feedState("servers")), &out)
-	}
-	return out, t.serving
-}
-
-// LookAtServers finds out again which sources the account has (Claude Code's first line: no
-// model call), unless that was done in the last minutes.
-func (t *Compiler) LookAtServers() {
-	if t.IsCopy() {
-		t.tell("LookAtServers")()
-		return
-	}
-	if t.serving || t.store == nil || t.Account == nil || t.Post == nil {
-		return
-	}
-	at, _ := time.Parse(time.RFC3339, t.store.feedState("servers_at"))
-	if time.Since(at) < 5*time.Minute {
-		return
-	}
-	t.serving = true
-	t.feedVersion++
-	account, dir := t.Account(), t.dir()
-	go func() {
-		os.MkdirAll(dir, 0o700)
-		_, servers, err := accountTools(account, dir)
-		t.Post(func() {
-			t.serving = false
-			if err == nil {
-				t.keepServers(servers)
-			}
-			t.feedVersion++
-			t.Changed()
-		})
-	}()
-}
-
-func (t *Compiler) keepServers(servers []FeedServer) {
-	if data, err := json.Marshal(sourceServers(servers)); err == nil {
-		t.store.setFeedState("servers", string(data))
-		t.store.setFeedState("servers_at", time.Now().Format(time.RFC3339))
-		t.feed = nil
-	}
-}
-
 // kindOf is what an MCP server is, as the options know it: mail, chat, jira, calendar, meetings or other.
 func kindOf(server string) string {
 	s := strings.ToLower(server)
@@ -787,9 +751,9 @@ func kindOf(server string) string {
 	return "other"
 }
 
-// wants is whether the options read a server.
-func (o FeedOptions) wants(key, kind string) bool {
-	if slices.Contains(o.Off, key) {
+// wants is whether the options read an account's server.
+func (o FeedOptions) wants(account, key, kind string) bool {
+	if !o.On(account, key) {
 		return false
 	}
 	switch kind {
@@ -807,7 +771,7 @@ func (o FeedOptions) shown(items []FeedItem, servers []FeedServer) []FeedItem {
 	if len(servers) == 0 {
 		return items // not known yet
 	}
-	on := func(s FeedServer) bool { return o.wants(s.Key, s.Kind) }
+	on := func(s FeedServer) bool { return o.wants(s.Account, s.Key, s.Kind) }
 	any := slices.ContainsFunc(servers, on)
 	return slices.DeleteFunc(items, func(it FeedItem) bool {
 		if it.Star {
@@ -819,7 +783,7 @@ func (o FeedOptions) shown(items []FeedItem, servers []FeedServer) []FeedItem {
 		kind, name := kindOf(it.Source), strings.ToLower(serverKey(it.Source))
 		known := false
 		for _, s := range servers {
-			if s.Kind != kind || kind == "other" && (name == "" || !strings.Contains(strings.ToLower(s.Key), name)) {
+			if s.Kind != kind || it.Account != unknownAccount && it.Account != s.Account || kind == "other" && (name == "" || !strings.Contains(strings.ToLower(s.Key), name)) {
 				continue
 			}
 			if on(s) {

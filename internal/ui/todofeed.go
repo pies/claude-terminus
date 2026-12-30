@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -133,7 +134,7 @@ func (f *feedView) update() {
 	if len(sources) > 0 {
 		tip = strings.TrimSpace("Reads " + strings.Join(sources, ", ") + fmt.Sprintf(" every %d minutes now (more often at busy hours), only reading.\n", int(every.Minutes())) + failed)
 	}
-	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes or more often, a session (Haiku) reads the mail, chat and Jira connectors of the account, only reading, and sorts what is new into topics."))
+	f.status.SetTooltipText(cmpOr(tip, "Every 15 minutes or more often, a session (Haiku) reads the mail, chat and Jira connectors you chose, only reading, and sorts what is new into topics."))
 	if failed != "" {
 		f.status.AddCSSClass("error")
 	} else {
@@ -167,7 +168,7 @@ func (f *feedView) update() {
 		return
 	}
 	if len(items) == 0 && why == todo.FeedAllOff {
-		l := wrapped("Every source is off. Turn one on in ⋮ to see what is new in it.", "dim-label")
+		l := wrapped("Nothing is chosen to read. Choose in ⋮ which mail, chat and other sources this Inbox reads.", "dim-label")
 		l.SetMarginTop(12)
 		l.SetMarginBottom(12)
 		f.items.Append(l)
@@ -194,7 +195,7 @@ func feedStatus(at time.Time, looking bool, failed string) string {
 	case failed == todo.FeedNoSources:
 		return "No sources yet"
 	case failed == todo.FeedAllOff:
-		return "All sources off"
+		return "No source chosen"
 	case failed != "":
 		return "Failed: " + failed
 	case !at.IsZero():
@@ -239,7 +240,7 @@ func (f *feedView) welcome() *gtk.Box {
 	box.Append(title)
 	for _, t := range []string{
 		"Connect your mail, Slack, Jira or calendar to Claude, and every 15 minutes (more often at your busy hours) a small session (Haiku) looks at them and sums up here what is new, by topic, what needs you first. It only reads.",
-		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then ↻.",
+		"To connect: in claude.ai, Settings → Connectors, or /mcp in a session. Then choose it in ⋮, and ↻.",
 		"Click a topic for what is in it. Add it to your list with ＋, star it, or archive it. Its icon at the edge of the window hides it.",
 	} {
 		l := wrapped(t, "todo-more")
@@ -331,8 +332,8 @@ func cmpOr(s ...string) string {
 	return ""
 }
 
-// optionsPopover says what the feed looks for: which of the account's sources, and what in
-// chat and Jira. Below, the sources it could read that need a login or aren't there.
+// optionsPopover says what the feed looks for: which sources of which Claude account, and what in
+// chat and Jira, and with which account the work is done. Below, the sources it could read that need a login or aren't there.
 func (f *feedView) optionsPopover() *gtk.Popover {
 	pop := gtk.NewPopover()
 	f.options = pop
@@ -354,7 +355,7 @@ func (f *feedView) fillOptions() {
 	servers, looking := v.list.FeedServers()
 	f.serversShown = fmt.Sprint(servers, looking)
 	slices.SortStableFunc(servers, func(x, y todo.FeedServer) int {
-		return strings.Compare(strings.ToLower(x.Label()), strings.ToLower(y.Label()))
+		return cmp.Or(strings.Compare(x.Account, y.Account), strings.Compare(strings.ToLower(x.Label()), strings.ToLower(y.Label())))
 	})
 	box := vbox(3, "todo-feed-options")
 	box.SetMarginTop(6)
@@ -377,50 +378,59 @@ func (f *feedView) fillOptions() {
 		box.Append(b)
 	}
 	heading("Read new things in")
+	accounts := v.list.FeedAccounts()
 	kinds := map[string]bool{}
-	var login []todo.FeedServer
+	var login []string
 	for _, s := range servers {
-		if s.Status != "connected" {
-			login = append(login, s)
-			continue
-		}
-		kinds[s.Kind] = true
-		key := s.Key
-		check(s.Label(), kindText(s.Kind), !slices.Contains(o.Off, key), func(on bool) {
-			o.Off = slices.DeleteFunc(o.Off, func(k string) bool { return k == key })
-			if !on {
-				o.Off = append(o.Off, key)
+		if !s.Connected() {
+			name := s.Label()
+			if len(accounts) > 1 {
+				name += " (" + accountName(s.Account) + ")"
 			}
-		}, 0)
-		switch s.Kind {
-		case "chat":
-			if !kinds["chat-shown"] {
-				kinds["chat-shown"] = true
-				check("Direct messages", "Direct and group messages to you", o.SlackDMs, func(on bool) { o.SlackDMs = on }, 24)
-				check("Mentions and thread replies", "Messages that mention you, and replies in your threads", o.SlackMentions, func(on bool) { o.SlackMentions = on }, 24)
-			}
-		case "jira":
-			if !kinds["jira-shown"] {
-				kinds["jira-shown"] = true
-				check("Issues given to me", "", o.JiraAssigned, func(on bool) { o.JiraAssigned = on }, 24)
-				check("Comments and changes on my issues", "Also where you are mentioned", o.JiraChanges, func(on bool) { o.JiraChanges = on }, 24)
-			}
+			login = append(login, name)
 		}
 	}
+	shown := ""
+	for i, s := range servers {
+		name := s.Label()
+		if !s.Connected() {
+			if !o.Chosen || !o.On(s.Account, s.Key) {
+				continue
+			}
+			name += " (needs a login)" // chosen, so it can be turned off
+		}
+		if len(accounts) > 1 && (len(kinds) == 0 || s.Account != shown) {
+			l := dimLine(accountLabel(accounts, s.Account))
+			l.SetTooltipText("Read by a session of this account, and counts towards its usage")
+			if i > 0 {
+				l.SetMarginTop(4)
+			}
+			box.Append(l)
+		}
+		shown, kinds[s.Kind] = s.Account, true
+		check(name, kindText(s.Kind), o.On(s.Account, s.Key), func(on bool) { o.Turn(s.Account, s.Key, on, servers) }, 0)
+	}
 	switch {
-	case len(servers) == 0 && looking:
-		box.Append(dimLine("Looking at the account's MCP servers…"))
+	case len(kinds) == 0 && looking:
+		box.Append(dimLine("Looking at the MCP servers of your accounts…"))
 	case len(kinds) == 0:
 		box.Append(dimLine("No source is connected."))
 	}
+	if kinds["chat"] || kinds["jira"] {
+		heading("What to look for there")
+	}
+	if kinds["chat"] {
+		check("Direct messages", "Direct and group messages to you", o.SlackDMs, func(on bool) { o.SlackDMs = on }, 0)
+		check("Mentions and thread replies", "Messages that mention you, and replies in your threads", o.SlackMentions, func(on bool) { o.SlackMentions = on }, 0)
+	}
+	if kinds["jira"] {
+		check("Issues given to me", "", o.JiraAssigned, func(on bool) { o.JiraAssigned = on }, 0)
+		check("Comments and changes on my issues", "Also where you are mentioned", o.JiraChanges, func(on bool) { o.JiraChanges = on }, 0)
+	}
 	if len(login) > 0 {
 		heading("Need a login")
-		var names []string
-		for _, s := range login {
-			names = append(names, s.Label())
-		}
-		slices.SortFunc(names, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
-		l := dimLine(strings.Join(names, ", "))
+		slices.SortFunc(login, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+		l := dimLine(strings.Join(login, ", "))
 		l.SetTooltipText("Log in with /mcp in a session, or in claude.ai's settings (Connectors)")
 		box.Append(l)
 	}
@@ -437,6 +447,27 @@ func (f *feedView) fillOptions() {
 		l := dimLine(strings.Join(missing, ", "))
 		l.SetTooltipText("Connect one in claude.ai's settings (Connectors), or add its MCP server to Claude Code")
 		box.Append(l)
+	}
+	if len(accounts) > 1 {
+		heading("Account that does the work")
+		labels, at := []string{"Same as its sessions"}, 0
+		for i, a := range accounts {
+			labels = append(labels, a.Label)
+			if o.Worker != nil && *o.Worker == a.Name {
+				at = i + 1
+			}
+		}
+		drop := gtk.NewDropDownFromStrings(labels)
+		drop.SetSelected(uint(at))
+		drop.SetTooltipText("Updates To Do, sorts Inbox into topics, and checks tasks. What is in a source is read by the account it belongs to.")
+		drop.NotifyProperty("selected", func() {
+			o.Worker = nil
+			if i := int(drop.Selected()); i > 0 && i <= len(accounts) {
+				o.Worker = &accounts[i-1].Name
+			}
+			save()
+		})
+		box.Append(drop)
 	}
 	heading("When it looks")
 	every, busy := f.v.list.FeedRhythm()
@@ -469,7 +500,24 @@ func (f *feedView) fillOptions() {
 	note.SetXAlign(0)
 	note.SetMarginTop(4)
 	box.Append(note)
-	pop.SetChild(box)
+	sw := gtk.NewScrolledWindow() // two accounts can have many
+	sw.SetPolicy(gtk.PolicyNever, gtk.PolicyAutomatic)
+	sw.SetPropagateNaturalHeight(true)
+	sw.SetPropagateNaturalWidth(true)
+	sw.SetMaxContentHeight(620)
+	sw.SetChild(box)
+	pop.SetChild(sw)
+}
+
+func accountName(account string) string { return cmp.Or(account, "Main") }
+
+func accountLabel(accounts []todo.FeedAccount, account string) string {
+	for _, a := range accounts {
+		if a.Name == account {
+			return a.Label
+		}
+	}
+	return accountName(account)
 }
 
 func dimLine(text string) *gtk.Label {

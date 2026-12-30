@@ -27,7 +27,7 @@ func newSessionID() string {
 func (l *list) startCheck(q todo.Question) {
 	s, id := l.of.s, newSessionID()
 	l.t.StartCheck(q, id)
-	cwd, account := cmp.Or(l.t.Folder, claude.Home), l.wish().Account
+	cwd, account := cmp.Or(l.t.Folder, claude.Home), l.t.Worker()
 	go func() {
 		fail := func(err error) {
 			slog.Warn("a check of a task did not start", "error", err)
