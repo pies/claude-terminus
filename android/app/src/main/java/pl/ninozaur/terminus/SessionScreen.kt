@@ -425,9 +425,9 @@ private fun PromptList(shown: Shown, more: () -> Unit, onClose: () -> Unit, onAg
 
 /** A line to type a search in, for the top bar. */
 @Composable
-fun SearchField(text: String, onText: (String) -> Unit, hint: String, status: String = "", onGo: () -> Unit = {}) {
+fun SearchField(text: String, onText: (String) -> Unit, hint: String, status: String = "", focused: Boolean = true, onGo: () -> Unit = {}) {
   val focus = remember { FocusRequester() }
-  LaunchedEffect(Unit) { focus.requestFocus() }
+  LaunchedEffect(Unit) { if (focused) focus.requestFocus() }
   val scheme = MaterialTheme.colorScheme
   LayoutRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     BasicTextField(

@@ -113,6 +113,20 @@ class WireTest {
     assertEquals(listOf("b", null), listOf("/w/b", "/w/c").map { spaceOf(spaces, it)?.id })
   }
 
+  @Test fun closedOnes() {
+    val shop = Project("Shop", folder = "/w/shop", sessions = listOf("moved"))
+    val h = Home(
+      spaces = listOf(Space("a", project = shop, tabs = listOf(Tab("t", id = "tab"))), Space("b", closed = 5, tabs = listOf(Tab("u", id = "put away", cwd = "/w/shop")))),
+      sessions = mapOf("" to listOf(State(key = "r", id = "running"))),
+    )
+    val earlier = listOf("tab" to "/w/shop", "running" to "/w/shop", "put away" to "/w/shop", "sub" to "/w/shop/web", "beside" to "/w/shop2", "moved" to "/w/else").map { (id, cwd) -> "" to Earlier(id, cwd, "Fix $id") }
+    fun ids(p: Project?, q: String = "") = closedSessions(h, earlier, p, q).map { it.second.id }
+    assertEquals(listOf("put away", "sub", "moved"), ids(shop))
+    assertEquals(listOf("put away", "sub", "beside", "moved"), ids(null))
+    assertEquals(listOf("beside"), ids(shop, "beside")) // a search finds the others too
+    assertEquals(listOf("a/t"), openSessions(h, "shop").map { it.id })
+  }
+
   @Test fun changesNotCommitted() {
     val a = diffAnswer(json.decodeFromString<JsonObject>("""{"diff":{"stats":{"filesCount":2,"linesAdded":3,"linesRemoved":1},"perFileStats":[{"path":"a.go"},{"path":"b.go","isUntracked":true}],"hunks":[{"path":"a.go","hunks":[{"lines":["+x"]}]}]}}"""))
     assertEquals("2 files, +3 −1\n\n- new: b.go", a.text)

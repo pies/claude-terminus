@@ -274,7 +274,7 @@ private fun LazyListScope.nothingYet(hub: Hub, error: String?, there: Boolean, h
 }
 
 @Composable
-private fun Quiet(text: String) = MText(text, Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Quiet(text: String) = MText(text, Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun PartHeader(p: PagePart, shut: Boolean, onClick: () -> Unit) {

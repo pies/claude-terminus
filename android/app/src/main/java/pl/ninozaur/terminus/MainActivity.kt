@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           val computer by hub.computer.collectAsStateWithLifecycle()
           var at by rememberSaveable { mutableStateOf<List<String>?>(null) } // the session that shows: computer, key
+          var other by rememberSaveable { mutableStateOf(false) } // choosing one to open
           var place by rememberSaveable { mutableStateOf(Place.SESSIONS) }
           val scope = rememberCoroutineScope()
           var busy by remember { mutableStateOf(false) }
@@ -81,6 +82,10 @@ class MainActivity : ComponentActivity() {
               BackHandler { at = null }
               SessionScreen(hub, shown) { at = null }
             }
+            other -> OpenScreen(hub, { other = false }) { ref ->
+              other = false
+              at = listOf(ref.computer, ref.key)
+            }
             else -> {
               LifecycleStartEffect(Unit) {
                 hub.showLists(true)
@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity() {
               val bar = @Composable { PlaceBar(hub, place, go) }
               val open = { ref: SessionRef -> at = listOf(ref.computer, ref.key) }
               when (place) {
-                Place.SESSIONS -> HomeScreen(hub, bar, open)
+                Place.SESSIONS -> HomeScreen(hub, bar, { other = true }, open)
                 Place.TODO -> TodoScreen(hub, bar, open)
                 Place.INBOX -> InboxScreen(hub, bar)
               }

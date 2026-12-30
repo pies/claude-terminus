@@ -169,7 +169,7 @@ data class Workspace(
   val ids: List<String>? = null,
 )
 
-@Serializable data class Project(val name: String = "", val icon: String? = null, val folder: String? = null, val account: String? = null)
+@Serializable data class Project(val name: String = "", val icon: String? = null, val folder: String? = null, val account: String? = null, val sessions: List<String>? = null)
 
 @Serializable
 data class Tab(

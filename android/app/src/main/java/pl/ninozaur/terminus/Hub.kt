@@ -309,9 +309,9 @@ class Hub(private val context: Context) {
       .sortedByDescending { runCatching { java.time.OffsetDateTime.parse(it.second.time).toInstant() }.getOrDefault(java.time.Instant.EPOCH) }
   }
 
-  /** Opens an earlier session, in the project of its folder if there is one. */
-  suspend fun resume(at: String, e: Earlier): SessionRef {
-    val space = if (at == "") spaceOf(_home.value.spaces, e.cwd) else null
+  /** Opens an earlier session, in the project [into], or else in that of its folder if there is one. */
+  suspend fun resume(at: String, e: Earlier, into: Space? = null): SessionRef {
+    val space = if (at == "") into ?: spaceOf(_home.value.spaces, e.cwd) else null
     val default = { name: String -> if (at == "") spacesDefaults?.get(name)?.jsonPrimitive?.content?.ifEmpty { null } else null }
     val account = space?.project?.account?.ifEmpty { null } ?: default("account")
     val mode = default("mode")

@@ -3,7 +3,6 @@ package pl.ninozaur.terminus
 import android.Manifest
 import android.os.Build
 import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon as MIcon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,12 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.IOException
 import java.time.OffsetDateTime
 import kotlinx.coroutines.launch
 
@@ -86,7 +85,7 @@ fun groups(h: Home): List<Group> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Unit) {
+fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpen: (SessionRef) -> Unit) {
   val home by hub.home.collectAsStateWithLifecycle()
   val computer by hub.computer.collectAsStateWithLifecycle()
   val notify by hub.notify.collectAsStateWithLifecycle()
@@ -94,15 +93,11 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
   val updating by Updater.now.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val list = rememberLazyListState()
   val snack = remember { SnackbarHostState() }
-  var opening by remember { mutableStateOf<String?>(null) }
   var showClosed by rememberSaveable { mutableStateOf(false) }
   var menu by remember { mutableStateOf(false) }
   var leaving by remember { mutableStateOf(false) }
-  var query by rememberSaveable { mutableStateOf<String?>(null) } // null: no search
-  var earlier by remember { mutableStateOf<List<Pair<String, Earlier>>?>(null) }
-  LaunchedEffect(query != null, home.connected) { if (query != null && home.connected) earlier = hub.earlier() }
-  BackHandler(query != null) { query = null }
   val turnOn = {
     hub.setNotify(true)
     StayConnected.start(context)
@@ -117,19 +112,9 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
       StayConnected.stop(context)
     } else if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else turnOn()
   }
-  val go = { id: String, what: suspend () -> SessionRef ->
-    if (opening == null) {
-      opening = id
-      scope.launch {
-        try {
-          onOpen(what())
-        } catch (e: IOException) {
-          snack.showSnackbar(e.message ?: "That did not work")
-        }
-        opening = null
-      }
-    }
-  }
+  val opener = remember { Opener(scope, snack, onOpen) }
+  val opening = opener.now
+  val go = opener::go
   val all = remember(home) { groups(home) }
   val recent by hub.recent.collectAsStateWithLifecycle()
   val picked = openProjects(home).firstOrNull { it.id == recent.firstOrNull() } // what needs the user shows from all
@@ -138,16 +123,11 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
   Scaffold(
     snackbarHost = { SnackbarHost(snack) },
     bottomBar = bar,
+    floatingActionButton = {
+      if (home.connected) ExtendedFloatingActionButton({ MText("Open a Session") }, { MIcon(painterResource(R.drawable.ic_add), "Open a Session") }, onOther, expanded = list.firstVisibleItemIndex == 0)
+    },
     topBar = {
-      TopAppBar(title = {
-        if (query != null) SearchField(query!!, { query = it }, "Search in all sessions")
-        else ProjectPicker(hub)
-      }, actions = {
-        if (query != null) {
-          IconButton(onClick = { query = null }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
-          return@TopAppBar
-        }
-        IconButton(onClick = { query = "" }) { MIcon(painterResource(R.drawable.ic_search), "Search") }
+      TopAppBar(title = { ProjectPicker(hub) }, actions = {
         IconButton(onClick = { menu = true }) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
         DropdownMenu(menu, { menu = false }) {
           DropdownMenuItem({ MText("Notifications") }, onClick = { setNotify(notify != true) }, trailingIcon = { Switch(notify == true, { setNotify(it) }) })
@@ -158,15 +138,11 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
       })
     },
   ) { pad ->
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 88.dp)) {
       if (!home.connected && home.trouble != null) item("trouble") {
         Banner(home.trouble!!) { TextButton(onClick = { hub.wake() }) { MText("Try Again") } }
       }
       else if (!home.connected) item("connecting") { MText("Connecting to ${computer?.name}…", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-      query?.let { q ->
-        found(q, all, home, earlier, opening, open) { at, e -> go("earlier/$at/${e.id}") { hub.resume(at, e) } }
-        return@LazyColumn
-      }
       update?.let { b ->
         item("update") {
           when (val u = updating) {
@@ -190,7 +166,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
         items(waiting, { "needs/" + it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
       }
       val (closed, shown) = (if (picked == null) all else all.filter { it.space?.id == picked.id }).partition { (it.space?.closed ?: 0) > 0 && it.entries.none { e -> e.state?.busy == true || e.state?.state == "waiting" } }
-      for (g in shown) group(g, home, opening, open) { s -> go("new/${s.id}") { hub.create(s, s.project?.folder?.ifEmpty { null } ?: s.tabs?.lastOrNull()?.cwd ?: throw IOException("The project has no folder yet")) } }
+      for (g in shown) group(g, home, opening, open)
       if (closed.isNotEmpty()) {
         item("closed") {
           LayoutRow(Modifier.fillMaxWidth().clickable { showClosed = !showClosed }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -198,7 +174,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
             MIcon(painterResource(if (showClosed) R.drawable.ic_up else R.drawable.ic_down), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
           }
         }
-        if (showClosed) for (g in closed) group(g, home, opening, open) { s -> go("new/${s.id}") { hub.create(s, s.project?.folder?.ifEmpty { null } ?: s.tabs?.lastOrNull()?.cwd ?: throw IOException("The project has no folder yet")) } }
+        if (showClosed) for (g in closed) group(g, home, opening, open)
       }
       if (!home.loaded && home.trouble == null) item("loading") {
         Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() }
@@ -214,44 +190,14 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
   )
 }
 
-/** What a search finds: the open sessions, then the earlier ones of all the computers. */
-private fun LazyListScope.found(q: String, all: List<Group>, home: Home, earlier: List<Pair<String, Earlier>>?, opening: String?, open: (Entry) -> Unit, resume: (String, Earlier) -> Unit) {
-  val here = if (q.isBlank()) emptyList() else all.flatMap { g -> g.entries.filter { fits(q, it.title, g.title, it.state?.cwd ?: it.tab?.cwd) } }
-  items(here, { it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
-  val tabs = all.flatMap { it.entries }.flatMap { listOfNotNull(it.tab?.id, it.state?.id) }.toSet()
-  val rest = earlier.orEmpty().filter { (_, e) -> e.id !in tabs && fits(q, e.title, e.cwd) }.take(200)
-  item("earlier") {
-    when {
-      earlier == null -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { CircularProgressIndicator() }
-      rest.isNotEmpty() -> Header("Earlier sessions")
-      here.isEmpty() -> MText("Nothing found", Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-  }
-  items(rest, { (at, e) -> "earlier/$at/${e.id}" }) { (at, e) ->
-    LayoutRow(Modifier.fillMaxWidth().clickable { resume(at, e) }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Column(Modifier.weight(1f)) {
-        MText(e.title.ifEmpty { "Without a name" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val on = if (at == "") null else home.computers.firstOrNull { it.id == at }?.name?.let { "on $it" }
-        MText(listOfNotNull(e.cwd.trimEnd('/').substringAfterLast('/'), ago(e.time), on).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      if (opening == "earlier/$at/${e.id}") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-    }
-  }
-}
-
-private fun ago(time: String): String? = runCatching {
+fun ago(time: String): String? = runCatching {
   DateUtils.getRelativeTimeSpanString(OffsetDateTime.parse(time).toInstant().toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 }.getOrNull()
 
-private fun LazyListScope.group(g: Group, home: Home, opening: String?, open: (Entry) -> Unit, create: (Space) -> Unit) {
+private fun LazyListScope.group(g: Group, home: Home, opening: String?, open: (Entry) -> Unit) {
   val id = g.space?.id ?: "other"
   item("head/$id") {
-    Header(g.title) {
-      if (g.space?.project != null) {
-        if (opening == "new/$id") CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
-        else IconButton(onClick = { create(g.space) }, enabled = home.connected) { MIcon(painterResource(R.drawable.ic_add), "New session in ${g.title}") }
-      }
-    }
+    Header(g.title)
   }
   items(g.entries, { it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
 }
@@ -291,7 +237,7 @@ fun progress(s: State): String {
 }
 
 @Composable
-private fun SessionLine(e: Entry, home: Home, opening: Boolean, onClick: () -> Unit) {
+fun SessionLine(e: Entry, home: Home, opening: Boolean, onClick: () -> Unit) {
   val s = e.state
   val scheme = MaterialTheme.colorScheme
   LayoutRow(
