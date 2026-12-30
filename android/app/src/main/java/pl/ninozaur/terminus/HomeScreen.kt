@@ -131,6 +131,8 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
     }
   }
   val all = remember(home) { groups(home) }
+  val recent by hub.recent.collectAsStateWithLifecycle()
+  val picked = openProjects(home).firstOrNull { it.id == recent.firstOrNull() } // what needs the user shows from all
   val open = { e: Entry -> go(e.id) { if (e.state != null) SessionRef(e.computer, e.state.key) else hub.open(e.tab!!) } }
 
   Scaffold(
@@ -139,15 +141,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
     topBar = {
       TopAppBar(title = {
         if (query != null) SearchField(query!!, { query = it }, "Search in all sessions")
-        else Column {
-          MText("Terminus")
-          val sub = when {
-            home.connected -> computer?.name.orEmpty()
-            home.trouble != null -> "Not connected"
-            else -> "Connecting to ${computer?.name}…"
-          }
-          MText(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        else ProjectPicker(hub)
       }, actions = {
         if (query != null) {
           IconButton(onClick = { query = null }) { MIcon(painterResource(R.drawable.ic_close), "Close the search") }
@@ -168,6 +162,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
       if (!home.connected && home.trouble != null) item("trouble") {
         Banner(home.trouble!!) { TextButton(onClick = { hub.wake() }) { MText("Try Again") } }
       }
+      else if (!home.connected) item("connecting") { MText("Connecting to ${computer?.name}…", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
       query?.let { q ->
         found(q, all, home, earlier, opening, open) { at, e -> go("earlier/$at/${e.id}") { hub.resume(at, e) } }
         return@LazyColumn
@@ -194,7 +189,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
         item("needs") { Header("Needs you") }
         items(waiting, { "needs/" + it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
       }
-      val (closed, shown) = all.partition { (it.space?.closed ?: 0) > 0 && it.entries.none { e -> e.state?.busy == true || e.state?.state == "waiting" } }
+      val (closed, shown) = (if (picked == null) all else all.filter { it.space?.id == picked.id }).partition { (it.space?.closed ?: 0) > 0 && it.entries.none { e -> e.state?.busy == true || e.state?.state == "waiting" } }
       for (g in shown) group(g, home, opening, open) { s -> go("new/${s.id}") { hub.create(s, s.project?.folder?.ifEmpty { null } ?: s.tabs?.lastOrNull()?.cwd ?: throw IOException("The project has no folder yet")) } }
       if (closed.isNotEmpty()) {
         item("closed") {

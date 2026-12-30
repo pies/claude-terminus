@@ -55,8 +55,21 @@ fun focused(was: List<String>, all: List<State>, me: String): List<String> {
   return (was - told.filter { it.focus != me }.map { it.id }.toSet() + (here - was.toSet())).takeLast(1000)
 }
 
-/** The to-do list that shows, with Inbox; [all] are those that can be picked, [recent] the ones used last on this phone, the latest first. */
-data class Lists(val recent: List<String> = emptyList(), val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
+/** The to-do list that shows, with Inbox; [all] are those there are. */
+data class Lists(val all: List<ListInfo> = emptyList(), val id: String? = null, val page: Page? = null, val error: String? = null)
+
+/** In place of a project's ID: all of them. */
+const val ALL = "all"
+
+/** The projects that can be picked. */
+fun openProjects(h: Home): List<Space> = h.spaces.filter { it.project != null && it.closed == 0L }
+
+/** A project's list: its own, or else the main one, as in the desktop app. null: all projects. */
+fun listFor(all: List<ListInfo>, project: Space?): ListInfo? {
+  val main = all.firstOrNull { it.project.isNullOrEmpty() }
+  val name = project?.project?.name ?: return main ?: all.firstOrNull()
+  return all.firstOrNull { it.project == name } ?: main
+}
 
 /** Which session: on which computer ("": the paired one), its key there. */
 data class SessionRef(val computer: String, val key: String)
@@ -80,11 +93,13 @@ class Hub(private val context: Context) {
   /** A newer build of this app that the computer has. */
   val update: StateFlow<AppBuild?> = _update
 
-  private val _lists = MutableStateFlow(Lists(recent()))
+  private val _lists = MutableStateFlow(Lists())
   val lists: StateFlow<Lists> = _lists
   private var showLists = false
 
-  private fun recent() = prefs.getString("lists", "").orEmpty().split("\n").filter { it.isNotEmpty() }
+  private val _recent = MutableStateFlow(prefs.getString("projects", "").orEmpty().split("\n").filter { it.isNotEmpty() })
+  /** The projects used last on this phone ([ALL], or a space's ID), the latest first: that one shows. */
+  val recent: StateFlow<List<String>> = _recent
 
   private val links = mutableMapOf<String, Link>()
   private val spaces = linkedMapOf<String, JsonObject>()
@@ -180,6 +195,7 @@ class Hub(private val context: Context) {
     w.defaults?.let { spacesDefaults = it }
     val list = spacesOrder.mapNotNull { spaces[it] } + spaces.filterKeys { it !in spacesOrder }.values
     _home.update { h -> h.copy(loaded = true, spaces = list.mapNotNull { runCatching { json.decodeFromJsonElement<Space>(it) }.getOrNull() }) }
+    if (showLists) scope.launch { showList(_lists.value.id == null && _lists.value.all.isNotEmpty()) }
   }
 
   // --- being connected ---------------------------------------------------------------
@@ -254,7 +270,8 @@ class Hub(private val context: Context) {
     _home.value = Home()
     _notices.value = emptyMap()
     _update.value = null
-    prefs.edit().remove("lists").apply()
+    prefs.edit().remove("projects").apply()
+    _recent.value = emptyList()
     _lists.value = Lists()
   }
 
@@ -376,23 +393,39 @@ class Hub(private val context: Context) {
     if (on) watchList() else _lists.value.id?.let { id -> runCatching { call("", Call("unlist", key = id)) } }
   }
 
-  fun pickList(id: String) = scope.launch {
-    val was = _lists.value.id
-    if (was == id) return@launch
-    val recent = (listOf(id) + listOfNotNull(was) + recent()).distinct().take(50)
-    prefs.edit().putString("lists", recent.joinToString("\n")).apply()
-    _lists.update { it.copy(recent = recent, id = id, page = null, error = null) }
-    if (was != null) runCatching { call("", Call("unlist", key = was)) }
-    watchList()
+  /** The project that shows; null: all of them. */
+  fun picked(): Space? = _recent.value.firstOrNull()?.let { id -> openProjects(_home.value).firstOrNull { it.id == id } }
+
+  fun pick(id: String) = scope.launch {
+    val recent = (listOf(id) + _recent.value.ifEmpty { listOf(ALL) }).distinct().take(50)
+    prefs.edit().putString("projects", recent.joinToString("\n")).apply()
+    _recent.value = recent
+    showList(false)
   }
 
-  private suspend fun watchList() {
+  private suspend fun watchList() = trying {
+    val all = call("", Call("lists")).lists.orEmpty()
+    _lists.update { it.copy(all = all, error = null) }
+    showList(true)
+  }
+
+  /** Gets the list of the project that shows, if it isn't that one already, or [again]. */
+  private suspend fun showList(again: Boolean) = trying {
+    val was = _lists.value
+    if (!showLists || !_home.value.loaded || was.all.isEmpty() && !again) return@trying // comes when they are there
+    val l = listFor(was.all, picked())
+    if (l == null) {
+      _lists.update { it.copy(id = null, page = null, error = "${_computer.value?.name} keeps no to-do list for this yet") }
+    } else if (again || l.id != was.id) {
+      _lists.update { it.copy(id = l.id, page = it.page.takeIf { _ -> it.id == l.id }, error = null) }
+      if (was.id != null && was.id != l.id) runCatching { call("", Call("unlist", key = was.id)) }
+      if (_lists.value.id == l.id) call("", Call("list-page", key = l.id))
+    }
+  }
+
+  private suspend fun trying(what: suspend () -> Unit) {
     try {
-      val all = call("", Call("lists")).lists.orEmpty()
-      val want = recent().firstOrNull()
-      val l = all.firstOrNull { it.id == want } ?: all.firstOrNull { it.project.isNullOrEmpty() } ?: all.firstOrNull()
-      _lists.update { it.copy(all = all, id = l?.id, page = it.page.takeIf { _ -> it.id == l?.id }, error = if (l == null) "${_computer.value?.name} keeps no to-do list yet" else null) }
-      if (l != null) call("", Call("list-page", key = l.id))
+      what()
     } catch (e: ServerError) {
       val old = e.message.orEmpty().let { it.startsWith("Unknown call") || it == "The session is not open" } // what a server says to a call it doesn't know
       _lists.update { it.copy(error = if (old) "Terminus on ${_computer.value?.name} is older than this app. This shows once its server has restarted, which it does by itself when no session works" else e.message) }
@@ -424,7 +457,7 @@ class Hub(private val context: Context) {
     if (was != null) earlier().firstOrNull { it.second.id == was }?.let { (at, e) -> return resume(at, e) } // on another computer
     val spaces = _home.value.spaces
     val project = list.all.firstOrNull { it.id == id }?.project?.ifEmpty { null }
-    val space = spaces.firstOrNull { project != null && it.project?.name == project && it.closed == 0L } ?: spaceOf(spaces, w.cwd)
+    val space = picked() ?: spaces.firstOrNull { project != null && it.project?.name == project && it.closed == 0L } ?: spaceOf(spaces, w.cwd)
     val session = UUID.randomUUID().toString()
     val ref = create(space, w.cwd, session, id)
     list("LinkSession", JsonPrimitive(task), JsonPrimitive(session))

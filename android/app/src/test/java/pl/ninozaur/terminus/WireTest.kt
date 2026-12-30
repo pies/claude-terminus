@@ -51,15 +51,21 @@ class WireTest {
     assertEquals(0, found(p.feed, "prices", emptySet()).loose.size)
   }
 
-  @Test fun buttonsOfTheLists() {
+  @Test fun projectsAndTheirLists() {
     val three = listOf(50, 50, 50)
     assertEquals(setOf(0, 1, 2), fitting(three, listOf(2, 0, 1), 10, 60, 170))
     assertEquals(setOf(2), fitting(three, listOf(2, 0, 1), 10, 60, 169))
     assertEquals(setOf(0, 2), fitting(three, listOf(2, 0, 1), 10, 40, 169))
     assertEquals(setOf(0), fitting(listOf(500, 50), listOf(0, 1), 10, 60, 169)) // the one that shows, always
     assertEquals(setOf(0, 2), fitting(listOf(50, 90, 20), listOf(0, 1, 2), 10, 60, 150)) // no room is left unused
-    assertEquals("Main", listName(ListInfo("a"), emptyList()))
-    assertEquals("🛒 Shop", listName(ListInfo("b", "Shop"), listOf(Space("s", project = Project("Shop", "🛒")))))
+    val shop = Space("s", project = Project("Shop", "🛒"))
+    assertEquals("🛒 Shop", projectName(shop))
+    assertEquals(listOf(shop), openProjects(Home(spaces = listOf(shop, Space("t"), Space("u", project = Project("Old"), closed = 5)))))
+    val lists = listOf(ListInfo("a"), ListInfo("b", "Shop"))
+    assertEquals("b", listFor(lists, shop)?.id)
+    assertEquals("a", listFor(lists, null)?.id)
+    assertEquals("a", listFor(lists, Space("v", project = Project("Garden")))?.id)
+    assertNull(listFor(lists.drop(1), Space("v", project = Project("Garden"))))
   }
 
   @Test fun shortTimes() {
