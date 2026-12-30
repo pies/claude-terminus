@@ -77,7 +77,7 @@ func TestProjectListKeepsItsSources(t *testing.T) {
 func TestMainListReadsItsAccount(t *testing.T) {
 	c := newTestCompiler(t)
 	c.Account = func() string { return "" }
-	c.keepServers("", twoAccounts)
+	c.keepServers("", append([]FeedServer{{Name: "claude.ai Google Calendar", Status: "needs-auth"}}, twoAccounts...))
 	c.keepServers("Home", twoAccounts)
 	o := c.FeedOptions()
 	if o.Chosen || !slices.Equal(o.accounts(), []string{""}) || !o.On("", "claude_ai_Slack") || o.On("Home", "claude_ai_Slack") {

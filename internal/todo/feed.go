@@ -391,12 +391,18 @@ func (t *Compiler) LookAtFeed() {
 	t.readFeed(true)
 }
 
+// noFeed: the test shell's demo and tests, which must not touch real sources.
+func noFeed() bool {
+	off := os.Getenv("TERMINUS_NO_FEED")
+	return off != "" && off != "0"
+}
+
 // readFeed looks for new things when it is time (or now).
 func (t *Compiler) readFeed(now bool) {
 	if t.feeding || t.retired || t.store == nil || t.Account == nil || t.Post == nil { // (tests have none)
 		return
 	}
-	if off := os.Getenv("TERMINUS_NO_FEED"); off != "" && off != "0" { // the test shell's demo: no real mail in it
+	if noFeed() {
 		return
 	}
 	t.settleSources()

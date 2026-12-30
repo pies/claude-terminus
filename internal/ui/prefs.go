@@ -255,6 +255,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	serving.Add(computers.PreferencesGroup)
 	serving.Add(sharing.PreferencesGroup)
 	keys := newKeysPage(a)
+	inbox := newInboxPage(w)
 	a.onKeys = keys.show
 	page.Add(list)
 	links := adw.NewPreferencesGroup()
@@ -269,8 +270,9 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	for _, p := range []struct {
 		page        *adw.PreferencesPage
 		title, icon string
-	}{{page, "App", "preferences-system-symbolic"}, {serving, "Server", "network-server-symbolic"}, {keys.PreferencesPage, "Shortcuts", "input-keyboard-symbolic"}} {
+	}{{page, "App", "preferences-system-symbolic"}, {serving, "Server", "network-server-symbolic"}, {inbox.PreferencesPage, "Inbox", "ct-inbox-symbolic"}, {keys.PreferencesPage, "Shortcuts", "input-keyboard-symbolic"}} {
 		p.page.SetTitle(p.title)
+		p.page.SetName(p.title)
 		p.page.SetIconName(p.icon)
 		widen(p.page)
 		d.Add(p.page)
@@ -286,6 +288,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	})
 	d.ConnectClosed(func() {
 		devices.gone, computers.gone, sharing.gone, keys.gone = true, true, true, true
+		inbox.close()
 		a.onKeys = nil
 		w.refocus()
 		after(1000, func() bool { letGo(d); return false }) // it is still seen to close
@@ -294,6 +297,7 @@ func (a *App) preferences() (*adw.PreferencesDialog, *keysPage) {
 	devices.follow()
 	computers.follow()
 	sharing.follow()
+	inbox.follow()
 	after(2000, func() bool {
 		if !devices.gone {
 			showMain()

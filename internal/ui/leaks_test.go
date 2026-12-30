@@ -166,6 +166,8 @@ func TestLeaks(t *testing.T) {
 			}
 			d, keys := a.preferences()
 			keys.build()
+			d.SetVisiblePageName("Inbox") // which builds it
+			spin(5 * time.Millisecond)
 			for end := time.Now().Add(3 * time.Second); len(keys.fill) < 30; {
 				if time.Now().After(end) {
 					t.Fatalf("the shortcuts are not there: %d", len(keys.fill))

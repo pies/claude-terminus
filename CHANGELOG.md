@@ -5,7 +5,7 @@
 - **An app for Android phones.** See your projects, sessions and their progress. Send prompts, `/` and `!` commands, answer questions, and search. Pair it with a QR code; it updates itself from your computer.
 - **To Do and Inbox on the phone.** Three tabs at the bottom: Sessions, To-do and Inbox. Tick, add and edit tasks, or start a session for one. Star or archive what is new, or make a task of it.
 - **Choose a project at the top of each tab.** On the phone, it applies to Sessions, To-do and Inbox alike. The projects you used last have a button, the rest are under More.
-- **Choose what each project's Inbox reads.** In its ⋮ menu, from any of your Claude accounts. A new project starts with nothing. Which account does the work for To Do and Inbox is a setting there too.
+- **Choose what each project's Inbox reads.** In Preferences > Inbox, or the gear in Inbox, from any of your Claude accounts. A new project starts with nothing. Which account does the work for To Do and Inbox is a setting there too.
 - **New is called Inbox now.** It works as before, and keeps its place in the window.
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.

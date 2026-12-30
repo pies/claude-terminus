@@ -42,9 +42,9 @@ func (o FeedOptions) On(account, key string) bool {
 	return account == o.account && !slices.Contains(o.Off, key)
 }
 
-// Turn puts a source on or off. The first time, what was read until then becomes the choice.
+// Turn puts a source on or off. The first time, what could be read until then becomes the choice.
 func (o *FeedOptions) Turn(account, key string, on bool, servers []FeedServer) {
-	o.choose(servers)
+	o.choose(slices.DeleteFunc(slices.Clone(servers), func(s FeedServer) bool { return !s.Connected() }))
 	s := FeedSource{account, key}
 	o.Sources = slices.DeleteFunc(slices.Clone(o.Sources), func(x FeedSource) bool { return x == s })
 	if on {
@@ -166,7 +166,7 @@ func (t *Compiler) LookAtServers() {
 		t.tell("LookAtServers")()
 		return
 	}
-	if t.serving || t.store == nil || t.Account == nil || t.Post == nil {
+	if t.serving || t.store == nil || t.Account == nil || t.Post == nil || noFeed() {
 		return
 	}
 	at, _ := time.Parse(time.RFC3339, t.store.feedState("all_servers_at"))
