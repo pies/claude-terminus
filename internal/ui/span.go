@@ -286,11 +286,16 @@ func labelAt(box gtk.Widgetter, labels []*gtk.Label, x, y float64) (int, int) {
 		return -1, 0
 	}
 	l := labels[found]
-	r, _ := l.ComputeBounds(box)
+	// The layout is placed in the label's own coordinates, which start inside its padding (a code
+	// block has some): its bounds start outside.
+	p, ok := gtk.BaseWidget(box).ComputePoint(l, graphene.NewPointAlloc().Init(float32(x), float32(y)))
+	if !ok {
+		return -1, 0
+	}
 	ox, oy := l.LayoutOffsets()
 	layout := l.Layout()
-	px := int((x - float64(r.X()) - float64(ox)) * pango.SCALE)
-	py := int((y - float64(r.Y()) - float64(oy)) * pango.SCALE)
+	px := int((float64(p.X()) - float64(ox)) * pango.SCALE)
+	py := int((float64(p.Y()) - float64(oy)) * pango.SCALE)
 	index, trailing, _ := layout.XYToIndex(px, py)
 	text := layout.Text()
 	index = min(max(index, 0), len(text))

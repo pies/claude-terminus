@@ -13,6 +13,7 @@
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
 - **Fix: a reminder's notification stayed for good.** A click on it now shows the task in To Do. It goes away once you have seen or ticked the task, and old ones go when the app starts.
+- **Fix: selecting code missed the first characters.** In a code block, the selection started one or two characters to the right of the pointer, and sometimes a line too low.
 - **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
 - **Fix: To Do stopped updating over how Claude wrote a line.** It now reads other bullets, spaces and checkboxes as what they mean, and skips what means nothing. If an answer is no use, it asks again.
