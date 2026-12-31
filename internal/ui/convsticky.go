@@ -7,8 +7,8 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
-// The prompt of what shows: when some of Claude's answer shows without the user's prompt it
-// answers, that prompt is at the top of the conversation, and a click goes to it.
+// The prompt of what shows: when the user has scrolled up, and some of Claude's answer shows without
+// the prompt it answers, that prompt is at the top of the conversation, and a click goes to it.
 
 type promptRef struct {
 	row  *gtk.ListBoxRow
@@ -77,9 +77,14 @@ func (c *Conversation) rowAbove(r *gtk.ListBoxRow) float64 {
 	return 0
 }
 
-// showPinned shows the prompt of the answer at the top of the view, if it is out of sight.
+// showPinned shows the prompt of the answer at the top of the view, if it is out of sight and
+// the view isn't at its end.
 func (c *Conversation) showPinned() {
 	if c.pinned == nil {
+		return
+	}
+	if c.stick { // at the end, following it: the prompt is for looking back
+		c.unpin()
 		return
 	}
 	at := c.scroll.VAdjustment().Value()
@@ -96,8 +101,7 @@ func (c *Conversation) showPinned() {
 	}
 	i := pinnedPrompt(spans, at)
 	if i < 0 {
-		c.pinnedRow = nil
-		c.pinned.SetVisible(false)
+		c.unpin()
 		return
 	}
 	p := c.prompts[i]
@@ -108,6 +112,11 @@ func (c *Conversation) showPinned() {
 		c.pinned.SetTooltipText(cutLines(p.text, 12) + "\n\nClick to go to it")
 	}
 	c.pinned.SetVisible(true)
+}
+
+func (c *Conversation) unpin() {
+	c.pinnedRow = nil
+	c.pinned.SetVisible(false)
 }
 
 // promptSpan is where a prompt's row is in the list, and where the row above it ends.

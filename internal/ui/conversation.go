@@ -767,9 +767,12 @@ func (c *Conversation) said(id, text, at string, whole bool) {
 
 // stickAtEnd follows new messages if the end is in view.
 func (c *Conversation) stickAtEnd() {
-	adj := c.scroll.VAdjustment()
+	adj, was := c.scroll.VAdjustment(), c.stick
 	c.stick = adj.Value()+adj.PageSize() >= adj.Upper()-40
 	c.showDown()
+	if c.stick != was {
+		c.showPinned()
+	}
 }
 
 func (c *Conversation) ToolCall(a *claude.Activity) {

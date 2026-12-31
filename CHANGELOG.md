@@ -8,6 +8,7 @@
 - **Choose a project at the top of each tab.** On the phone, it applies to Sessions, To-do and Inbox alike. The projects you used last have a button, the rest are under More.
 - **Choose what each project's Inbox reads.** In Preferences > Inbox, or the gear in Inbox, from any of your Claude accounts. A new project starts with nothing. Which account does the work for To Do and Inbox is a setting there too.
 - **New is called Inbox now.** It works as before, and keeps its place in the window.
+- **Your prompt is at the top only when you scroll up.** At the end of the conversation it no longer covers a line of the answer.
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
 - **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
