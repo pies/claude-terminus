@@ -757,6 +757,12 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 	case "notice-shown":
 		k.s.notices.shown(c.Text)
 		return nil
+	case "notice-history":
+		r.Told = k.s.notices.history()
+		return nil
+	case "notice-seen": // Text: its ID; "": all
+		k.s.notices.dismissed(c.Text)
+		return nil
 	case "space-put", "space-drop", "space-defaults":
 		return k.spaceCall(c, r)
 	case "open":

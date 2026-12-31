@@ -270,3 +270,13 @@ button.conv-pinned:hover { background-color: mix(@window_bg_color, @window_fg_co
 
 /* The QR code to pair a device with: black on white, also in the dark */
 .pairing-code { background-color: white; border-radius: 12px; }
+
+/* The bell's notifications, new and old */
+popover.notices > contents { padding: 6px; }
+.notices-list { background: none; }
+.notices-list > row { padding: 8px; border-radius: 8px; }
+.notices-list > row.notices-part { padding-bottom: 4px; }
+.notices-list > row.notices-new { background-color: alpha(@accent_bg_color, 0.12); }
+.notices-list > row.notices-new:hover { background-color: alpha(@accent_bg_color, 0.2); }
+.notices-list > row:not(:first-child) { margin-top: 2px; }
+.notices-list > row button { min-height: 24px; padding: 2px 10px; }

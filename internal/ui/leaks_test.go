@@ -177,6 +177,25 @@ func TestLeaks(t *testing.T) {
 			d.ForceClose()
 			spin(5 * time.Millisecond)
 		}},
+		{"notices", func() {
+			if a.active() == nil {
+				a.newWindow().Present()
+				spin(300 * time.Millisecond)
+			}
+			var all []server.Notice
+			for i := range 20 {
+				all = append(all, server.Notice{ID: fmt.Sprint("event/l/", i), Kind: "event", Title: "Call the bank", Body: words, List: "l", Task: fmt.Sprint(i), Shown: true, At: time.Unix(int64(i), 0)})
+			}
+			w := a.active()
+			a.takeNotices(&a.link, all)
+			w.bell.Popup()
+			spin(10 * time.Millisecond)
+			a.takeNotices(&a.link, all[:7])
+			spin(5 * time.Millisecond)
+			w.bell.Popdown()
+			spin(5 * time.Millisecond)
+			a.takeNotices(&a.link, nil)
+		}},
 		{"todo", func() {
 			if list == nil {
 				todo.SetFile(filepath.Join(home, "todo.md"))

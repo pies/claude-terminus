@@ -304,6 +304,9 @@ func (a *App) actions() {
 	joins := gio.NewSimpleAction("ask-join", glibv2.NewVariantType("s"))
 	joins.ConnectActivate(func(id *glibv2.Variant) { a.askJoin(id.String(), "") })
 	a.AddAction(joins)
+	task := gio.NewSimpleAction("show-task", glibv2.NewVariantType("s"))
+	task.ConnectActivate(func(v *glibv2.Variant) { a.ShowTask(v.String()) })
+	a.AddAction(task)
 	add("shortcuts", a.showShortcuts)
 	add("report-bug", func() {
 		if w := a.active(); w != nil {
@@ -311,6 +314,7 @@ func (a *App) actions() {
 		}
 	})
 	add("preferences", a.showPreferences)
+	add("server-preferences", a.showServerPreferences)
 	add("check-setup", func() { a.checkSetup(true) })
 	add("whats-new", func() { a.showWhatsNew("") })
 	if mac {

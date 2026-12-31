@@ -109,6 +109,7 @@ func run(app *ui.App, args []string, cwd string) int {
 	resume := flags.String("resume", "", "open this session")
 	account := flags.String("account", "", "the Claude account to use (else the project's, or the one chosen last)")
 	model := flags.String("model", "", "the model to start with")
+	task := flags.String("task", "", "show this task in To Do: the list's ID, a slash and the task's")
 	fresh := flags.Bool("new-window", false, "open a window")
 	if flags.Parse(args[1:]) != nil {
 		return 2
@@ -124,6 +125,8 @@ func run(app *ui.App, args []string, cwd string) int {
 		return 0
 	}
 	switch {
+	case *task != "":
+		app.ShowTask(*task)
 	case *resume != "" && app.GoTo(*resume):
 	case *resume != "":
 		info, err := claude.ReadInfo(claude.FindTranscript(*resume))

@@ -1,14 +1,18 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"terminus/internal/claude"
 	"terminus/internal/markdown"
 	"terminus/internal/todo"
 	"terminus/internal/vault"
@@ -27,11 +31,14 @@ type Notice struct {
 	Urgent   bool      `json:"urgent,omitempty"`
 	Session  string    `json:"session,omitempty"` // its ID, and Key names it for a call
 	Key      string    `json:"key,omitempty"`
-	Request  string    `json:"request,omitempty"`  // that can be allowed from the notice
-	Vault    string    `json:"vault,omitempty"`    // that can be renewed
+	Request  string    `json:"request,omitempty"` // that can be allowed from the notice
+	Vault    string    `json:"vault,omitempty"`   // that can be renewed
+	List     string    `json:"list,omitempty"`    // the to-do list (its ID) and the task it is about
+	Task     string    `json:"task,omitempty"`
 	Computer string    `json:"computer,omitempty"` // the name of another one, which said it to this one
 	At       time.Time `json:"at"`
 	Focus    string    `json:"focus,omitempty"` // the device that is to show it (Call.From); "": the computer it is on
+	Over     bool      `json:"over,omitempty"`  // in the history: it no longer holds, such as a question that was answered
 	Shown    bool      `json:"shown,omitempty"` // on this computer's desktop, or it was before
 }
 
@@ -40,8 +47,15 @@ type Notices struct {
 	All []Notice `json:"all"`
 }
 
-// eventFresh is how long a task's news waits for a client. What a session has to say goes by itself.
-const eventFresh = 24 * time.Hour
+// eventFresh is how long a task's news waits for the user, who may be away for days. It goes before
+// that once they have seen it or the task is done. What a session has to say goes by itself.
+const eventFresh = 7 * 24 * time.Hour
+
+// How much of the history is kept.
+const (
+	pastKept = 30 * 24 * time.Hour
+	pastMost = 200
+)
 
 type notices struct {
 	mu      sync.Mutex
@@ -50,14 +64,89 @@ type notices struct {
 	looking map[*conn]string  // the session (its ID) that shows in a client whose user is there
 	far     map[any][]Notice  // other computers'
 	news    map[chan struct{}]bool
+	past    []Notice // all that the user was told, the newest last
+	file    string   // keeps what is to outlive the server (noticesKept); "": none
+	saved   []byte   // what it has
 }
 
 func newNotices() *notices {
 	return &notices{seen: map[string]Notice{}, looking: map[*conn]string{}, far: map[any][]Notice{}, news: map[chan struct{}]bool{}}
 }
 
+// noticesKept is what outlives the server.
+type noticesKept struct {
+	Events []Notice `json:"events"` // the tasks' news, which nobody says again
+	Past   []Notice `json:"past"`
+}
+
+func (n *notices) keepIn(file string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.file = file
+	var kept noticesKept
+	claude.ReadJSON(file, &kept)
+	n.past = append(kept.Past, n.past...)
+	for _, o := range kept.Events {
+		if o.Kind == "event" && o.ID != "" && n.index(o.ID) < 0 {
+			n.all = append(n.all, o)
+		}
+	}
+	n.changed()
+}
+
+func (n *notices) save() {
+	kept := noticesKept{Events: slices.DeleteFunc(slices.Clone(n.all), func(o Notice) bool { return o.Kind != "event" }), Past: n.past}
+	data, err := json.Marshal(kept)
+	if err == nil && !bytes.Equal(data, n.saved) {
+		n.saved = data
+		err = claude.WriteFile(n.file, data, 0o600)
+	}
+	if err != nil {
+		slog.Warn("the notices were not saved", "error", err)
+	}
+}
+
+// remember puts what the user is told into the history. Instead: it is the same matter put in other
+// words, before they have seen it.
+func (n *notices) remember(o Notice, instead *Notice) {
+	if instead != nil {
+		n.past = slices.DeleteFunc(n.past, func(p Notice) bool { return p.ID == instead.ID && p.At.Equal(instead.At) })
+	}
+	n.past = append(n.past, o)
+	n.past = slices.DeleteFunc(n.past, func(p Notice) bool { return time.Since(p.At) > pastKept })
+	n.past = slices.Clone(n.past[max(0, len(n.past)-pastMost):])
+}
+
+// history is all that the user was told, the newest first.
+func (n *notices) history() []Notice {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	holds := map[string]time.Time{}
+	for _, o := range n.seen {
+		holds[o.ID] = o.At
+	}
+	for _, all := range n.far {
+		for _, o := range all {
+			holds[o.ID] = o.At
+		}
+	}
+	for _, o := range n.all {
+		holds[o.ID] = o.At
+	}
+	out := slices.Clone(n.past)
+	for i := range out {
+		at, ok := holds[out[i].ID]
+		out[i].Over = !ok || !at.Equal(out[i].At)
+	}
+	slices.SortStableFunc(out, func(a, b Notice) int { return b.At.Compare(a.At) })
+	return out
+}
+
 // changed is called with mu held.
 func (n *notices) changed() {
+	if n.file != "" {
+		n.save()
+	}
 	for w := range n.news {
 		select {
 		case w <- struct{}{}:
@@ -96,7 +185,11 @@ func (n *notices) set(id string, now *Notice) {
 		return
 	}
 	delete(n.seen, id)
+	var instead *Notice
 	if i >= 0 {
+		if was := n.all[i]; was.Kind == now.Kind && was.Body == now.Body && was.Request == now.Request {
+			instead = &was
+		}
 		n.all = slices.Delete(n.all, i, i+1)
 		defer n.changed()
 	}
@@ -105,6 +198,7 @@ func (n *notices) set(id string, now *Notice) {
 		return
 	}
 	n.all = append(n.all, *now)
+	n.remember(*now, instead)
 	n.changed()
 }
 
@@ -168,6 +262,52 @@ func (n *notices) shown(ids ...string) {
 	}
 }
 
+// dismissed: the user has seen this one, on any device; "": all of them. It comes back only with
+// something new to say. A computer that wants to join waits for an answer, and stays.
+func (n *notices) dismissed(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	away := func(o Notice) bool {
+		if id != "" && o.ID != id || o.Kind == "join" {
+			return false
+		}
+		n.seen[o.ID] = o
+		return true
+	}
+	left := len(n.all)
+	n.all = slices.DeleteFunc(n.all, away)
+	gone := len(n.all) != left
+	for who, all := range n.far {
+		n.far[who] = slices.DeleteFunc(slices.Clone(all), away)
+		gone = gone || len(n.far[who]) != len(all)
+	}
+	if gone {
+		n.changed()
+	}
+}
+
+// settle takes away the news of a list's tasks that are done or gone.
+func (n *notices) settle(list string, open func(task string) bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	left := len(n.all)
+	n.all = slices.DeleteFunc(n.all, func(o Notice) bool { return o.Kind == "event" && o.List == list && !open(o.Task) })
+	if len(n.all) != left {
+		n.changed()
+	}
+}
+
+// expire takes away what is too old.
+func (n *notices) expire() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	left := len(n.all)
+	n.all = slices.DeleteFunc(n.all, func(o Notice) bool { return o.Kind == "event" && time.Since(o.At) > eventFresh })
+	if len(n.all) != left {
+		n.changed()
+	}
+}
+
 // from takes in what another computer says; nil: its connection is gone.
 func (n *notices) from(who any, name string, now *Notices) {
 	n.mu.Lock()
@@ -178,21 +318,31 @@ func (n *notices) from(who any, name string, now *Notices) {
 	if now == nil {
 		return
 	}
+	for id := range n.seen { // the same once more is news
+		if there, ok := strings.CutPrefix(id, name+"/"); ok && !slices.ContainsFunc(now.All, func(o Notice) bool { return o.ID == there }) {
+			delete(n.seen, id)
+		}
+	}
 	for _, o := range now.All {
 		if o.Computer != "" { // no further: that one can say it itself
 			continue
 		}
 		o.ID, o.Computer = name+"/"+o.ID, name
+		if seen, ok := n.seen[o.ID]; ok && seen.same(o) && seen.At.Equal(o.At) {
+			continue
+		}
 		i := slices.IndexFunc(was, func(b Notice) bool { return b.ID == o.ID && b.same(o) })
 		o.Shown = i >= 0 && was[i].Shown
 		n.far[who] = append(n.far[who], o)
+		if !slices.ContainsFunc(n.past, func(p Notice) bool { return p.ID == o.ID && p.At.Equal(o.At) }) {
+			n.remember(o, nil)
+		}
 	}
 }
 
 func (n *notices) list() Notices {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.all = slices.DeleteFunc(n.all, func(o Notice) bool { return o.Kind == "event" && time.Since(o.At) > eventFresh })
 	out := Notices{All: append([]Notice{}, n.all...)}
 	for _, all := range n.far {
 		out.All = append(out.All, all...)
@@ -327,7 +477,7 @@ func eventNotice(list string, e todo.Event) *Notice {
 			body += "\n" + e.Note
 		}
 	}
-	return &Notice{Kind: "event", Title: title, Body: body, Urgent: true}
+	return &Notice{Kind: "event", Title: title, Body: body, Urgent: true, Task: e.Item}
 }
 
 const vaultEndsSoon = 30 * time.Minute
@@ -340,6 +490,7 @@ func (s *Server) watchNotices(done <-chan struct{}) {
 	defer tick.Stop()
 	for {
 		s.lookForNotices()
+		s.notices.expire()
 		select {
 		case <-news:
 		case <-tick.C:

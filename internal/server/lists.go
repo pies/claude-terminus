@@ -227,7 +227,7 @@ func (ls *lists) open(f ListFor) (*list, error) {
 	l := ls.all[id]
 	if l == nil {
 		l = &list{id: id, of: ls, do: make(chan func(), 256), over: make(chan struct{}), t: todo.NewCompiler(c), asked: f,
-			watchers: map[*listWatcher]bool{}, version: -1, unwatched: time.Now()}
+			watchers: map[*listWatcher]bool{}, version: -1, changed: true, unwatched: time.Now()}
 		l.set()
 		ls.all[id] = l
 		go l.run()
@@ -357,6 +357,7 @@ func (l *list) run() {
 		}
 		if l.changed {
 			l.changed = false
+			l.settle()
 			for w := range l.watchers {
 				w.wake()
 			}
@@ -426,9 +427,31 @@ func (ls *lists) allowForeign(list, item string) error {
 
 // happened tells the user.
 func (l *list) happened(e todo.Event) {
-	id := "event/" + e.Item
+	id := "event/" + l.id + "/" + e.Item
+	n := eventNotice(l.t.Text(), e)
+	n.List = l.id
 	l.of.s.notices.set(id, nil) // also the same once more is news
-	l.of.s.notices.set(id, eventNotice(l.t.Text(), e))
+	l.of.s.notices.set(id, n)
+}
+
+// settle takes away what the user was told of tasks that are done or gone by now.
+func (l *list) settle() {
+	text := l.t.Text()
+	if text == "" { // it may not be read yet
+		return
+	}
+	open := map[string]bool{}
+	var walk func([]*todo.Item)
+	walk = func(items []*todo.Item) {
+		for _, it := range items {
+			if !it.Done {
+				open[it.ID] = true
+			}
+			walk(it.Children)
+		}
+	}
+	walk(todo.Parse(text))
+	l.of.s.notices.settle(l.id, func(task string) bool { return open[task] })
 }
 
 // scope are the sessions that count for the list.

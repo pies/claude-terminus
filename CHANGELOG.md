@@ -7,10 +7,12 @@
 - **Open closed sessions on the phone.** Open a Session lists those of the project, and its search finds all others. Or start a new one, in any folder you used before.
 - **Choose a project at the top of each tab.** On the phone, it applies to Sessions, To-do and Inbox alike. The projects you used last have a button, the rest are under More.
 - **Choose what each project's Inbox reads.** In Preferences > Inbox, or the gear in Inbox, from any of your Claude accounts. A new project starts with nothing. Which account does the work for To Do and Inbox is a setting there too.
+- **See all your notifications.** The bell in the window's header counts the new ones, and lists what you were told before. Click one to go to its session or task. Closing the list clears the new ones.
 - **New is called Inbox now.** It works as before, and keeps its place in the window.
 - **Your prompt is at the top only when you scroll up.** At the end of the conversation it no longer covers a line of the answer.
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
+- **Fix: a reminder's notification stayed for good.** A click on it now shows the task in To Do. It goes away once you have seen or ticked the task, and old ones go when the app starts.
 - **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.
 - **Fix: To Do stopped updating over how Claude wrote a line.** It now reads other bullets, spaces and checkboxes as what they mean, and skips what means nothing. If an answer is no use, it asks again.

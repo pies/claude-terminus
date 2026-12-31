@@ -87,6 +87,7 @@ func (a *App) takeComputers(all []server.Known) {
 		}
 	}
 	a.computers = now
+	a.showBells()
 }
 
 // readComputers asks the server for its list; done, if any, comes after that. Unless start, only a

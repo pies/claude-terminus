@@ -182,7 +182,7 @@ func TestLists(t *testing.T) {
 	}
 	t.Cleanup(late.Close)
 	ask(t, late.Client, Call{Do: "list", Key: phone.id})
-	if all := s.notices.list().All; len(all) != 1 || all[0].ID != "event/"+bank || all[0].Title != "Call the bank" {
+	if all := s.notices.list().All; len(all) != 1 || all[0].ID != "event/"+phone.id+"/"+bank || all[0].Title != "Call the bank" {
 		t.Errorf("%+v", all)
 	}
 	if h := ask(t, late.Client, Call{Do: "list-history", Key: phone.id, Text: bank}).History; len(h) == 0 {

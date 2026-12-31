@@ -2,11 +2,17 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"terminus/internal/todo"
 )
 
 type told struct {
@@ -172,4 +178,136 @@ func TestNoticesHaveAFocus(t *testing.T) {
 	is("phone")
 	ask(t, k, Call{Do: "mode", Key: key, Text: "default"})
 	is(ThisDevice())
+}
+
+func TestNoticesAreDismissed(t *testing.T) {
+	n := newNotices()
+	n.set("session/1", &Notice{Kind: "finished", Title: "One", Session: "1"})
+	n.set("event/l/a", &Notice{Kind: "event", Title: "A", List: "l", Task: "a"})
+	n.set("join/x", &Notice{Kind: "join", Title: "x wants to join"})
+	there := &Notices{All: []Notice{{ID: "session/2", Title: "There", At: time.Now()}}}
+	n.from(1, "attic", there)
+	ids := func() string {
+		var out []string
+		for _, o := range n.list().All {
+			out = append(out, o.ID)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	is := func(want string) {
+		t.Helper()
+		if ids() != want {
+			t.Errorf("%q, not %q", ids(), want)
+		}
+	}
+	n.dismissed("session/1")
+	n.set("session/1", &Notice{Kind: "finished", Title: "One", Session: "1"}) // the same
+	is("attic/session/2 event/l/a join/x")
+	n.dismissed("attic/session/2")
+	n.from(1, "attic", there)
+	is("event/l/a join/x")
+	n.from(1, "attic", &Notices{All: []Notice{{ID: "session/2", Title: "Something else", At: time.Now()}}})
+	is("attic/session/2 event/l/a join/x")
+	n.from(1, "attic", &Notices{})
+	n.from(1, "attic", there) // once more
+	is("attic/session/2 event/l/a join/x")
+	n.dismissed("")
+	is("join/x") // which waits for an answer
+	n.set("session/1", &Notice{Kind: "failed", Title: "One", Session: "1"})
+	is("join/x session/1")
+}
+
+func TestTaskNoticesOutliveTheServer(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "notices.json")
+	n := newNotices()
+	n.keepIn(file)
+	n.set("session/1", &Notice{Kind: "finished", Session: "1"})
+	for _, task := range []string{"a", "b", "c"} {
+		n.set("event/l/"+task, &Notice{Kind: "event", List: "l", Task: task})
+	}
+	n.shown("event/l/a")
+	n.dismissed("event/l/c")
+
+	n = newNotices()
+	n.keepIn(file)
+	if all := n.list().All; len(all) != 2 || all[0].Task != "a" || !all[0].Shown || all[1].Shown {
+		t.Fatalf("%+v", all)
+	}
+	n.settle("other", func(string) bool { return false })
+	n.settle("l", func(task string) bool { return task == "a" })
+	if all := n.list().All; len(all) != 1 || all[0].Task != "a" {
+		t.Fatalf("%+v", all)
+	}
+	n.all[0].At = time.Now().Add(-eventFresh - time.Hour)
+	n.expire()
+	if all := n.list().All; len(all) != 0 {
+		t.Fatalf("%+v", all)
+	}
+	if data, _ := os.ReadFile(file); !strings.HasPrefix(string(data), `{"events":[],"past":[{`) {
+		t.Errorf("%s", data)
+	}
+	// The history has them all, also after a restart.
+	n = newNotices()
+	n.keepIn(file)
+	past := n.history()
+	if len(past) != 4 || past[0].Task != "c" || past[3].Session != "1" || slices.ContainsFunc(past, func(o Notice) bool { return !o.Over }) {
+		t.Fatalf("%+v", past)
+	}
+}
+
+func TestNoticeHistory(t *testing.T) {
+	n := newNotices()
+	n.set("session/1", &Notice{Kind: "waiting", Body: "Needs you", Request: "p1", Session: "1"})
+	n.set("session/1", &Notice{Kind: "waiting", Body: "Needs you", Request: "p1", Session: "1", Focus: "phone"}) // the same matter
+	n.set("session/1", &Notice{Kind: "waiting", Body: "Needs you", Request: "p2", Session: "1"})
+	n.dismissed("")
+	there := &Notices{All: []Notice{{ID: "session/2", Title: "There", At: time.Now()}}}
+	n.from(1, "attic", there)
+	n.from(1, "attic", nil)
+	n.from(1, "attic", there) // it connected again
+	n.look(&conn{}, "3")
+	n.set("session/3", &Notice{Kind: "finished", Session: "3"}) // they look at it: not told
+	var got []string
+	for _, o := range n.history() {
+		got = append(got, fmt.Sprint(o.ID, " ", o.Request, " ", o.Over))
+	}
+	if want := []string{"attic/session/2  false", "session/1 p2 false", "session/1 p1 true"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	for i := range pastMost + 5 {
+		n.set("session/1", &Notice{Kind: "finished", Body: fmt.Sprint(i), Session: "1"})
+	}
+	if past := n.history(); len(past) != pastMost || past[0].Body != fmt.Sprint(pastMost+4) {
+		t.Errorf("%d, %+v", len(past), past[0])
+	}
+}
+
+// What a task waited for comes, and goes once the task is ticked.
+func TestTaskNotice(t *testing.T) {
+	withListFile(t, "- Shop\n  - Fix totals\n  - Call the bank\n")
+	_, path, s := onNetwork(t)
+	s.startLists()
+	t.Cleanup(s.lists.close)
+	app := newTold(t, path)
+	ask(t, app.Client, Call{Do: "notices"})
+	l := s.lists.each()[0]
+	var id string
+	l.ask(func() {
+		id = todo.Parse(l.t.Text())[0].Children[1].ID
+		if err := l.t.SetEvent(id, time.Now().Add(-time.Minute), "", "", ""); err != nil {
+			t.Error(err)
+		}
+		l.look()
+	})
+	eventually(t, "it is told", func() bool { return strings.HasPrefix(app.text(), "event: It's time") })
+	if n := s.notices.list().All[0]; n.List != l.id || n.Task != id || n.Title != "Call the bank" {
+		t.Errorf("%+v", n)
+	}
+	l.ask(func() {
+		if err := l.t.Tick(id, true); err != nil {
+			t.Error(err)
+		}
+	})
+	app.says(t, "")
 }

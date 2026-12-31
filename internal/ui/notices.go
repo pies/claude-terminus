@@ -40,7 +40,12 @@ func (a *App) takeNotices(l *link, all []server.Notice) {
 	}
 	if l.way == nil {
 		a.takeJoins(all)
+		if l.notices == nil {
+			a.clearLeftovers(all)
+		}
 	}
+	l.notices = append([]server.Notice{}, all...)
+	a.showBells()
 	if l.told == nil {
 		l.told, l.toldAt = map[string]string{}, map[string]int64{}
 	}
@@ -49,7 +54,7 @@ func (a *App) takeNotices(l *link, all []server.Notice) {
 			continue
 		}
 		l.toldAt[n.ID] = n.At.UnixNano()
-		if n.Shown || !a.concerns(l, &n) {
+		if !a.concerns(l, &n) {
 			continue
 		}
 		name := n.ID
@@ -57,6 +62,9 @@ func (a *App) takeNotices(l *link, all []server.Notice) {
 			name = n.Session
 		}
 		l.told[n.ID] = name
+		if n.Shown { // before a restart: it is still there, and is to go once it no longer holds
+			continue
+		}
 		a.showNotice(name, &n)
 		if l.way == nil {
 			go l.ask(server.Call{Do: "notice-shown", Text: n.ID})
@@ -105,6 +113,8 @@ func (a *App) showNotice(name string, n *server.Notice) {
 		}
 		g.SetDefaultActionAndTarget("app.focus-session", target)
 		g.AddButtonWithTarget("Open", "app.focus-session", target)
+	case n.Task != "":
+		g.SetDefaultActionAndTarget("app.show-task", glibv2.NewVariantString(n.List+"/"+n.Task))
 	case n.Vault != "":
 		g.AddButtonWithTarget("Renew", "app.renew-vault", glibv2.NewVariantString(n.Vault))
 	case n.Kind == "join":
@@ -112,9 +122,10 @@ func (a *App) showNotice(name string, n *server.Notice) {
 		g.SetDefaultActionAndTarget("app.ask-join", target)
 		g.AddButtonWithTarget("Type the Code…", "app.ask-join", target)
 	case n.Kind == "foreign":
+		g.SetDefaultActionAndTarget("app.show-task", glibv2.NewVariantString(n.Key+"/"+n.Request))
 		g.AddButtonWithTarget("Allow", "app.allow-check", glibv2.NewVariantString(n.Key+" "+n.Request))
 	case n.Kind == "differ":
-		g.SetDefaultAction("app.preferences")
+		g.SetDefaultAction("app.server-preferences")
 	}
 	a.SendNotification(name, g)
 }

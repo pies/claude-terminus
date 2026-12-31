@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -66,6 +67,7 @@ func Run() int {
 	s.startWithApp()
 	s.startVaults()
 	go s.watchIcons()
+	s.notices.keepIn(filepath.Join(claude.StateHome(), "terminus", "notices.json"))
 	s.startLists()
 	s.net.open()
 	over, cleared := make(chan struct{}), make(chan struct{})

@@ -277,6 +277,7 @@ type Reply struct {
 	Spaces    *Workspace         `json:"spaces,omitempty"`   // news, after "spaces"; space-put: the one that was put
 	Notes     bool               `json:"notes,omitempty"`    // hello: it has notices
 	Notices   *Notices           `json:"notices,omitempty"`  // news, after "notices"
+	Told      []Notice           `json:"told,omitempty"`     // notice-history
 	Updates   bool               `json:"updates,omitempty"`  // hello: it updates Claude Code
 	Claude    *ClaudeCodes       `json:"claude,omitempty"`   // news, after "claude"
 	Hops      int                `json:"hops,omitempty"`     // hello: how many servers passed it on

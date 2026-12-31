@@ -106,6 +106,9 @@ func (s *Server) chosen(n Notice, choice, token string) {
 		if n.Session != "" && n.Computer == "" {
 			words = append(words[:len(words):len(words)], "--resume", n.Session)
 		}
+		if n.Task != "" && n.Computer == "" {
+			words = append(words[:len(words):len(words)], "--task", n.List+"/"+n.Task)
+		}
 		cmd := exec.Command(words[0], words[1:]...)
 		cmd.Env = append(os.Environ(), service.Environment()...)
 		if token != "" {

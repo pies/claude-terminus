@@ -35,6 +35,9 @@ type link struct {
 	told   map[string]string // the notices shown, with their notification's name; for the main loop
 	toldAt map[string]int64  // and those that were not to be shown
 
+	notices []server.Notice // all there are, for the bell; nil: not known yet
+	past    []server.Notice // all that the user was told, as it was last asked for
+
 	// Of another computer's server (computers.go):
 	way    []string // to it, by this computer's server; nil: that one itself
 	name   string

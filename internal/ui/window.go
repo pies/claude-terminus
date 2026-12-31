@@ -37,6 +37,7 @@ type Window struct {
 	projectBtn *gtk.MenuButton
 	usageBtn   *gtk.MenuButton
 	vaultBtn   *gtk.MenuButton
+	bell       *noticesBell
 	todoBtn    *gtk.Button
 	updateBtn  *gtk.Button
 	claudeBtn  *gtk.Button // updates Claude Code
@@ -71,6 +72,8 @@ func (a *App) newWindow() *Window {
 	header.PackEnd(w.usageBtn)
 	w.vaultBtn = w.newVaultButton()
 	header.PackEnd(w.vaultBtn)
+	w.bell = w.newNoticesBell()
+	header.PackEnd(w.bell)
 	w.updateBtn = gtk.NewButtonWithLabel("Restart to Update")
 	w.updateBtn.SetTooltipText("There is a newer version of Terminus. Every window and tab comes back")
 	w.updateBtn.SetVisible(a.newer)
