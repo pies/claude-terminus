@@ -170,3 +170,48 @@ func TestVaultOfClosedSession(t *testing.T) {
 		t.Errorf("asked again: %+v", st)
 	}
 }
+
+// While nobody is at an app, the notice that AWS Vault needs them comes once until it is unlocked.
+func TestVaultNoticeComesOnce(t *testing.T) {
+	_, path, s := onNetwork(t)
+	home := claude.Home
+	claude.Home = t.TempDir()
+	t.Cleanup(func() { claude.Home = home })
+	t.Setenv("SHELL", "/bin/bash")
+	t.Setenv("HOME", claude.Home)
+	program := filepath.Join(claude.Home, "aws-vault")
+	if err := os.WriteFile(program, []byte(askingVault), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.startVaults()
+	t.Cleanup(s.vaults.Stop)
+	command := program + " exec work"
+	app := local(t, path)
+	const id = "22222222-2222-4222-8222-222222222222"
+	ask(t, app, Call{Do: "open", Open: &Open{ID: id, Setup: Setup{Cwd: "/", Vault: command}}})
+	told := func() bool {
+		s.lookForNotices()
+		return len(s.notices.list().All) == 1
+	}
+	ask(t, app, Call{Do: "start", Key: id})
+	eventually(t, "it is told", told)
+	v := s.vaults.ByID(vault.ID(command))
+	if !told() {
+		t.Error("it went by itself")
+	}
+	ask(t, app, Call{Do: "present", Now: true})
+	eventually(t, "it asks", func() bool { return v.Status().State == vault.Asking })
+	if told() {
+		t.Error("told at the app")
+	}
+	ask(t, app, Call{Do: "present"})
+	if told() {
+		t.Error("told once more")
+	}
+	v.Answer("sesame")
+	eventually(t, "it is unlocked", func() bool { s.lookForNotices(); return v.Status().Ready })
+	s.lookForNotices()
+	if len(s.vaultTold) != 0 {
+		t.Error("the next time it isn't told")
+	}
+}

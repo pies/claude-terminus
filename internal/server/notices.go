@@ -480,6 +480,12 @@ func eventNotice(list string, e todo.Event) *Notice {
 	return &Notice{Kind: "event", Title: title, Body: body, Urgent: true, Task: e.Item}
 }
 
+// Whether the user was told that AWS Vault needs them, since it was last unlocked (Server.vaultTold).
+const (
+	tellsNow = iota + 1
+	toldBefore
+)
+
 const vaultEndsSoon = 30 * time.Minute
 
 // watchNotices sees to what isn't said when it happens: AWS Vault, and what computers don't share.
@@ -517,9 +523,15 @@ func (s *Server) lookForNotices() {
 	var asks, ends *Notice
 	for _, v := range s.vaultStates() {
 		asked := v.State == vault.Asking || v.State == vault.Locked && v.Wanted
-		if asked && !here && (used[v.ID] || v.For != "") {
+		switch told := s.vaultTold[v.ID]; {
+		case v.Ready:
+			delete(s.vaultTold, v.ID)
+		case asked && !here && (used[v.ID] || v.For != "") && told != toldBefore:
+			s.vaultTold[v.ID] = tellsNow
 			asks = &Notice{Kind: "vault", Title: "AWS Vault needs you", Urgent: true,
 				Body: "A session needs access to AWS. It asks for your YubiKey or passphrase when you come to the window."}
+		case told == tellsNow || here && (asked || v.State == vault.Touch): // once is enough
+			s.vaultTold[v.ID] = toldBefore
 		}
 		if left := time.Until(v.Until); v.Ready && used[v.ID] && left > 0 && left < vaultEndsSoon {
 			at := v.Until.Local().Format("15:04") // not the minutes left: it would be news each minute

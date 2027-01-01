@@ -173,7 +173,7 @@ func newVaultBar(w *Window) *vaultBar {
 	for _, x := range []gtk.Widgetter{b.icon, b.spinner, b.text, b.entry, b.plain, b.button} {
 		line.Append(x)
 	}
-	line.Append(iconButton("window-close-symbolic", "Not now: it asks again when AWS is needed", func() {
+	line.Append(iconButton("window-close-symbolic", "Not now. To get access later, use the lock in the header", func() {
 		if b.v != nil {
 			b.v.Dismiss()
 		}

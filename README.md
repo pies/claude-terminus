@@ -15,7 +15,7 @@ A GNOME app, also for the Mac, for [Claude Code](https://claude.com/claude-code)
 - **Files** named in a conversation open in a tab, at their line. Pictures open over the window, and can move to one of their own.
 - **Usage limits** in the header, for the account of the current tab, as Claude Code reports them with each answer.
 - **Crashes cost little**: the app starts again with your tabs and unsent prompts. It writes a report that you can check, copy, or open as an issue. Nothing is sent by itself.
-- **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). The app asks for your YubiKey or passphrase in a strip under the header, when a session needs it and you are there.
+- **AWS Vault** (optional): sessions get access to AWS through [aws-vault](https://github.com/ByteNess/aws-vault). The app asks for your YubiKey or passphrase in a strip under the header, when a session needs it and you are there. It asks once: if you miss it, press Try Again when it suits you.
 - **All of Claude Code's commands**, also those that it only has in a terminal: `/rewind`, `/branch`, `/diff`, `/btw`, `/export` and so on are the app's own, and screens such as `/permissions` open in a terminal. `/help` lists them.
 - **To Do** (optional): a list that Terminus keeps up to date from your sessions and your own notes, and optionally Jira and GitLab. **Inbox** sums up what came in by mail, chat and the like. See [To Do and Inbox](#to-do-and-inbox).
 - **Running**: all Claude Code sessions on your computers, in any app, with their memory and CPU. Pause, continue or close them there.

@@ -41,6 +41,9 @@ type Server struct {
 	lists   *lists // nil: none
 	spaces  *spaces
 	notices *notices
+
+	vaultTold map[string]int // by vault; only for lookForNotices
+
 	shows   atomic.Int32 // apps on this computer that show the notices
 	main    *mainServer
 	sharer  *sharer
@@ -72,6 +75,7 @@ func New() *Server {
 	s.icons = newIconStore()
 	s.spaces = newSpaces()
 	s.notices = newNotices()
+	s.vaultTold = map[string]int{}
 	s.main = newMainServer(s)
 	s.tokens = newTokens()
 	s.sharer = newSharer(s)

@@ -108,7 +108,7 @@ func (k *tester) calls() int {
 
 func (k *tester) until(what string, f func(Status) bool) Status {
 	k.Helper()
-	for range 300 {
+	for range 2000 { // a busy computer takes its time with the login shells
 		if st := k.v.Status(); f(st) {
 			return st
 		}
@@ -276,7 +276,7 @@ func TestComesMeanwhile(t *testing.T) {
 	k.write("touched", "")
 	k.write("pass", "open sesame") // else no new session is needed
 	for i := range 12 {
-		k.v.update(func() { k.v.creds, k.v.st, k.v.pass = nil, Status{}, "" })
+		k.v.update(func() { k.v.creds, k.v.st, k.v.pass, k.v.asked, k.v.away = nil, Status{}, "", false, false })
 		k.s.SetPresent(false)
 		k.v.Want()
 		time.Sleep(time.Duration(i) * 2 * time.Millisecond)
@@ -310,5 +310,57 @@ func TestUnused(t *testing.T) {
 	k.s.AskOnlyIf(func(id string) bool { return k.s.ByID(id) == k.v })
 	if code, _ := k.request(""); code != 200 || k.calls() != 1 {
 		t.Error(code, k.calls())
+	}
+}
+
+// Missed once, it isn't asked for again by itself: not by a request, a session that starts or the user
+// coming back. A session that lasts, or the user, gets it going again.
+func TestAsksOnce(t *testing.T) {
+	k := setup(t)
+	k.s.SetPresent(true)
+	k.request("")
+	later := func() { k.v.update(func() { k.v.failed = time.Now().Add(-time.Hour) }) }
+	idle := func() {
+		k.until("at rest", func(Status) bool { k.v.mu.Lock(); defer k.v.mu.Unlock(); return k.v.finished == nil })
+	}
+	nags := func(what string, state State) {
+		t.Helper()
+		later()
+		if code, _ := k.request(""); code != 503 {
+			t.Error(what, code)
+		}
+		k.v.Want()
+		k.s.SetPresent(false)
+		k.s.SetPresent(true)
+		time.Sleep(100 * time.Millisecond)
+		idle()
+		if st := k.v.Status(); k.calls() != 1 || st.State != state || st.Wanted != (state == Locked) {
+			t.Errorf("%s: %d calls, %+v", what, k.calls(), st)
+		}
+	}
+	nags("missed", Locked)
+	k.v.Dismiss()
+	nags("dismissed", Idle)
+	if !k.v.Drop() || k.v.Drop() {
+		t.Error("dropped not once")
+	}
+	nags("another session", Locked) // it shows, and waits for a click
+	later()
+	k.write("touched", "")
+	k.v.Unlock()
+	k.until("ready", func(s Status) bool { return s.Ready && s.State == Idle })
+	// Once it has run out, it is asked for again.
+	k.v.update(func() { k.v.creds = nil })
+	os.Remove(filepath.Join(k.dir, "list"))
+	if code, _ := k.request(""); code != 200 || k.calls() != 3 {
+		t.Error(code, k.calls())
+	}
+	// Unlocked elsewhere, such as in a terminal, it needs no user.
+	os.Rename(filepath.Join(k.dir, "list"), filepath.Join(k.dir, "list.kept"))
+	os.Remove(filepath.Join(k.dir, "touched"))
+	k.v.update(func() { k.v.creds, k.v.asked = nil, true })
+	os.Rename(filepath.Join(k.dir, "list.kept"), filepath.Join(k.dir, "list"))
+	if code, _ := k.request(""); code != 200 {
+		t.Error(code)
 	}
 }

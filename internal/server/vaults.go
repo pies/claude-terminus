@@ -154,9 +154,8 @@ func (s *Server) dropVaults() {
 		return
 	}
 	for id, v := range s.vaults.All() {
-		if v.Status().Wanted && !s.vaultUsed(id) {
+		if !s.vaultUsed(id) && v.Drop() {
 			slog.Info("AWS Vault is no longer needed: the sessions that use it are closed")
-			v.Dismiss()
 		}
 	}
 }

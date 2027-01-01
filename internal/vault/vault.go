@@ -80,6 +80,8 @@ type Vault struct {
 	run      *run
 	failed   time.Time
 	waits    bool          // what ran last left it to the user to come
+	asked    bool          // the user was asked in vain: not again by itself, until they unlock it
+	away     bool          // they dismissed it: it doesn't show either, until no session needs it
 	finished chan struct{} // closed when what runs now has ended
 }
 
@@ -119,7 +121,7 @@ func (v *Vault) update(f func()) {
 func (v *Vault) Want() {
 	v.mu.Lock()
 	need := v.creds.left() < spare
-	if need && v.run == nil && v.st.State != Busy {
+	if need && v.run == nil && v.st.State != Busy && !v.away {
 		v.st.Wanted = true
 	}
 	v.mu.Unlock()
@@ -129,27 +131,55 @@ func (v *Vault) Want() {
 }
 
 // Unlock asks for the touch (again).
-func (v *Vault) Unlock() { v.start(true, false) }
+func (v *Vault) Unlock() { v.back(); v.start(true, false) }
 
 // Renew starts a new session although the one that is there still lasts.
-func (v *Vault) Renew() { v.start(true, true) }
+func (v *Vault) Renew() { v.back(); v.start(true, true) }
 
-// Dismiss stops asking until somebody needs credentials again.
+func (v *Vault) back() {
+	v.mu.Lock()
+	v.away = false
+	v.mu.Unlock()
+}
+
+// Dismiss stops asking until the user unlocks it.
 func (v *Vault) Dismiss() {
 	v.update(func() {
-		v.st.Wanted = false
-		if v.run != nil {
-			v.run.end()
-		} else if v.st.State == Locked {
-			v.st.State = Idle
-		}
+		v.asked, v.away = true, true
+		v.stopAsking()
 	})
+}
+
+// Drop stops asking because no session needs it any more. One that does later shows that again. It is
+// false if there was nothing to stop.
+func (v *Vault) Drop() bool {
+	v.mu.Lock()
+	any := v.st.Wanted || v.away
+	v.away = false
+	if any {
+		v.stopAsking()
+	}
+	v.mu.Unlock()
+	if any {
+		v.changed()
+	}
+	return any
+}
+
+// stopAsking is called with mu held.
+func (v *Vault) stopAsking() {
+	v.st.Wanted = false
+	if v.run != nil {
+		v.run.end()
+	} else if v.st.State == Locked {
+		v.st.State = Idle
+	}
 }
 
 // SetPresent says whether the user is at the app. What waited for them goes on when they are.
 func (v *Vault) SetPresent(on bool) {
 	v.mu.Lock()
-	again := on && !v.present && v.st.State == Locked && v.st.Wanted
+	again := on && !v.present && v.st.State == Locked && v.st.Wanted && !v.asked
 	v.present = on
 	v.mu.Unlock()
 	if again {
@@ -208,13 +238,14 @@ func (v *Vault) has() *Credentials {
 
 // Get waits for credentials, until the user has unlocked them.
 func (v *Vault) Get(ctx context.Context) (*Credentials, error) {
-	for {
+	for tried := false; ; tried = true {
 		v.mu.Lock()
 		creds, left, since := v.creds, v.creds.left(), time.Since(v.failed)
 		away := v.st.State == Locked && v.failed.IsZero() && !v.present
 		tired := v.finished == nil && since < calm
-		told := v.st.Wanted
-		if left <= 0 {
+		tired = tired || tried && v.asked && v.finished == nil
+		told := v.st.Wanted || v.away
+		if left <= 0 && !v.away {
 			v.st.Wanted = true
 		}
 		v.mu.Unlock()
@@ -285,12 +316,20 @@ func (v *Vault) start(asked, renew bool) <-chan struct{} {
 	return done
 }
 
-func (v *Vault) attempt(asked, renew bool) (again bool) {
+func (v *Vault) attempt(asked, renew bool) (retry bool) {
 	profiles := chain(readConfig(), v.cmd.Profile)
 	left, owner := v.list(profiles)
 	v.mu.Lock()
-	alone := !v.present && !asked
+	alone, again := !v.present && !asked, v.asked && !asked
 	v.mu.Unlock()
+	if left <= 0 && again {
+		v.update(func() {
+			if v.st.Wanted {
+				v.st.State = Locked
+			}
+		})
+		return false
+	}
 	if left <= 0 && alone {
 		// It would ask for the YubiKey, and give up before the user is back.
 		v.update(func() {
@@ -305,6 +344,7 @@ func (v *Vault) attempt(asked, renew bool) (again bool) {
 			v.st.Message = ""
 		}
 	})
+	needed := left <= 0 || renew // else it got no further than AWS
 	if renew {
 		v.shell("clear", owner)
 	}
@@ -315,7 +355,7 @@ func (v *Vault) attempt(asked, renew bool) (again bool) {
 	v.update(func() {
 		v.run = nil
 		if err == nil {
-			v.creds, v.failed = creds, time.Time{}
+			v.creds, v.failed, v.asked, v.away = creds, time.Time{}, false, false
 			v.st = Status{Until: creds.Expiration}
 			if left > 0 {
 				v.st.Until = time.Now().Add(left)
@@ -327,15 +367,18 @@ func (v *Vault) attempt(asked, renew bool) (again bool) {
 		if wrong {
 			v.pass = ""
 		}
-		again = (wrong || old) && v.present && v.st.Wanted
+		retry = (wrong || old) && v.present && v.st.Wanted
 		v.st.State, v.st.Message, v.st.Prompt, v.failed = Locked, what, "", time.Now()
 		if !v.st.Wanted && !asked {
 			v.st.State = Idle // it was dismissed, or only got ahead of time
-		} else if again {
+		} else if retry {
 			v.st.State = Busy
 		}
+		if needed && !retry {
+			v.asked = true
+		}
 	})
-	return again
+	return retry
 }
 
 // explain says in a few words why aws-vault failed.
