@@ -62,6 +62,12 @@ func (s *Server) LentEnv(id string) []string {
 	return nil
 }
 
+func (l *lent) has() *Credentials {
+	l.kept.mu.Lock()
+	defer l.kept.mu.Unlock()
+	return l.kept.creds
+}
+
 // get keeps the credentials while they last: the other computer can be off for a while.
 func (l *lent) get(ctx context.Context) (*Credentials, error) {
 	l.kept.mu.Lock()

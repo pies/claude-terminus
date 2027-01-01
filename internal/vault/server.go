@@ -35,6 +35,8 @@ type Server struct {
 	byPath map[string]*Vault
 	lent   map[string]*lent // by path
 	here   bool
+
+	used func(id string) bool // see AskOnlyIf; nil: all are
 }
 
 // address is where sessions ask, and what they show for it.
@@ -133,6 +135,14 @@ func (s *Server) env(tab []string, path string) []string {
 	return append(slices.Clone(tab), "AWS_CONTAINER_CREDENTIALS_FULL_URI=http://"+s.addr+path, "AWS_CONTAINER_AUTHORIZATION_TOKEN="+s.token)
 }
 
+// AskOnlyIf says whether a session uses the one with an ID, here or on another computer. What a
+// closed session left running gets the credentials there are, but the user isn't asked for it.
+func (s *Server) AskOnlyIf(used func(id string) bool) {
+	s.mu.Lock()
+	s.used = used
+	s.mu.Unlock()
+}
+
 // SetPresent says whether the user is at the app.
 func (s *Server) SetPresent(on bool) {
 	s.mu.Lock()
@@ -168,12 +178,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	get := (func(context.Context) (*Credentials, error))(nil)
+	var has func() *Credentials
 	if l := s.lent[r.URL.Path]; l != nil {
-		get = l.get
+		get, has = l.get, l.has
 	} else if v := s.byPath[r.URL.Path]; v != nil {
-		get = v.Get
+		get, has = v.Get, v.has
 	}
+	used := s.used
 	s.mu.Unlock()
+	if get != nil && used != nil && !used(strings.TrimPrefix(r.URL.Path, "/")) {
+		get = func(context.Context) (*Credentials, error) {
+			if c := has(); c.left() > 0 {
+				return c, nil
+			}
+			return nil, errUnused
+		}
+	}
 	if get == nil || r.Method != http.MethodGet {
 		reply(http.StatusNotFound, map[string]string{"message": "nothing here"})
 		return

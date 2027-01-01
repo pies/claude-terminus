@@ -489,6 +489,7 @@ func (s *Server) watchNotices(done <-chan struct{}) {
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	for {
+		s.dropVaults()
 		s.lookForNotices()
 		s.notices.expire()
 		select {

@@ -197,6 +197,15 @@ func (v *Vault) Stop() {
 
 var errLocked = errors.New("AWS Vault is locked. The user has to unlock it in Terminus (a touch of the YubiKey); ask them, then try again")
 
+var errUnused = errors.New("The session that started this program is closed, so Terminus doesn't ask for AWS access. Open the session again, or start the program in another one")
+
+// has is what there is now, without asking for it.
+func (v *Vault) has() *Credentials {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.creds
+}
+
 // Get waits for credentials, until the user has unlocked them.
 func (v *Vault) Get(ctx context.Context) (*Credentials, error) {
 	for {

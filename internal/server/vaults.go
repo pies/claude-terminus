@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"terminus/internal/claude"
 	"terminus/internal/project"
@@ -119,8 +120,45 @@ func (s *Server) startVaults() {
 		slog.Error("no AWS Vault", "error", err)
 		return
 	}
+	v.AskOnlyIf(s.vaultUsed)
 	s.vaults = v
 	s.borrow()
+}
+
+// vaultUsed is whether an open session uses it, or one of another computer that asked not long ago.
+func (s *Server) vaultUsed(id string) bool {
+	s.mu.Lock()
+	all := slices.Clone(s.sessions)
+	s.mu.Unlock()
+	for _, h := range all {
+		h.mu.Lock()
+		uses := !h.closed && h.vaultID() == id
+		h.mu.Unlock()
+		if uses {
+			return true
+		}
+	}
+	s.sharing.mu.Lock()
+	defer s.sharing.mu.Unlock()
+	a, ok := s.sharing.askedBy[id]
+	return ok && time.Since(a.at) < askedLately
+}
+
+// askedLately: another computer doesn't say when its session is closed, but one that still needs AWS
+// asks again.
+const askedLately = 10 * time.Minute
+
+// dropVaults stops asking the user for what no session waits for any more.
+func (s *Server) dropVaults() {
+	if s.vaults == nil {
+		return
+	}
+	for id, v := range s.vaults.All() {
+		if v.Status().Wanted && !s.vaultUsed(id) {
+			slog.Info("AWS Vault is no longer needed: the sessions that use it are closed")
+			v.Dismiss()
+		}
+	}
 }
 
 func (s *Server) vaultStates() (out []VaultState) {

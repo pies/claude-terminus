@@ -292,3 +292,23 @@ func TestComesMeanwhile(t *testing.T) {
 		}
 	}
 }
+
+// What a closed session left running gets what there is, but the user isn't asked for it.
+func TestUnused(t *testing.T) {
+	k := setup(t)
+	k.write("touched", "")
+	k.s.SetPresent(true)
+	k.s.AskOnlyIf(func(string) bool { return false })
+	if code, _ := k.request(""); code != 503 || k.calls() != 0 || k.v.Status().Wanted {
+		t.Error(code, k.calls(), k.v.Status())
+	}
+	k.v.update(func() { k.v.creds = &Credentials{AccessKeyId: "AK", Expiration: time.Now().Add(time.Minute)} })
+	if code, got := k.request(""); code != 200 || got["AccessKeyId"] != "AK" || k.calls() != 0 {
+		t.Error(code, got, k.calls())
+	}
+	k.v.update(func() { k.v.creds = nil })
+	k.s.AskOnlyIf(func(id string) bool { return k.s.ByID(id) == k.v })
+	if code, _ := k.request(""); code != 200 || k.calls() != 1 {
+		t.Error(code, k.calls())
+	}
+}

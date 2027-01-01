@@ -13,6 +13,7 @@
 - **Notifications come where you last used a session.** Send a prompt from your phone, and its notifications come there. Use it on the desktop again, and they come back.
 - **Scroll up to read a session from its start.** Earlier messages load as you get near them. Before, a long session said “Earlier messages are not shown”.
 - **Fix: a reminder's notification stayed for good.** A click on it now shows the task in To Do. It goes away once you have seen or ticked the task, and old ones go when the app starts.
+- **Fix: asked for AWS Vault after its sessions were closed.** It now stops with the last session that uses AWS. Programs left running by a closed session no longer make it ask either.
 - **Fix: selecting code missed the first characters.** In a code block, the selection started one or two characters to the right of the pointer, and sometimes a line too low.
 - **Fix: Inbox kept showing sources you turned off.** What they brought in before now goes too, except what you starred. It comes back when you turn them on.
 - **Fix: tabs failed to open while the server restarted.** The app gave up too early, and froze meanwhile. Now it waits, and the sessions go on.

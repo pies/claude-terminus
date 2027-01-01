@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"terminus/internal/claude"
 	"terminus/internal/vault"
@@ -127,5 +128,45 @@ func TestSavedVault(t *testing.T) {
 		if _, c := SavedVault(folder); c != want {
 			t.Errorf("%s: %q, not %q", folder, c, want)
 		}
+	}
+}
+
+// Once the sessions that need AWS are closed, nobody is asked for it any more.
+func TestVaultOfClosedSession(t *testing.T) {
+	_, path, s := onNetwork(t)
+	home := claude.Home
+	claude.Home = t.TempDir()
+	t.Cleanup(func() { claude.Home = home })
+	t.Setenv("SHELL", "/bin/bash")
+	t.Setenv("HOME", claude.Home)
+	program := filepath.Join(claude.Home, "aws-vault")
+	if err := os.WriteFile(program, []byte(askingVault), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.startVaults()
+	t.Cleanup(s.vaults.Stop)
+	command := program + " exec work"
+	app := local(t, path)
+	const one, two = "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
+	for _, id := range []string{one, two} {
+		ask(t, app, Call{Do: "open", Open: &Open{ID: id, Setup: Setup{Cwd: "/", Vault: command}}})
+	}
+	ask(t, app, Call{Do: "present", Now: true})
+	ask(t, app, Call{Do: "start", Key: one})
+	v := s.vaults.ByID(vault.ID(command))
+	eventually(t, "it asks", func() bool { return v.Status().State == vault.Asking })
+	ask(t, app, Call{Do: "close", Key: one})
+	s.dropVaults()
+	if st := v.Status(); st.State != vault.Asking || !st.Wanted { // the other one still uses it
+		t.Errorf("%+v", st)
+	}
+	ask(t, app, Call{Do: "close", Key: two})
+	s.dropVaults()
+	eventually(t, "it asks no more", func() bool { return v.Status().State == vault.Idle })
+	ask(t, app, Call{Do: "present"})
+	ask(t, app, Call{Do: "present", Now: true}) // the user comes back to the window
+	time.Sleep(200 * time.Millisecond)
+	if st := v.Status(); st.State != vault.Idle || st.Wanted {
+		t.Errorf("asked again: %+v", st)
 	}
 }
