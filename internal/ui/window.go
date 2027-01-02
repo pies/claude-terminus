@@ -19,11 +19,11 @@ import (
 
 // Window has one or more panes with conversations in tabs.
 type Window struct {
-	tools      *tools            // To Do, Inbox and Agent, around the panes
-	feedBtn    *gtk.Button       // Inbox's icon in the edge bar
-	agent      *agentView        // the agent it shows, if any
-	runs       *runningView      // the sessions that run on this computer
-	onlyAction *gio.SimpleAction // the tab menu's Only Messages
+	tools       *tools            // To Do, Inbox and Agent, around the panes
+	feedBtn     *gtk.Button       // Inbox's icon in the edge bar
+	agent       *agentView        // the agent it shows, if any
+	runs        *runningView      // the sessions that run on this computer
+	callsAction *gio.SimpleAction // the tab menu's Show Tool Calls
 	*adw.ApplicationWindow
 	id         string // for the tab menu
 	toasts     *adw.ToastOverlay
@@ -356,16 +356,16 @@ func (w *Window) actions() {
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)
 	withTab("move-away", w.moveAway)
-	only := gio.NewSimpleActionStateful("only-messages", nil, glibv2.NewVariantBoolean(false))
-	only.ConnectActivate(func(*glibv2.Variant) {
+	calls := gio.NewSimpleActionStateful("tool-calls", nil, glibv2.NewVariantBoolean(true))
+	calls.ConnectActivate(func(*glibv2.Variant) {
 		if c := w.current(); c != nil {
 			c.onlyMessages(!c.messagesOnly)
 			c.Changed()
-			w.showMessagesOnly()
+			w.showToolCalls()
 		}
 	})
-	w.AddAction(only)
-	w.onlyAction = only
+	w.AddAction(calls)
+	w.callsAction = calls
 	withTab("copy-id", func(c *Conversation) { copyText(w, c.S.ID) })
 	add("open-folder", func() {
 		if c := w.current(); c != nil && c.notThere() {
@@ -377,12 +377,12 @@ func (w *Window) actions() {
 	})
 }
 
-// showMessagesOnly: the tab menu's Only Messages is checked for the current tab.
-func (w *Window) showMessagesOnly() {
-	if a := w.onlyAction; a != nil {
+// showToolCalls: the tab menu's Show Tool Calls is checked for the current tab, unless they are hidden.
+func (w *Window) showToolCalls() {
+	if a := w.callsAction; a != nil {
 		c := w.current()
 		a.SetEnabled(c != nil)
-		a.SetState(glibv2.NewVariantBoolean(c != nil && c.messagesOnly))
+		a.SetState(glibv2.NewVariantBoolean(c == nil || !c.messagesOnly))
 	}
 }
 

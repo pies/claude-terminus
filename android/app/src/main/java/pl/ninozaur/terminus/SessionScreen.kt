@@ -259,7 +259,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onOpen: (SessionRef) -> Unit, onBac
           } else {
             Box {
               IconButton(onClick = { start(); picking = true }, enabled = s != null) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
-              if (s != null) Choosers(s, shown.models, home.limits[ref.computer]?.get(s.account.orEmpty()).orEmpty(), picking, { picking = false }, { find.open = true }, { prompts = true }, { run { hint("Making a child session…"); val (to, tell) = hub.child(ref.computer, s); handle(Did.Opened(to, tell)) } }, { run { handle(ownCommand(c, "/btw") ?: Did.Done) } }, close, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
+              if (s != null) Choosers(s, shown.models, home.limits[ref.computer]?.get(s.account.orEmpty()).orEmpty(), picking, { picking = false }, hub.mainTabOf(ref.computer, s.id) != null, { find.open = true }, { prompts = true }, { run { hint("Making the session…"); val (to, tell) = hub.child(ref.computer, s); handle(Did.Opened(to, tell)) } }, { run { handle(ownCommand(c, "/btw") ?: Did.Done) } }, close, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
             }
           }
         },
@@ -513,12 +513,12 @@ private fun LimitView(l: Limit) {
 
 /** The menu: search, prompts, usage limits, permission modes and models. */
 @Composable
-private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, onFind: () -> Unit, onPrompts: () -> Unit, onChild: () -> Unit, onSide: () -> Unit, onEnd: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
+private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, child: Boolean, onFind: () -> Unit, onPrompts: () -> Unit, onChild: () -> Unit, onSide: () -> Unit, onEnd: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
   val scheme = MaterialTheme.colorScheme
   DropdownMenu(open, onClose, Modifier.widthIn(min = 280.dp)) {
     DropdownMenuItem({ MText("Search in this session") }, onClick = { onClose(); onFind() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) })
     DropdownMenuItem({ MText("Previous prompts") }, onClick = { onClose(); onPrompts() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_again), null, Modifier.size(20.dp)) })
-    DropdownMenuItem({ MText("New child session") }, onClick = { onClose(); onChild() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp)) })
+    DropdownMenuItem({ MText(if (child) "New sibling session" else "New child session") }, onClick = { onClose(); onChild() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp)) })
     DropdownMenuItem({ MText("Side session") }, onClick = { onClose(); onSide() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_sessions), null, Modifier.size(20.dp)) })
     DropdownMenuItem({ MText("Close this session…") }, onClick = { onClose(); onEnd() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp)) })
     HorizontalDivider(Modifier.padding(vertical = 4.dp))

@@ -59,13 +59,18 @@ func newTabStrip(p *pane, end gtk.Widgetter) *tabStrip {
 
 	click := gtk.NewGestureClick()
 	click.SetButton(0)
-	click.ConnectPressed(func(_ int, x, y float64) {
+	var again *stripTab // the title of a group, pressed while it was the tab in use
+	click.ConnectPressed(func(n int, x, y float64) {
 		t := s.at(x)
+		again = nil
 		if t == nil || click.CurrentButton() == gdk.BUTTON_PRIMARY && s.onButton(x, y) {
 			return
 		}
 		switch click.CurrentButton() {
 		case gdk.BUTTON_PRIMARY:
+			if n == 1 && t.HasCSSClass("first") && t.page.Selected() && p.win.tab() == p.tab() {
+				again = t
+			}
 			p.view.SetSelectedPage(t.page)
 			idle(p.focus)
 		case gdk.BUTTON_SECONDARY:
@@ -73,8 +78,12 @@ func newTabStrip(p *pane, end gtk.Widgetter) *tabStrip {
 		}
 	})
 	click.ConnectReleased(func(_ int, x, _ float64) { // (not after a drag)
-		if t := s.at(x); t != nil && click.CurrentButton() == gdk.BUTTON_MIDDLE {
+		switch t := s.at(x); {
+		case t == nil:
+		case click.CurrentButton() == gdk.BUTTON_MIDDLE:
 			p.view.ClosePage(t.page)
+		case t == again && t.group != nil:
+			p.win.app.fold(t.group, !t.group.Folded)
 		}
 	})
 	control(s.row, click)

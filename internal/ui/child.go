@@ -11,24 +11,31 @@ import (
 // and a branch of its own, which the main session merges when the child asks it to (the server's
 // worktree.go). What became of the branch is in the bar at the top of the child.
 
-// newChild starts one, with this session's account and model.
+// newChild starts one, with this session's account and model. From a child, it is another one of its
+// main session.
 func (c *Conversation) newChild() {
+	from := c // it is the one that shows
+	if p := c.parent(); p != nil {
+		c = p
+	}
 	if c.closed || c.pane == nil || c.branching {
 		return
 	}
 	c.branching = true
 	after(700, func() bool { // a big repository takes a moment
-		if c.branching && !c.closed {
-			c.hint("Making a worktree for the child session…", 60000)
+		if c.branching && !from.closed {
+			from.hint("Making a worktree for the child session…", 60000)
 		}
 		return false
 	})
 	c.askServer(server.Call{Do: "tree-new", Text: c.S.Cwd, Key: c.S.ID}, func(r *server.Reply, err error) {
 		c.branching = false
+		if !from.closed {
+			from.hint("", 1)
+		}
 		if c.closed || c.pane == nil {
 			return
 		}
-		c.hint("", 1)
 		cwd, hint := c.S.Cwd, ""
 		switch {
 		case err != nil:

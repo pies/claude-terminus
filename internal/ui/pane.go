@@ -53,10 +53,14 @@ func (w *Window) fullMenu() *gio.Menu {
 	menu := gio.NewMenu()
 	c := w.current()
 	if c != nil {
-		menu.AppendSection("", menuOf("New Child Session", "win.new-child", "Side Session with This History", "win.new-side"))
+		child := "New Child Session"
+		if c.parent() != nil {
+			child = "New Sibling Session"
+		}
+		menu.AppendSection("", menuOf(child, "win.new-child", "Side Session with This History", "win.new-side"))
 	}
 	if c != nil {
-		menu.AppendSection("", menuOf("Rename…", "win.rename-tab", "Set Icon…", "win.tab-icon", "Only Messages", "win.only-messages"))
+		menu.AppendSection("", menuOf("Rename…", "win.rename-tab", "Set Icon…", "win.tab-icon", "Show Tool Calls", "win.tool-calls"))
 	}
 
 	more, move := gio.NewMenu(), gio.NewMenu()
@@ -160,7 +164,7 @@ func (p *pane) tabMenu(t *stripTab, x float64) {
 	w := p.win
 	p.view.SetSelectedPage(t.page) // the menu's actions are for the current tab
 	w.activate(p)
-	w.showMessagesOnly()
+	w.showToolCalls()
 	pop := gtk.NewPopoverMenuFromModel(w.fullMenu())
 	pop.SetHasArrow(false)
 	pop.SetHAlign(gtk.AlignStart)

@@ -382,12 +382,17 @@ class Hub(private val context: Context) {
     return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
   }
 
-  /** A session for a part of the work, in its own worktree if there can be one. What to tell of that comes with it. */
+  /** The main tab of the session's group, if it isn't the main one itself. */
+  fun mainTabOf(at: String, id: String): Tab? = tabOf(at, id)?.let { (space, t) -> mainTab(space.tabs.orEmpty(), t) }?.takeIf { it.computer.orEmpty() == at }
+
+  /** A session for a part of the work, in its own worktree if there can be one. What to tell of that comes with it.
+   *  From a child, it is another one of its main session. */
   suspend fun child(at: String, s: State): Pair<SessionRef, String?> {
+    val main = mainTabOf(at, s.id)
     var hint: String? = null
-    var cwd = s.cwd
+    var cwd = main?.cwd ?: s.cwd
     try {
-      val t = call(at, Call("tree-new", key = s.id, text = s.cwd), 90_000).tree
+      val t = call(at, Call("tree-new", key = main?.id ?: s.id, text = cwd), 90_000).tree
       if (t == null) hint = "No commit to branch from here: it shares the main session's folder" else {
         cwd = t.cwd
         if (t.mainDirty) hint = "The main session's uncommitted changes aren't here"
@@ -396,7 +401,7 @@ class Hub(private val context: Context) {
       hint = "No worktree of its own, it shares the main session's folder: ${e.message}"
     }
     val of = tabOf(at, s.id)
-    val o = like(s, of?.second, UUID.randomUUID().toString(), null, cwd)
+    val o = like(s, main ?: of?.second, UUID.randomUUID().toString(), null, cwd)
     val r = call(at, Call("open", open = o))
     if (of != null) change(of.first.id) { withTab(it, tab(at, o), of.second.key, UUID.randomUUID().toString()) }
     return SessionRef(at, r.key ?: throw ServerError("The session did not open")) to hint

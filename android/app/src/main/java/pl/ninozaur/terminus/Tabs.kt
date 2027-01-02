@@ -59,6 +59,10 @@ fun childFolder(cwd: String) = CHILD.containsMatchIn(cwd)
 
 fun commits(n: Int) = if (n == 1) "1 commit" else "$n commits"
 
+/** The main tab of a child's or a side session's group; null: it has none, or is the main one. */
+fun mainTab(tabs: List<Tab>, t: Tab): Tab? =
+  if (t.group.isNullOrEmpty()) null else tabs.firstOrNull { it.group == t.group }?.takeIf { it.key != t.key && it.id != null }
+
 /** What is said of a child's branch, as treeText in the desktop app. */
 fun treeText(t: Tree): String = t.branch.ifEmpty { "no branch" } + " · " + when {
   t.asked -> "the main session will be asked to merge it"

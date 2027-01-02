@@ -26,6 +26,11 @@ class TabsTest {
     assertEquals(0, json.decodeFromJsonElement<Space>(withoutTab(withoutTab(space, "b"), "c")).groups!!.size)
   }
 
+  @Test fun theMainTab() {
+    val tabs = listOf(Tab(key = "a", id = "1"), Tab(key = "b", group = "g", id = "2"), Tab(key = "c", group = "g", id = "3"))
+    assertEquals(listOf(null, null, "b"), tabs.map { mainTab(tabs, it)?.key })
+  }
+
   @Test fun sideSessionTold() {
     val s = withTab(space, Tab(key = "n", side = Side("a", "id", question = "why")))
     assertEquals(Side("a", "id", true, "why"), json.decodeFromJsonElement<Space>(changedTab(s, "n", ::told)).tabs!!.last().side)

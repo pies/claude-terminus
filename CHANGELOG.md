@@ -2,11 +2,12 @@
 
 ## 2.1.0
 
-- **Groups of tabs.** Drop a tab on the middle of another, or right-click it and choose Group With. The first tab is the title, and its arrow folds the others. Drag it to move them all.
-- **New Child Session in a tab's menu.** Works beside the main session, in its own Git worktree and branch. When it's done, it asks the main one to merge. The menu is shorter too.
+- **Groups of tabs.** Drop a tab on the middle of another, or right-click it and choose Group With. The first tab is the title, and a click on it, once it is open, folds the others. Drag it to move them all.
+- **New Child Session in a tab's menu.** Works beside the main session, in its own Git worktree and branch. When it's done, it asks the main one to merge. In a child's own menu it is New Sibling Session.
 - **Sessions know of each other.** Each is told which others work in the same project, on what, and which files they changed. Two that change the same file at once are warned right away.
 - **Side sessions: `/btw` without a question.** Opens a copy of the session in a tab beside it, in one group, while the main one works on. Send to Main puts a summary in the main one's prompt.
 - **Continue a `/btw` answer in a tab.** The button below the answer opens a side session that goes on from it.
+- **Show Tool Calls in a tab's menu.** It was Only Messages; untick it to hide them.
 - **Phone: child and side sessions.** Start them from a session's menu or with `/btw`, go to the main one, ask it to merge, or send it a summary. Groups show in the list, and sessions can be closed.
 - **Phone: more of the to-do list.** Answer Claude's questions, see what its checks found, say what a task waits for, move it, and reopen what was done.
 - **Phone: notification history.** Under the bell, and a reminder now opens its task.
