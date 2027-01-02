@@ -487,7 +487,7 @@ func (f *far) Query(subtype string, fields map[string]any, done func(json.RawMes
 }
 
 func (f *far) Prompt(text string, images []claude.Image) {
-	f.prompt(&server.Prompt{Key: newID(), Text: text}, images, f.c.computer != nil)
+	f.prompt(&server.Prompt{Key: newID(), Text: text, Side: f.c.sideNote(text)}, images, f.c.computer != nil)
 }
 
 // prompt sends a prompt; with again, once more if the connection was lost: by its key, the server
@@ -507,6 +507,9 @@ func (f *far) prompt(p *server.Prompt, images []claude.Image, again bool) {
 			return
 		}
 		c, text := f.c, p.Text
+		if p.Side != nil && c.side != nil {
+			c.side.Told = false
+		}
 		c.Note("The message was not sent: "+err.Error(), true)
 		if c.entry.empty() && len(c.images) == 0 { // so that it can be sent again
 			c.setPrompt(text, true)
@@ -530,7 +533,7 @@ func (f *far) Note(text string, isError bool)        { f.c.Note(text, isError) }
 func (f *far) Changed()                              { f.c.Changed() }
 func (f *far) Finished()                             { f.c.Finished() }
 func (f *far) Failed()                               { f.c.Failed() }
-func (f *far) Loaded()                               { f.c.ease() }
+func (f *far) Loaded()                               { f.c.showSide(); f.c.foldShared(); f.c.ease() }
 func (f *far) AssistantText(id, text string, w bool) { f.c.AssistantText(id, text, w) }
 func (f *far) Said(id string, t *server.Text)        { f.c.said(id, t.Text, t.Time, t.Whole) }
 
@@ -574,6 +577,9 @@ func (f *far) Reset() {
 }
 
 func (f *far) Prompted(p *server.Prompt) {
+	if p.Side != nil {
+		f.c.startsHere(p.Side)
+	}
 	f.c.turnFrom = len(f.c.answers)
 	f.c.addPrompt(p.Text, p.Images)
 }

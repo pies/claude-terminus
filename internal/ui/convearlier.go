@@ -126,7 +126,7 @@ func (c *Conversation) putBefore(rows []*server.Row) {
 
 // nearTop shows more rows when the user scrolls to where they would be.
 func (c *Conversation) nearTop() {
-	if c.stick || c.easing || c.closed || c.fromEnd != 0 || c.earlier == nil || !c.earlier.Visible() || c.scroll.VAdjustment().Value() > nearPx {
+	if c.atShared() || c.stick || c.easing || c.closed || c.fromEnd != 0 || c.earlier == nil || !c.earlier.Visible() || c.scroll.VAdjustment().Value() > nearPx {
 		return
 	}
 	idle(func() {
@@ -221,8 +221,12 @@ func (c *Conversation) labelEarlier() {
 	switch {
 	case c.reading:
 		c.earlierBtn.SetLabel("Reading earlier messages…")
+	case c.past > 0 && c.atShared():
+		c.earlierBtn.SetLabel("↑  Show the main session until here")
 	case c.past > 0:
 		c.earlierBtn.SetLabel("↑  Show earlier messages")
+	case c.atShared():
+		c.earlierBtn.SetLabel(fmt.Sprintf("↑  Show the main session until here (%d)", n))
 	default:
 		c.earlierBtn.SetLabel(fmt.Sprintf("↑  Show earlier messages (%d)", n))
 	}

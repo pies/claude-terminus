@@ -36,9 +36,10 @@ type Row struct {
 // Prompt is a message of the user's. Key is the client's own name for it: sent twice, as the
 // connection was lost before the answer came, it is still one prompt.
 type Prompt struct {
-	Key    string   `json:"key,omitempty"`
-	Text   string   `json:"text"`
-	Images []string `json:"images,omitempty"` // base64
+	Key    string       `json:"key,omitempty"`
+	Text   string       `json:"text"`
+	Images []string     `json:"images,omitempty"` // base64
+	Side   *claude.Side `json:"side,omitempty"`   // a side session starts with it
 }
 
 // Text is a message of Claude's. More of it may come until it is Whole.

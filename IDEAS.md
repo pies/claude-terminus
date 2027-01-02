@@ -7,7 +7,6 @@ Ideas for later, from a comparison with similar apps (Herdr, Paradev, Orca, Agen
 One idea that takes in several. Use it for a while before settling the details.
 
 - **A main session with offshoots, in a tree** (to try). Like tab groups in a browser, but a tree, not a list. An offshoot can become a main session of its own. A tree can be folded, saved and opened again, so there are never a hundred tabs in sight.
-- **Split off a side idea** (to try). Start an offshoot from a summary or a copy of the session; it stays open as its own conversation, and the main session goes on. This replaces `/btw`.
 - **Sessions that start offshoots** (to try). Terminus MCP tools for a session to start and steer others, for work across repos or a check fanned out over several repos. They go into the same tree.
 
 ## Working in a session

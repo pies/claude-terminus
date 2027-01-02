@@ -283,7 +283,7 @@ func historyRows(hist *claude.History) (out []*Row) {
 		r := &Row{}
 		switch {
 		case it.User != nil:
-			r.Prompt = &Prompt{Text: it.User.Text, Images: it.User.Images}
+			r.Prompt = &Prompt{Text: it.User.Text, Images: it.User.Images, Side: it.User.Side}
 		case it.Tool != nil:
 			r.Tool = it.Tool
 		case it.Shell != nil:
@@ -647,7 +647,11 @@ func (h *Session) prompt(c *Call) error {
 		images = append(images, claude.Image{MediaType: c.Media[i], Data: data})
 	}
 	h.add(&Row{Prompt: p})
-	h.s.Prompt(p.Text, images)
+	text := p.Text
+	if p.Side != nil {
+		text = p.Side.Note() + text
+	}
+	h.s.Prompt(text, images)
 	return nil
 }
 

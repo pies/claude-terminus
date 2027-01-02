@@ -45,7 +45,7 @@ func init() { // (not in the declaration: /help lists them)
 	add("branch", "[name]", "Go on from here in another tab too", func(c *Conversation, arg string) {
 		c.branch(cmp.Or(arg, c.Label()+" (branch)"), "")
 	})
-	add("btw", "<question>", "Ask something on the side, without interrupting the session", (*Conversation).aside)
+	add("btw", "[question]", "Ask something on the side, or open a side session, without interrupting this one", (*Conversation).aside)
 	add("cd", "<path>", "Go on in another folder", (*Conversation).changeDir)
 	add("color", "[name|#rrggbb|default|random]", "The color of this session's prompt, from a grid without a name", (*Conversation).setColor)
 	add("copy", "[n]", "Copy the last answer, or the n-th last", (*Conversation).copyAnswer)
@@ -251,7 +251,7 @@ func (c *Conversation) showStatus(string) {
 
 func (c *Conversation) aside(question string) {
 	if question == "" {
-		c.hint("What do you want to know? /btw <question>", 3000)
+		c.openSide("", "")
 		return
 	}
 	if c.S.Out == nil {
@@ -268,6 +268,9 @@ func (c *Conversation) aside(question string) {
 			r.setText("No answer: " + err.Error())
 		default:
 			r.setText(cmp.Or(a.Response, "No answer."))
+			if a.Response != "" {
+				c.offerSide(question, a.Response)
+			}
 		}
 	})
 }
@@ -426,6 +429,9 @@ func (c *Conversation) goOn(at, title string) *Conversation {
 		n.elsewhere(c.computer)
 	}
 	n.fork, n.at = c.S.ID, at
+	if c.onlyCopy() {
+		n.fork, n.at = c.fork, cmp.Or(at, c.at)
+	}
 	n.S.Title, n.S.Mode, n.S.Color, n.icon = title, c.S.Mode, c.S.Color, c.icon
 	n.autoIcon, n.noIcon = c.autoIcon, c.noIcon // an automatic one is chosen anew for the copy
 	n.effort, n.dirs = c.effort, slices.Clone(c.dirs)
@@ -434,8 +440,11 @@ func (c *Conversation) goOn(at, title string) *Conversation {
 	return n
 }
 
+// onlyCopy is whether it is a copy in which nothing was said yet: it has no transcript of its own.
+func (c *Conversation) onlyCopy() bool { return c.computer == nil && c.fork != "" && !c.Resumable() }
+
 func (c *Conversation) branch(title, prompt string) {
-	if len(c.prompts) == 0 && !c.Resumable() {
+	if len(c.prompts) == 0 && !c.Resumable() && !c.onlyCopy() {
 		c.hint("There is no conversation yet", 2000)
 		return
 	}

@@ -35,7 +35,7 @@ func (c *Conversation) state() tabState {
 		on = c.computer.id()
 	}
 	return tabState{Key: c.tabKey, Group: c.groupID(), Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
-		Color: c.S.Color, Effort: c.effort, NoThink: c.S.NoThinking, Dirs: c.dirs, Fork: c.fork, At: c.at}
+		Color: c.S.Color, Effort: c.effort, NoThink: c.S.NoThinking, Dirs: c.dirs, Fork: c.fork, At: c.at, Side: c.sideState()}
 }
 
 // pane is a part of the window with tabs of its own.
@@ -321,6 +321,10 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	c.S.Title, c.S.Color = t.Title, t.Color
 	c.effort, c.dirs, c.fork, c.at = t.Effort, t.Dirs, t.Fork, t.At
 	c.S.NoThinking = t.NoThink
+	if t.Side != nil {
+		side := *t.Side
+		c.side = &side
+	}
 	c.showColor()
 	if t.Mode != "" {
 		c.S.Mode = t.Mode

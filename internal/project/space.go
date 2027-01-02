@@ -77,7 +77,18 @@ type Tab struct {
 	Dirs     []string `json:"dirs,omitempty"`
 	Fork     string   `json:"fork,omitempty"` // until the session has a transcript of its own
 	At       string   `json:"at,omitempty"`
+	Side     *Side    `json:"side,omitempty"`
 	Todo     bool     `json:"todo,omitempty"` // the To Do tab, before it was a tool window
+}
+
+// Side says that a tab is a side session, and of which one.
+type Side struct {
+	Of      string `json:"of"`      // that tab's Key
+	Session string `json:"session"` // what it had then
+	Told    bool   `json:"told,omitempty"`
+	// What it goes on from (claude.Side), until its first message takes that along:
+	Question string `json:"question,omitempty"`
+	Answer   string `json:"answer,omitempty"`
 }
 
 // Defaults are what new sessions start with, where their project says nothing else.

@@ -24,6 +24,7 @@ import (
 	"terminus/internal/claude"
 	"terminus/internal/markdown"
 	"terminus/internal/paths"
+	"terminus/internal/project"
 	"terminus/internal/server"
 	"terminus/internal/todo"
 )
@@ -108,10 +109,15 @@ type Conversation struct {
 	from       int             // the first row that shows; those before it are hidden (convearlier.go)
 	earlier    *gtk.ListBoxRow // the row at the top with the button that shows them; nil until some are
 	earlierBtn *gtk.Button
-	easing     bool    // more of them come in, some at a time
-	past       int64   // where what was not read of the conversation ends; 0: all was
-	reading    bool    // some of that is being read
-	fromEnd    float64 // when earlier rows came in above: how far from the end the view was; else 0
+	side       *project.Side // it is a side session (side.go)
+	sideBar    *sideBar
+	sideMark   *gtk.ListBoxRow // where it starts
+	sideRows   []gtk.Widgetter // that, and what it goes on from, until its first message
+	summing    bool            // for its main one
+	easing     bool            // more of them come in, some at a time
+	past       int64           // where what was not read of the conversation ends; 0: all was
+	reading    bool            // some of that is being read
+	fromEnd    float64         // when earlier rows came in above: how far from the end the view was; else 0
 
 	histI    int // -1: the draft being typed
 	draft    string
@@ -198,8 +204,10 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	})
 	c.find = newFinder(c)
 	c.task = newTaskBar(c)
+	c.sideBar = newSideBar(c)
+	c.Append(c.sideBar)
 	c.Append(c.task)
-	c.ConnectMap(func() { idle(c.task.update) })
+	c.ConnectMap(func() { idle(c.task.update); idle(c.sideBar.update) })
 	c.ConnectUnmap(func() { // what was shown again of the older rows would slow the way back
 		if !c.closed {
 			c.hideEarlier()
@@ -869,6 +877,7 @@ func (c *Conversation) Reset() {
 	c.list.RemoveAll()
 	c.from, c.earlier, c.earlierBtn, c.fromEnd = 0, nil, nil, 0
 	c.past, c.reading = 0, false
+	c.sideMark, c.sideRows = nil, nil
 	c.forget()
 	c.login = nil
 }
@@ -944,7 +953,7 @@ func selectedIn(w gtk.Widgetter) string {
 // selected, and Ctrl+C copies it once more.
 func (c *Conversation) afterClick() {
 	root := c.scroll.Root()
-	if c.closed || root == nil {
+	if c.closed || root == nil || c.pane != nil && c.pane.current() != c { // (the click opened another tab)
 		return
 	}
 	focus := root.Focus()

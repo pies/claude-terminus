@@ -547,6 +547,9 @@ func (p *pane) update(c *Conversation) {
 	if c.icon != "" && c.icon != project.Mascot {
 		title = c.icon + " " + title
 	}
+	if c.side != nil {
+		title = "↳ " + title
+	}
 	page.SetTitle(title)
 	page.SetTooltip(c.place())
 	icon := ""

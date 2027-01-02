@@ -31,6 +31,7 @@ type Item struct {
 type UserItem struct {
 	Text   string
 	Images []string
+	Side   *Side // a side session starts with it
 }
 
 // ShellItem is a ! command and what it showed.
@@ -305,15 +306,19 @@ func (h *History) show(rows []record) {
 			continue
 		}
 		var texts []string
+		var side *Side
 		for _, b := range c.Blocks {
 			if b.Type == "text" {
+				if s, _ := splitSide(b.Text); s != nil {
+					side = s
+				}
 				if t := promptText(b.Text); t != "" {
 					texts = append(texts, t)
 				}
 			}
 		}
 		if images := c.Images(); len(texts) > 0 || len(images) > 0 {
-			h.Items = append(h.Items, Item{User: &UserItem{strings.Join(texts, "\n"), images}})
+			h.Items = append(h.Items, Item{User: &UserItem{strings.Join(texts, "\n"), images, side}})
 		}
 	}
 }
@@ -360,6 +365,7 @@ func parseShell(text string) (ShellItem, bool) {
 const interrupted = "[Request interrupted" // what Claude Code writes when the user stops a turn
 
 func promptText(text string) string {
+	_, text = splitSide(text)
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "<command-") {
 		if name := group(commandName, text); name != "" {
