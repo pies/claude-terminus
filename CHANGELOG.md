@@ -10,6 +10,7 @@
 - **Fix: a tab closed right after it opened could come back.** The server's news of the tab arrived after you had closed it.
 - **Fix: no cursor in the prompt after closing a picture.** You can type on right away.
 - **Fix: Running missed some of a session's programs.** Those it started detached (`nohup`) or as a service (`systemd-run`) now count too, with their CPU and memory.
+- **See when the server waits to update.** A button in the header names the sessions it waits for, and can restart it now.
 - **Tabs look like tabs.** The selected one is joined to what it shows, also in a window without splits.
 
 ## 2.0.1

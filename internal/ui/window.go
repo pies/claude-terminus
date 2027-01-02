@@ -39,7 +39,8 @@ type Window struct {
 	bell       *noticesBell
 	todoBtn    *gtk.Button
 	updateBtn  *gtk.Button
-	claudeBtn  *gtk.Button // updates Claude Code
+	serverBtn  *gtk.MenuButton // the server is older than the app
+	claudeBtn  *gtk.Button     // updates Claude Code
 	vaultBar   *vaultBar
 	stack      *gtk.Stack // the panes, or a page that says there are none
 	closing    bool
@@ -78,6 +79,8 @@ func (a *App) newWindow() *Window {
 	w.updateBtn.SetVisible(a.newer)
 	w.updateBtn.ConnectClicked(w.update)
 	header.PackEnd(w.updateBtn)
+	w.serverBtn = w.newServerButton()
+	header.PackEnd(w.serverBtn)
 	w.claudeBtn = w.newClaudeButton()
 	header.PackEnd(w.claudeBtn)
 	idle(a.showClaudeUpdate)

@@ -23,7 +23,8 @@ type link struct {
 	making sync.Mutex // held while the connection is made, which can take long; before mu
 	mu     sync.Mutex // never held for long: the main loop takes it too
 	client *server.Client
-	far    sync.Map // key of a session -> *far
+	older  time.Time // since when it is connected to a server older than this app; zero: it is not
+	far    sync.Map  // key of a session -> *far
 
 	follows *server.Client // the one that tells us of all its sessions
 	over    atomic.Pointer[server.Overview]
@@ -103,6 +104,9 @@ func (l *link) to() (*server.Client, error) {
 		}
 	})
 	if server.Older(k.Build, appBuild) {
+		l.mu.Lock()
+		l.older = time.Now()
+		l.mu.Unlock()
 		go l.renew(k)
 	}
 	return k, nil
@@ -182,7 +186,7 @@ func (l *link) lost() {
 	l.making.Lock() // else it could be told before to has kept the client
 	defer l.making.Unlock()
 	l.mu.Lock()
-	l.client = nil
+	l.client, l.older = nil, time.Time{}
 	l.over.Store(nil)
 	l.mu.Unlock()
 	if l.hasLists() {

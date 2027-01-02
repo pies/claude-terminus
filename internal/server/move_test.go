@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,14 +42,9 @@ func house(t *testing.T) (home string, k *Client) {
 	if home, err = filepath.EvalSymlinks(home); err != nil { // a Mac's is behind a link, and Claude Code names folders by the real path
 		t.Fatal(err)
 	}
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := exec.Command(os.Args[0], "-test.run=^TestMoveHelper$")
-	c.Env = append(os.Environ(), "HOME="+home, "TERMINUS_TEST_PORT="+fmt.Sprint(free.Addr().(*net.TCPAddr).Port), "CLAUDE_CONFIG_DIR=",
+	c.Env = append(os.Environ(), "HOME="+home, "TERMINUS_TEST_PORT="+fmt.Sprint(freePort(t)), "CLAUDE_CONFIG_DIR=",
 		"XDG_STATE_HOME="+home+"/state", "XDG_CONFIG_HOME="+home+"/config", "XDG_DATA_HOME="+home+"/data", "XDG_CACHE_HOME="+home+"/cache")
-	free.Close()
 	c.Stderr = os.Stderr
 	in, _ := c.StdinPipe()
 	if err := c.Start(); err != nil {

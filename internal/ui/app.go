@@ -210,6 +210,7 @@ func (a *App) Show() *Window {
 		go a.link.to() // also without a tab: the projects can have changed
 		a.readUsage()
 		a.watchProgram()
+		a.watchServer()
 		a.showProblems()
 		a.offerWhatsNew(w)
 		a.checkSetup(false)

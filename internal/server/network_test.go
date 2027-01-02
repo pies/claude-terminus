@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -19,13 +20,25 @@ func onNetwork(t *testing.T) (f *fake, path string, s *Server) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	f, path = setUp(t)
 	s = lastServer
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.net.set.Port = free.Addr().(*net.TCPAddr).Port
-	free.Close()
+	s.net.set.Port = freePort(t)
 	return f, path, s
+}
+
+var lastPort atomic.Int32
+
+// freePort is one that nothing uses, and that the system gives to no outgoing connection before the
+// test does (those are from 32768 on). Each process of tests looks elsewhere.
+func freePort(t *testing.T) int {
+	t.Helper()
+	for range 200 {
+		port := 20000 + (os.Getpid()*97+int(lastPort.Add(1)))%12000
+		if l, err := net.Listen("tcp", fmt.Sprint(":", port)); err == nil {
+			l.Close()
+			return port
+		}
+	}
+	t.Fatal("no port is free")
+	return 0
 }
 
 func local(t *testing.T, path string) *Client {
