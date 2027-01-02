@@ -63,22 +63,25 @@ button.model-item { font-weight: normal; }
 .strip-close { min-width: 22px; min-height: 22px; padding: 0; margin-left: -22px; opacity: 0; }  /* its room is the title's until it shows */
 .strip-tab:hover .strip-close, .strip-tab.selected .strip-close { margin-left: 0; opacity: 0.8; }
 .strip-tab.carried { opacity: 0.4; }
-/* A group: its first tab, and the others lower beside it, without a gap; all have its colour on top */
+/* A group: its first tab, and the others lower beside it. Nothing is between them: the first one's
+   corner comes down to the height of the others, and a line in the group's colour runs under all but
+   the selected tab, which stands in front of it. */
 .strip-tab.first { padding-left: 4px; }
-.strip-tab.first:not(.last) { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.strip-tab.member { min-height: 18px; margin-top: 6px; margin-right: 0; margin-left: 1px; border-radius: 0; font-size: 0.93em; }
+.strip-tab.first:not(.last) { margin-right: 0; border-top-right-radius: 7px; border-bottom-right-radius: 0; }
+.strip-tab.member { min-height: 17px; margin-top: 7px; margin-right: 0; border-radius: 0; font-size: 0.93em; }
 .strip-tab.member.last { margin-right: 4px; border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
 .strip-tab.member.last.selected { border-bottom-right-radius: 0; }
-.strip-fold { min-width: 20px; min-height: 20px; padding: 0; margin-right: -3px; opacity: 0.7; }
+.strip-fold { min-width: 20px; min-height: 20px; padding: 0; margin-right: -3px; }
 .strip-rest { font-size: 0.85em; opacity: 0.8; }
-.strip-tab.g-blue { box-shadow: inset 0 2px #3584e4; }
-.strip-tab.g-green { box-shadow: inset 0 2px #2ec27e; }
-.strip-tab.g-yellow { box-shadow: inset 0 2px #e5a50a; }
-.strip-tab.g-orange { box-shadow: inset 0 2px #e66100; }
-.strip-tab.g-red { box-shadow: inset 0 2px #e01b24; }
-.strip-tab.g-purple { box-shadow: inset 0 2px #9141ac; }
-.strip-tab.g-pink { box-shadow: inset 0 2px #d56199; }
-.strip-tab.g-grey { box-shadow: inset 0 2px #77767b; }
+.strip-tab.g-blue { box-shadow: inset 0 -2px #3584e4; } .strip-tab.member.g-blue { box-shadow: inset 0 -2px #3584e4, inset 1px 0 alpha(currentColor, 0.12); } .g-blue > .strip-fold { color: #3584e4; }
+.strip-tab.g-green { box-shadow: inset 0 -2px #2ec27e; } .strip-tab.member.g-green { box-shadow: inset 0 -2px #2ec27e, inset 1px 0 alpha(currentColor, 0.12); } .g-green > .strip-fold { color: #2ec27e; }
+.strip-tab.g-yellow { box-shadow: inset 0 -2px #e5a50a; } .strip-tab.member.g-yellow { box-shadow: inset 0 -2px #e5a50a, inset 1px 0 alpha(currentColor, 0.12); } .g-yellow > .strip-fold { color: #e5a50a; }
+.strip-tab.g-orange { box-shadow: inset 0 -2px #e66100; } .strip-tab.member.g-orange { box-shadow: inset 0 -2px #e66100, inset 1px 0 alpha(currentColor, 0.12); } .g-orange > .strip-fold { color: #e66100; }
+.strip-tab.g-red { box-shadow: inset 0 -2px #e01b24; } .strip-tab.member.g-red { box-shadow: inset 0 -2px #e01b24, inset 1px 0 alpha(currentColor, 0.12); } .g-red > .strip-fold { color: #e01b24; }
+.strip-tab.g-purple { box-shadow: inset 0 -2px #9141ac; } .strip-tab.member.g-purple { box-shadow: inset 0 -2px #9141ac, inset 1px 0 alpha(currentColor, 0.12); } .g-purple > .strip-fold { color: #9141ac; }
+.strip-tab.g-pink { box-shadow: inset 0 -2px #d56199; } .strip-tab.member.g-pink { box-shadow: inset 0 -2px #d56199, inset 1px 0 alpha(currentColor, 0.12); } .g-pink > .strip-fold { color: #d56199; }
+.strip-tab.g-grey { box-shadow: inset 0 -2px #77767b; } .strip-tab.member.g-grey { box-shadow: inset 0 -2px #77767b, inset 1px 0 alpha(currentColor, 0.12); } .g-grey > .strip-fold { color: #77767b; }
+.strip-tab.first.selected, .strip-tab.member.selected { box-shadow: none; }
 /* Where a dragged tab goes */
 .tab-strip scrolledwindow:drop(active) { box-shadow: none; }
 .strip-tab.drop-before { box-shadow: -3px 0 @accent_color; }
