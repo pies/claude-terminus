@@ -296,14 +296,19 @@ func (p *pane) refocus() {
 	})
 }
 
-// add opens a tab, after the current one if after.
+// add opens a tab, after the current one if after. A file joins the group of the session it was opened
+// from. A session is not a child of the one that shows: it goes after that one's group.
 func (p *pane) add(t tab, after bool) *adw.TabPage {
 	p.win.app.byTab[glib.InternObject(t).Native()] = t
 	at := p.view.NPages()
 	if s := p.view.SelectedPage(); after && s != nil {
 		at = p.view.PagePosition(s) + 1
-		if t.inGroup() == nil {
-			t.setGroup(groupOf(p.win.app.tab(s)))
+		if g := groupOf(p.win.app.tab(s)); g != nil && t.inGroup() == nil {
+			if _, ok := t.(*Conversation); ok {
+				at = p.lastOf(g) + 1
+			} else {
+				t.setGroup(g)
+			}
 		}
 	}
 	return p.view.Insert(t, at)
