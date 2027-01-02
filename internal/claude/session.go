@@ -290,6 +290,14 @@ func (s *Session) Prompt(text string, images []Image) {
 	s.View.Changed()
 }
 
+// Tell gives Claude a note while it works, which it reads after the current step. Unlike a prompt, it
+// starts no turn of its own, as long as a step is sure to follow: as when a tool was just called.
+func (s *Session) Tell(note string) {
+	if s.Out != nil {
+		s.Out.Send(userMessage([]Block{{Type: "text", Text: note}}))
+	}
+}
+
 func userMessage(content any) map[string]any {
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}}
 }

@@ -232,7 +232,14 @@ func (v view) AssistantText(id, text string, whole bool) {
 	}
 }
 
-func (v view) ToolCall(a *claude.Activity) { v.tools[a.ID] = v.add(&Row{Tool: a}) }
+func (v view) ToolCall(a *claude.Activity) {
+	v.tools[a.ID] = v.add(&Row{Tool: a})
+	if v.mates != nil {
+		if note := v.mates.clashNote(v.Session); note != "" {
+			v.s.Tell(note)
+		}
+	}
+}
 
 func (v view) ToolDone(a *claude.Activity) {
 	if r := v.tools[a.ID]; r != nil {

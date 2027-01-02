@@ -90,3 +90,74 @@ func TestProjectRoot(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Two that work at the same time and change one file hear of it at their next step, once in a turn.
+func TestSameFile(t *testing.T) {
+	_, _ = setUp(t)
+	s := lastServer
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	type one struct {
+		h *Session
+		f *fake
+	}
+	all := map[string]one{}
+	for i, name := range []string{"A", "B", "away", "idle"} {
+		f := &fake{}
+		s.start = func(claude.Options, func(*claude.Message), func(int, string)) (Runner, error) { return f, nil }
+		cwd := repo
+		if name == "away" {
+			cwd = t.TempDir()
+		}
+		key, err := s.open(&Open{ID: strings.Repeat(string(rune('a'+i)), 8) + id[8:], Title: "The " + name, Setup: Setup{Cwd: cwd}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := s.find(key)
+		h.mu.Lock()
+		h.prompt(&Call{Prompt: &Prompt{Text: "Work " + name}})
+		h.mu.Unlock()
+		all[name] = one{h, f}
+	}
+	change := func(name string) {
+		h := all[name].h
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.changedFiles([]claude.Change{{Path: filepath.Join(repo, "cart.go")}})
+	}
+	step := func(name string) {
+		h := all[name].h
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		view{h}.ToolCall(&claude.Activity{ID: "t"})
+	}
+	told := func(name string) int { return all[name].f.got("both changed the same file") }
+	change("idle")
+	end := all["idle"].h
+	end.mu.Lock()
+	end.s.Busy = false
+	end.Changed()
+	end.mu.Unlock()
+	change("away")
+	change("A")
+	step("A")
+	if told("A") != 0 {
+		t.Error("warned of one that doesn't work, or works elsewhere")
+	}
+	change("B")
+	if told("A")+told("B") != 0 {
+		t.Error("warned between two steps, which would start a turn")
+	}
+	step("A")
+	step("B")
+	if all["A"].f.got("both changed the same file", "cart.go", "The B", "Work B") != 1 || all["B"].f.got("both changed", "The A") != 1 {
+		t.Errorf("%q %q", all["A"].f.sent, all["B"].f.sent)
+	}
+	change("A")
+	change("B")
+	step("A")
+	step("B")
+	if told("A") != 1 || told("B") != 1 || told("away")+told("idle") != 0 {
+		t.Error("told again in the same turn, or one too many", told("A"), told("B"), told("away"), told("idle"))
+	}
+}

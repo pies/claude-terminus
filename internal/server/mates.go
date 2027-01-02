@@ -25,7 +25,12 @@ type mate struct {
 	about           string // its last prompt; "": nothing was said yet
 	files           []string
 	working         bool
+	clashes         []clash // that it wasn't told of yet
+	warned          []clash // in this turn
 }
+
+// clash is a file that two sessions which work at the same time both changed.
+type clash struct{ file, other string } // other is a session's ID
 
 // mates has those of this server. Its mu is taken with a session's held, and no other one after it.
 type mates struct {
@@ -39,7 +44,62 @@ func (m *mates) set(h *Session, now mate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now.files = slices.Clone(now.files)
+	if had := m.all[h]; now.working { // (else its next prompt tells it)
+		now.clashes, now.warned = had.clashes, had.warned
+	}
 	m.all[h] = now
+}
+
+// clash notes that h changed a file: if another one that works in the same folder changed it too, both
+// are to know. Once in a turn is enough.
+func (m *mates) clash(h *Session, file string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	me := m.all[h]
+	for o, x := range m.all {
+		if o == h || x.id == me.id || !x.working || x.root == "" || x.root != me.root || !slices.Contains(x.files, file) {
+			continue
+		}
+		for s, c := range map[*Session]clash{h: {file, x.id}, o: {file, me.id}} {
+			if now := m.all[s]; !slices.Contains(now.warned, c) {
+				now.warned = append(slices.Clone(now.warned), c)
+				now.clashes = append(slices.Clone(now.clashes), c)
+				m.all[s] = now
+			}
+		}
+	}
+}
+
+// clashNote is what a working session is to be told at once; "": nothing.
+func (m *mates) clashNote(h *Session) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	me := m.all[h]
+	if len(me.clashes) == 0 {
+		return ""
+	}
+	type told struct {
+		File  string `json:"file"`
+		Title string `json:"otherSession"`
+		About string `json:"itsLastPrompt"`
+	}
+	var all []told
+	for _, c := range me.clashes {
+		for _, x := range m.all {
+			if x.id == c.other {
+				all = append(all, told{c.file, x.title, x.about})
+			}
+		}
+	}
+	me.clashes = nil
+	m.all[h] = me
+	if len(all) == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(all)
+	return "<other-sessions>From Terminus, the app this runs in, not from the user. Another session of the user's is working in this folder right now, " +
+		"and you both changed the same file. Before you change it again, read it again. Keep the other one's changes, and don't commit them as yours. " +
+		"If you can't both go on, stop and tell the user.\n" + string(data) + "</other-sessions>"
 }
 
 func (m *mates) drop(h *Session) {
@@ -158,8 +218,12 @@ func (h *Session) changedFiles(changes []claude.Change) {
 		files := slices.DeleteFunc(h.mate.files, func(f string) bool { return f == c.Path })
 		h.mate.files = append([]string{c.Path}, files[:min(len(files), mateFiles-1)]...)
 	}
-	if len(changes) > 0 {
-		h.share()
+	if len(changes) == 0 || h.mates == nil {
+		return
+	}
+	h.share()
+	for _, c := range changes {
+		h.mates.clash(h, c.Path)
 	}
 }
 
