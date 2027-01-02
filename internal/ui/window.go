@@ -330,12 +330,7 @@ func (w *Window) actions() {
 	group := gio.NewSimpleAction("tab-to-group", glibv2.NewVariantType("s"))
 	group.ConnectActivate(func(v *glibv2.Variant) { w.toGroup(v.String()) })
 	w.AddAction(group)
-	add("new-group", func() { w.toGroup("") })
-	withPane("fold-group", func(p *pane) {
-		if g := groupOf(p.tab()); g != nil {
-			w.app.fold(g, !g.Folded)
-		}
-	})
+	w.groupActions(add)
 	add("todo", w.toggleTodo)
 	add("search", func() {
 		if w.todo != nil && (hasFocus(w.todo) || hasFocus(w.todo.bar)) {
@@ -540,6 +535,23 @@ func (w *Window) seen() {
 	}
 }
 
+// stateIcon says what a session is at, "" if nothing of note.
+func stateIcon(s *claude.Session) string {
+	switch {
+	case s.State() == "waiting":
+		return "dialog-question-symbolic"
+	case s.State() == "error":
+		return "dialog-error-symbolic"
+	case len(s.Agents) > 0:
+		return "system-users-symbolic"
+	case slices.ContainsFunc(s.Background, func(t claude.Task) bool { return t.Kind == "monitor" }):
+		return "view-reveal-symbolic"
+	case len(s.Background) > 0:
+		return "utilities-terminal-symbolic"
+	}
+	return ""
+}
+
 func (p *pane) update(c *Conversation) {
 	page, s, w := p.view.Page(c), c.S, p.win
 	w.app.publish()
@@ -547,24 +559,10 @@ func (p *pane) update(c *Conversation) {
 	if c.icon != "" && c.icon != project.Mascot {
 		title = c.icon + " " + title
 	}
-	if c.side != nil {
-		title = "↳ " + title
-	}
 	page.SetTitle(title)
 	page.SetTooltip(c.place())
-	icon := ""
-	switch {
-	case s.State() == "waiting":
-		icon = "dialog-question-symbolic"
-	case s.State() == "error":
-		icon = "dialog-error-symbolic"
-	case len(s.Agents) > 0:
-		icon = "system-users-symbolic"
-	case slices.ContainsFunc(s.Background, func(t claude.Task) bool { return t.Kind == "monitor" }):
-		icon = "view-reveal-symbolic"
-	case len(s.Background) > 0:
-		icon = "utilities-terminal-symbolic"
-	case c.icon == project.Mascot:
+	icon := stateIcon(s)
+	if icon == "" && c.icon == project.Mascot {
 		icon = strings.TrimPrefix(c.icon, "icon:")
 	}
 	if icon == "" {

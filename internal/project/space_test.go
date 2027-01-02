@@ -71,14 +71,14 @@ func TestMerge(t *testing.T) {
 }
 
 func TestMergeGroups(t *testing.T) {
-	g := Group{ID: "g", Name: "Work", Color: "blue"}
+	g := Group{ID: "g", Color: "blue"}
 	base := Space{ID: "w", Tabs: []Tab{{Key: "a", Group: "g"}, {Key: "b"}}, Groups: []Group{g}}
 	mine, theirs := base, base
-	mine.Groups = []Group{{ID: "g", Name: "Work", Color: "red"}}
-	theirs.Groups = []Group{{ID: "g", Name: "Play", Color: "blue"}, {ID: "h", Name: "New"}}
+	mine.Groups = []Group{{ID: "g", Color: "red"}}
+	theirs.Groups = []Group{{ID: "g", Color: "blue", Folded: true}, {ID: "h", Color: "pink"}}
 	theirs.Tabs = []Tab{{Key: "a", Group: "g"}, {Key: "b", Group: "h"}}
 	got := Merge(base, mine, theirs)
-	want := []Group{{ID: "g", Name: "Play", Color: "red"}, {ID: "h", Name: "New"}}
+	want := []Group{{ID: "g", Color: "red", Folded: true}, {ID: "h", Color: "pink"}}
 	if !slices.Equal(got.Groups, want) || got.Tabs[1].Group != "h" {
 		t.Errorf("%+v, want %+v", got, want)
 	}

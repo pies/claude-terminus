@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -14,8 +13,8 @@ import (
 	"terminus/internal/project"
 )
 
-// Tabs can be in groups, as in a browser: next to each other after the group's name, which folds
-// them. A group is there as long as a tab is in it.
+// Tabs can be in groups: the first one is the title, and the others stand beside it, until it is
+// folded. A group is there as long as it has two tabs.
 
 // tabGroup is one; its tabs share it.
 type tabGroup struct{ project.Group }
@@ -104,6 +103,13 @@ func (a *App) regroup() {
 
 func (a *App) fold(g *tabGroup, on bool) {
 	g.Folded = on
+	for _, w := range a.windows {
+		for _, p := range w.layout.panes() {
+			if pages := p.pagesOf(g); on && len(pages) > 0 && groupOf(p.tab()) == g {
+				p.view.SetSelectedPage(pages[0]) // else the current one would stay beside it
+			}
+		}
+	}
 	a.regroup()
 }
 
@@ -152,34 +158,47 @@ func (p *pane) joinNext(page *adw.TabPage) {
 	}
 }
 
+// dissolve ends the groups of which only one tab is left.
+func (p *pane) dissolve() {
+	count := map[*tabGroup]int{}
+	for _, t := range p.tabs() {
+		count[t.inGroup()]++
+	}
+	for _, t := range p.tabs() {
+		if g := t.inGroup(); g != nil && count[g] == 1 {
+			t.setGroup(nil)
+			p.win.app.Save()
+		}
+	}
+}
+
 // --- what the user does with them ------------------------------------------------------------
 
-// toGroup puts the current tab into a group: "" makes a new one, "-" takes it out of its own.
-func (w *Window) toGroup(id string) {
+// toGroup puts the current tab into the group of the tab with this key; the two become one if it
+// has none. "" takes it out of its own.
+func (w *Window) toGroup(key string) {
 	t := w.tab()
 	if t == nil {
 		return
 	}
 	p := t.in()
 	page := p.view.Page(t)
-	switch id {
-	case "-":
+	if key == "" {
 		p.ungroup(page)
-	case "":
-		p.ungroup(page) // from the edge of its old one, which stays together
-		t.setGroup(w.newGroup())
-		w.app.regroup()
-		after(60, func() bool { p.editGroup(t.inGroup()); return false }) // for its name
-	default:
-		if g := w.app.group(id); g != nil && g != t.inGroup() {
-			d := &tabDrag{from: p, pages: []*adw.TabPage{page}}
-			for _, to := range w.layout.panes() {
-				if last := to.lastOf(g); last >= 0 {
-					d.land(to, last+1, g)
-					return
-				}
-			}
-		}
+		return
+	}
+	o := w.byKey(key)
+	if o == nil || o == t {
+		return
+	}
+	g := o.inGroup()
+	if g == nil {
+		g = w.newGroup()
+		o.setGroup(g)
+	}
+	if to := o.in(); g != t.inGroup() {
+		d := &tabDrag{from: p, pages: []*adw.TabPage{page}}
+		d.land(to, to.lastOf(g)+1, g)
 	}
 }
 
@@ -219,6 +238,25 @@ func (p *pane) move(by int) {
 	a := p.win.app
 	t, at := a.tab(page), p.view.PagePosition(page)
 	g, to := groupOf(t), at+by
+	if pages := p.pagesOf(g); g != nil && g.Folded && p.view.PagePosition(pages[0]) == at { // all of it goes
+		to = at - 1
+		if by > 0 {
+			to = at + len(pages)
+		}
+		if to < 0 || to >= p.view.NPages() {
+			return
+		}
+		if next := groupOf(a.tab(p.view.NthPage(to))); next != nil {
+			if to = p.lastOf(next); by < 0 {
+				to -= len(p.pagesOf(next)) - 1
+			}
+		}
+		if by > 0 {
+			to++
+		}
+		(&tabDrag{from: p, pages: pages, group: g}).land(p, to, nil)
+		return
+	}
 	next := (*tabGroup)(nil)
 	if to >= 0 && to < p.view.NPages() {
 		next = groupOf(a.tab(p.view.NthPage(to)))
@@ -260,137 +298,108 @@ func (p *pane) step(by int) {
 	}
 }
 
-// fillGroups lists the groups that the current tab can go to.
-func (w *Window) fillGroups(menu *gio.Menu) {
-	menu.RemoveAll()
-	add := func(name, id string) {
-		item := gio.NewMenuItem(strings.ReplaceAll(name, "_", "__"), "")
-		item.SetActionAndTargetValue("win.tab-to-group", glibv2.NewVariantString(id))
-		menu.AppendItem(item)
+// fillGroups has the tabs that the current one can be grouped with: those that are the first of a
+// group, or in none.
+func (w *Window) fillGroups(with, group *gio.Menu) {
+	item := func(menu *gio.Menu, name, action, value string) {
+		i := gio.NewMenuItem(strings.ReplaceAll(name, "_", "__"), "")
+		i.SetActionAndTargetValue(action, glibv2.NewVariantString(value))
+		menu.AppendItem(i)
 	}
-	now := groupOf(w.tab())
-	for _, g := range w.groups() {
-		if g != now {
-			add(g.label(w), g.ID)
+	t := w.tab()
+	now := groupOf(t)
+	seen := map[*tabGroup]bool{now: now != nil}
+	for _, o := range w.tabs() {
+		g := o.inGroup()
+		if o == t || seen[g] {
+			continue
 		}
-	}
-	add("New Group…", "")
-	if now != nil {
-		add("None", "-")
-	}
-}
-
-// label is its name, or what it has if it has none.
-func (g *tabGroup) label(w *Window) string {
-	if g.Name != "" {
-		return g.Name
-	}
-	n, first := 0, ""
-	for _, t := range w.tabs() {
-		if t.inGroup() == g {
-			if n++; n == 1 {
-				first = t.Label()
-			}
+		if g != nil {
+			seen[g] = true
 		}
+		item(with, short(o.Label(), 50), "win.tab-to-group", o.state().Key)
 	}
-	if n > 1 {
-		return fmt.Sprintf("“%s” and %d more", first, n-1)
-	}
-	return "“" + first + "”"
-}
-
-// editGroup shows a group's name and colour, and what can be done with it.
-func (p *pane) editGroup(g *tabGroup) {
-	a := p.win.app
-	i := slices.IndexFunc(p.bar.chips, func(c *groupChip) bool { return c.group == g })
-	if p.gone || i < 0 {
+	if now == nil {
 		return
 	}
-	chip := p.bar.chips[i]
-	pop := gtk.NewPopover()
-	box := vbox(0, "split-menu")
-	name := gtk.NewEntry()
-	name.SetPlaceholderText("Name of the group")
-	name.SetText(g.Name)
-	name.SetMarginBottom(6)
-	name.ConnectChanged(func() {
-		g.Name = strings.TrimSpace(name.Text())
-		a.regroup()
-	})
-	name.ConnectActivate(pop.Popdown)
-	box.Append(name)
-	colors := hbox(2, "group-colors")
-	colors.SetHAlign(gtk.AlignCenter)
-	var buttons []*gtk.Button
-	for _, c := range project.GroupColors {
-		dot := gtk.NewImageFromIconName("object-select-symbolic")
-		dot.SetCSSClasses([]string{"group-dot", "g-" + c})
-		b := gtk.NewButton()
-		b.SetChild(dot)
-		b.SetCSSClasses([]string{"flat", "circular"})
-		setClass(b, "chosen", c == g.Color)
-		b.SetTooltipText(strings.ToUpper(c[:1]) + c[1:])
-		b.ConnectClicked(func() {
-			g.Color = c
-			for i, o := range buttons {
-				setClass(o, "chosen", project.GroupColors[i] == c)
+	fold := "Fold"
+	if now.Folded {
+		fold = "Unfold"
+	}
+	parts := [][][2]string{
+		{{fold, "win.fold-group"}, {"New Session in Group", "win.new-in-group"}},
+		{{"Take This Tab Out", "win.leave-group"}, {"Make This Tab the First", "win.first-in-group"}},
+		{{"Move Group to New Window", "win.group-to-window"}, {"Ungroup", "win.ungroup"}, {"Close Group", "win.close-group"}},
+	}
+	for i, part := range parts {
+		section := gio.NewMenu()
+		for _, it := range part {
+			section.Append(it[0], it[1])
+		}
+		if i == 0 {
+			colors := gio.NewMenu()
+			for _, c := range project.GroupColors {
+				name := strings.ToUpper(c[:1]) + c[1:]
+				if c == now.Color {
+					name += " ✓"
+				}
+				item(colors, name, "win.group-color", c)
 			}
-			a.regroup()
+			section.AppendSubmenu("Color", colors)
+		}
+		group.AppendSection("", section)
+	}
+}
+
+// pagesOf are the pages of a group here, in order.
+func (p *pane) pagesOf(g *tabGroup) (out []*adw.TabPage) {
+	for _, t := range p.tabs() {
+		if g != nil && t.inGroup() == g {
+			out = append(out, p.view.Page(t))
+		}
+	}
+	return out
+}
+
+// groupActions are for the group of the current tab.
+func (w *Window) groupActions(add func(name string, f func())) {
+	with := func(name string, f func(p *pane, g *tabGroup, pages []*adw.TabPage)) {
+		add(name, func() {
+			if t := w.tab(); groupOf(t) != nil {
+				f(t.in(), t.inGroup(), t.in().pagesOf(t.inGroup()))
+			}
 		})
-		buttons = append(buttons, b)
-		colors.Append(b)
 	}
-	box.Append(colors)
-	box.Append(separator())
-	pages := func() (out []*adw.TabPage) {
-		for _, t := range p.tabs() {
-			if t.inGroup() == g {
-				out = append(out, p.view.Page(t))
-			}
-		}
-		return out
-	}
-	row := func(text string, f func()) { menuRow(pop, box, text, f) }
-	row("New Session in Group", func() {
-		if in := pages(); len(in) > 0 && !p.gone {
-			p.win.activate(p)
-			p.view.SetSelectedPage(in[len(in)-1]) // it opens next to it, in the same group
-			p.win.newHere()
-		}
+	a := w.app
+	with("fold-group", func(_ *pane, g *tabGroup, _ []*adw.TabPage) { a.fold(g, !g.Folded) })
+	with("new-in-group", func(p *pane, _ *tabGroup, pages []*adw.TabPage) {
+		p.view.SetSelectedPage(pages[len(pages)-1]) // it opens next to it, in the same group
+		w.newHere()
 	})
-	row("Move Group to New Window", func() {
-		d := &tabDrag{from: p, pages: pages(), group: g}
-		if len(d.pages) > 0 {
-			n := a.newWindow()
-			d.land(n.firstPane(), 0, nil)
-			n.Present()
-		}
+	with("leave-group", func(p *pane, _ *tabGroup, _ []*adw.TabPage) { p.ungroup(p.view.SelectedPage()) })
+	with("first-in-group", func(p *pane, _ *tabGroup, pages []*adw.TabPage) {
+		p.view.ReorderPage(p.view.SelectedPage(), p.view.PagePosition(pages[0]))
 	})
-	row("Ungroup", func() {
-		for _, t := range p.tabs() {
-			if t.inGroup() == g {
-				t.setGroup(nil)
-			}
+	with("group-to-window", func(p *pane, g *tabGroup, pages []*adw.TabPage) {
+		n := a.newWindow()
+		(&tabDrag{from: p, pages: pages, group: g}).land(n.firstPane(), 0, nil)
+		n.Present()
+	})
+	with("ungroup", func(p *pane, _ *tabGroup, pages []*adw.TabPage) {
+		for _, page := range pages {
+			a.tab(page).setGroup(nil)
 		}
 		a.regroup()
 	})
-	row("Close Group", func() { p.closeAll(pages()) })
-	pop.SetChild(box)
-	pop.SetHasArrow(false)
-	pop.SetOffset(0, 8)
-	pop.SetHAlign(gtk.AlignStart)
-	// (Its parent is the bar, which stays when the group goes.)
-	pop.SetParent(p.bar)
-	if b, ok := chip.ComputeBounds(p.bar); ok {
-		at := gdk.NewRectangle(int(b.X()), int(b.Y()), int(b.Width()), int(b.Height()))
-		pop.SetPointingTo(&at)
-	}
-	pop.ConnectClosed(func() {
-		idle(func() { pop.Unparent(); takeApart(pop) })
-		p.refocus()
+	with("close-group", func(p *pane, _ *tabGroup, pages []*adw.TabPage) { p.closeAll(pages) })
+	color := gio.NewSimpleAction("group-color", glibv2.NewVariantType("s"))
+	color.ConnectActivate(func(v *glibv2.Variant) {
+		if g := groupOf(w.tab()); g != nil {
+			g.Color = v.String()
+			a.regroup()
+		}
 	})
-	pop.Popup()
-	name.GrabFocus()
+	w.AddAction(color)
 }
 
 // closeAll closes tabs, after one question if some of them still work.

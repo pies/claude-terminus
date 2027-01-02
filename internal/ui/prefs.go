@@ -79,7 +79,6 @@ var shortcuts = []struct {
 		{"Go to tab 9", "win.tab-9", []string{"<Alt>9"}},
 		{"Move left", "win.tab-left", []string{"<Ctrl><Shift>Page_Up"}},
 		{"Move right", "win.tab-right", []string{"<Ctrl><Shift>Page_Down"}},
-		{"Put in a new group", "win.new-group", nil},
 		{"Fold or unfold the group", "win.fold-group", nil},
 		{"Move to the other pane", "win.tab-to-other", []string{"<Ctrl><Shift>m"}},
 		{"Send to the pane on the left or above", "win.send-tab-prev", []string{"<Ctrl><Alt>Page_Up"}},

@@ -48,11 +48,11 @@ type pane struct {
 }
 
 // tabMenu has the windows and the groups a tab can move to in menus of their own.
-func tabMenu(windows, groups *gio.Menu) *gio.Menu {
+func tabMenu(windows, with, group *gio.Menu) *gio.Menu {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
-		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}, {"Move to Group", "groups"}},
+		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}, {"Group With", "with"}, {"Group", "group"}},
 		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Move Session to Computer…", "win.move-away"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
@@ -61,8 +61,14 @@ func tabMenu(windows, groups *gio.Menu) *gio.Menu {
 			switch item[1] {
 			case "":
 				part.AppendSubmenu(item[0], windows)
-			case "groups":
-				part.AppendSubmenu(item[0], groups)
+			case "with", "group":
+				sub := with
+				if item[1] == "group" {
+					sub = group
+				}
+				if sub.NItems() > 0 {
+					part.AppendSubmenu(item[0], sub)
+				}
 			default:
 				part.Append(item[0], item[1])
 			}
@@ -140,11 +146,11 @@ func (p *pane) tabMenu(t *stripTab, x float64) {
 	w := p.win
 	p.view.SetSelectedPage(t.page) // the menu's actions are for the current tab
 	w.activate(p)
-	windows, groups := gio.NewMenu(), gio.NewMenu()
+	windows, with, group := gio.NewMenu(), gio.NewMenu(), gio.NewMenu()
 	w.fillWindows(windows)
-	w.fillGroups(groups)
+	w.fillGroups(with, group)
 	w.showMessagesOnly()
-	pop := gtk.NewPopoverMenuFromModel(tabMenu(windows, groups))
+	pop := gtk.NewPopoverMenuFromModel(tabMenu(windows, with, group))
 	pop.SetHasArrow(false)
 	pop.SetHAlign(gtk.AlignStart)
 	pop.SetParent(p.bar)

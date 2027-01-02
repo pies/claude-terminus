@@ -18,12 +18,11 @@ type Space struct {
 	Groups  []Group  `json:"groups,omitempty"` // those that its tabs are in, in the tabs' order
 }
 
-// Group is a group of tabs, as in a browser.
+// Group is a group of tabs; the first of them is its title.
 type Group struct {
 	ID     string `json:"id"`
-	Name   string `json:"name,omitempty"`
 	Color  string `json:"color,omitempty"`  // one of GroupColors
-	Folded bool   `json:"folded,omitempty"` // only its name shows
+	Folded bool   `json:"folded,omitempty"` // only its first tab shows
 }
 
 // GroupColors are the colours a group can have; new groups get them in turn.

@@ -24,6 +24,7 @@ type spaceSync struct {
 	on      bool // the server has said what it has
 	groups  bool // it keeps the groups of tabs too
 	sending bool
+	held    []*server.Workspace // came meanwhile
 	retryAt time.Time
 	quiet   bool // a tab closes because the server says so: no questions
 }
@@ -130,6 +131,12 @@ func (a *App) takeSpaces(w *server.Workspace) {
 		return
 	}
 	y := &a.sync
+	if y.sending {
+		// It can be about what is being sent. Until the answer to that is there, a tab that was
+		// closed since would look as if it was new there, and come back.
+		y.held = append(y.held, w)
+		return
+	}
 	y.on = true
 	if w.Epoch != y.epoch {
 		y.load(&syncState{Epoch: w.Epoch})
@@ -371,6 +378,13 @@ func (a *App) sendSpaces(st *state) {
 		}
 		idle(func() {
 			y.sending = false
+			held := y.held
+			y.held = nil
+			defer func() {
+				for _, w := range held {
+					a.takeSpaces(w)
+				}
+			}()
 			if failed != nil {
 				slog.Warn("the projects were not sent to the server", "error", failed)
 				y.retryAt = time.Now().Add(20 * time.Second)

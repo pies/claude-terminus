@@ -38,7 +38,6 @@ func (c *Conversation) openSide(question, answer string) {
 	g := c.inGroup()
 	if g == nil {
 		g = p.win.newGroup()
-		g.Name = short(c.Label(), 24)
 		c.setGroup(g)
 	}
 	n.setGroup(g)
