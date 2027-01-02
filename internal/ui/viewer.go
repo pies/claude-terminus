@@ -164,7 +164,13 @@ func showPicture(texture gdk.Texturer, path string, from gtk.Widgetter) {
 		d.Close()
 		win.Present()
 	}))
-	d.ConnectClosed(func() { after(500, func() bool { v.free(); return false }) }) // it fades out first
+	w := windowOf(from)
+	d.ConnectClosed(func() {
+		if w != nil {
+			w.refocus() // to write on, rather than on the picture clicked
+		}
+		after(500, func() bool { v.free(); return false }) // it fades out first
+	})
 	d.Present(from)
 }
 

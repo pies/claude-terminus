@@ -6,6 +6,7 @@
 - **Side sessions: `/btw` without a question.** Opens a copy of the session in a tab beside it, in one group, while the main one works on. Send to Main puts a summary in the main one's prompt.
 - **Continue a `/btw` answer in a tab.** The button below the answer opens a side session that goes on from it.
 - **Fix: a tab closed right after it opened could come back.** The server's news of the tab arrived after you had closed it.
+- **Fix: no cursor in the prompt after closing a picture.** You can type on right away.
 - **Tabs look like tabs.** The selected one is joined to what it shows, also in a window without splits.
 
 ## 2.0.1
