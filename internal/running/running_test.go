@@ -30,8 +30,9 @@ func started(t *testing.T, env ...string) (*exec.Cmd, *Session) {
 	r.Read()
 	for range 50 {
 		for _, s := range r.Read() {
-			// The child is a copy of the shell for a moment, before it becomes sleep.
-			if s.Pid == cmd.Process.Pid && s.Others == 1 && strings.HasPrefix(s.Processes[1].Command, "sleep") {
+			// The child is a copy of the shell for a moment, before it becomes sleep; the shell can have
+			// been read before it had its command line.
+			if s.Pid == cmd.Process.Pid && s.Others == 1 && strings.HasPrefix(s.Processes[0].Command, "sh -c") && strings.HasPrefix(s.Processes[1].Command, "sleep") {
 				return cmd, s
 			}
 		}
