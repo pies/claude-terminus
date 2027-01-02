@@ -40,7 +40,7 @@ func TestKeys(t *testing.T) {
 		t.Errorf("%v %v", all["win.new-here"], all["win.todo"])
 	}
 	own = setKey(own, "win.projects", &k) // and then the projects
-	if all = actionKeys(own); !slices.Equal(all["win.todo"], keysOf(shortcuts[0].keys[6])) || len(all["win.projects"]) != 1 {
+	if all = actionKeys(own); !slices.Equal(all["win.todo"], actionKeys(nil)["win.todo"]) || len(all["win.projects"]) != 1 {
 		t.Errorf("%v %v", all["win.todo"], all["win.projects"])
 	}
 	if all = actionKeys(nil); !slices.Equal(all["win.new-here"], keysOf(shortcuts[0].keys[0])) {

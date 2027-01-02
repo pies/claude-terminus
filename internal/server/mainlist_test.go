@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -117,9 +118,10 @@ func TestTwoMainServers(t *testing.T) {
 	link = desk.link(t)
 	ask(t, laptop.enter(t), Call{Do: "add-computer", Text: link, Work: true})
 	done := make(chan struct{})
-	defer close(done)
-	go laptop.serveLists(20*time.Millisecond, done)
-	go desk.serveLists(20*time.Millisecond, done)
+	var loops sync.WaitGroup
+	defer func() { close(done); loops.Wait() }() // not into the next test
+	loops.Go(func() { laptop.serveLists(20*time.Millisecond, done) })
+	loops.Go(func() { desk.serveLists(20*time.Millisecond, done) })
 	eventually(t, "the attic has a main server", func() bool { return attic.main.name() != "" })
 	time.Sleep(200 * time.Millisecond)
 	if n := desk.main.name(); n != "" {
