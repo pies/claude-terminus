@@ -85,7 +85,7 @@ fun groups(h: Home): List<Group> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpen: (SessionRef) -> Unit) {
+fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onTold: () -> Unit, onOther: () -> Unit, onOpen: (SessionRef) -> Unit) {
   val home by hub.home.collectAsStateWithLifecycle()
   val computer by hub.computer.collectAsStateWithLifecycle()
   val notify by hub.notify.collectAsStateWithLifecycle()
@@ -95,6 +95,8 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpe
   val scope = rememberCoroutineScope()
   val list = rememberLazyListState()
   val snack = remember { SnackbarHostState() }
+  var turned by rememberSaveable { mutableStateOf(listOf<String>()) } // groups that are folded here but not there, or the other way round
+  val turn = { g: String -> turned = if (g in turned) turned - g else turned + g }
   var showClosed by rememberSaveable { mutableStateOf(false) }
   var menu by remember { mutableStateOf(false) }
   var leaving by remember { mutableStateOf(false) }
@@ -128,6 +130,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpe
     },
     topBar = {
       TopAppBar(title = { ProjectPicker(hub) }, actions = {
+        IconButton(onClick = onTold) { MIcon(painterResource(R.drawable.ic_bell), "Notifications") }
         IconButton(onClick = { menu = true }) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
         DropdownMenu(menu, { menu = false }) {
           DropdownMenuItem({ MText("Notifications") }, onClick = { setNotify(notify != true) }, trailingIcon = { Switch(notify == true, { setNotify(it) }) })
@@ -166,7 +169,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpe
         items(waiting, { "needs/" + it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
       }
       val (closed, shown) = (if (picked == null) all else all.filter { it.space?.id == picked.id }).partition { (it.space?.closed ?: 0) > 0 && it.entries.none { e -> e.state?.busy == true || e.state?.state == "waiting" } }
-      for (g in shown) group(g, home, opening, open)
+      for (g in shown) group(g, home, opening, turned, turn, open)
       if (closed.isNotEmpty()) {
         item("closed") {
           LayoutRow(Modifier.fillMaxWidth().clickable { showClosed = !showClosed }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +177,7 @@ fun HomeScreen(hub: Hub, bar: @Composable () -> Unit, onOther: () -> Unit, onOpe
             MIcon(painterResource(if (showClosed) R.drawable.ic_up else R.drawable.ic_down), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
           }
         }
-        if (showClosed) for (g in closed) group(g, home, opening, open)
+        if (showClosed) for (g in closed) group(g, home, opening, turned, turn, open)
       }
       if (!home.loaded && home.trouble == null) item("loading") {
         Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() }
@@ -194,12 +197,13 @@ fun ago(time: String): String? = runCatching {
   DateUtils.getRelativeTimeSpanString(OffsetDateTime.parse(time).toInstant().toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 }.getOrNull()
 
-private fun LazyListScope.group(g: Group, home: Home, opening: String?, open: (Entry) -> Unit) {
+private fun LazyListScope.group(g: Group, home: Home, opening: String?, turned: List<String>, turn: (String) -> Unit, open: (Entry) -> Unit) {
   val id = g.space?.id ?: "other"
   item("head/$id") {
     Header(g.title)
   }
-  items(g.entries, { it.id }) { SessionLine(it, home, opening == it.id) { open(it) } }
+  val folded = { of: String -> (g.space?.groups.orEmpty().firstOrNull { it.id == of }?.folded == true) != (of in turned) }
+  items(lines(g.entries, folded), { it.entry.id }) { l -> SessionLine(l.entry, home, opening == l.entry.id, l, l.group?.let { folded(it) } == true, turn) { open(l.entry) } }
 }
 
 @Composable
@@ -237,11 +241,11 @@ fun progress(s: State): String {
 }
 
 @Composable
-fun SessionLine(e: Entry, home: Home, opening: Boolean, onClick: () -> Unit) {
+fun SessionLine(e: Entry, home: Home, opening: Boolean, line: Line? = null, folded: Boolean = false, onTurn: (String) -> Unit = {}, onClick: () -> Unit) {
   val s = e.state
   val scheme = MaterialTheme.colorScheme
   LayoutRow(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = if (line?.under == true) 40.dp else 16.dp, end = 16.dp, top = if (line?.under == true) 7.dp else 10.dp, bottom = if (line?.under == true) 7.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Box(Modifier.size(24.dp), Alignment.Center) { StateDot(if (opening) "opening" else s?.state.orEmpty(), e.icon) }
@@ -258,6 +262,12 @@ fun SessionLine(e: Entry, home: Home, opening: Boolean, onClick: () -> Unit) {
       if (step != null && (s.busy || step.done < step.count)) LinearProgressIndicator({ step.done.toFloat() / step.count }, Modifier.fillMaxWidth().padding(top = 5.dp), drawStopIndicator = {})
     }
     stepOf(s?.todos?.get(""))?.let { if (s?.busy == true || it.done < it.count) MText("${it.done}/${it.count}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant) }
+    line?.group?.let { g ->
+      LayoutRow(Modifier.clickable { onTurn(g) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (folded) MText("+${line.more}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        MIcon(painterResource(if (folded) R.drawable.ic_down else R.drawable.ic_up), if (folded) "Show its group" else "Fold its group", tint = scheme.onSurfaceVariant)
+      }
+    }
   }
 }
 

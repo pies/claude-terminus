@@ -464,8 +464,7 @@ func (v *todoView) render() {
 	if len(terms) > 0 {
 		checks = nil
 	}
-	// The app's own checks of whether a task is done show under the task once they are over.
-	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return (k.IsResolve() || k.IsEvent()) && k.State == "done" })
+	checks = slices.DeleteFunc(slices.Clone(checks), func(k todo.Check) bool { return k.Hidden() })
 	v.subs = subCounts(items) // before the filters: all the subtasks count
 	if len(terms) > 0 {
 		items = v.filter(items, "", terms, t.Origins())

@@ -97,3 +97,48 @@ func testOnly(t *testing.T, text string) *Compiler {
 	c, _, _ := testList(t, text)
 	return c
 }
+
+// TestPageMore: questions, checks, what a task waits for, moving it, and closed tasks.
+func TestPageMore(t *testing.T) {
+	c := testOnly(t, "- Podcasts ^aaaa\n  - Judge the picks ^cccc\n- Shop ^hhhh\n  - Release ^jjjj\n")
+	do := func(do string, args ...any) error {
+		a := Action{Do: do}
+		for _, x := range args {
+			data, _ := json.Marshal(x)
+			a.Args = append(a.Args, data)
+		}
+		return c.Do(a)
+	}
+	c.State.Questions = []Question{{ID: "q1", Kind: "question", Text: "Which one?", Options: []string{"A", "B"}}, {ID: "q2", Kind: "run", Text: "Is it out?", Label: "Look", Prompt: "Look it up"}}
+	c.State.Checks = []Check{{Question: Question{ID: "q3", Text: "Was it?"}, Session: "s", State: "done", Result: "Yes"}, {Question: Question{ID: eventID + "cccc"}, State: "done"}}
+	p := c.Page(time.Now())
+	if len(p.Asks) != 2 || p.Asks[0].Told != "" || !strings.HasPrefix(p.Asks[1].Told, "Look it up") || len(p.Checks) != 1 || p.Checks[0].Result != "Yes" || strings.Join(p.Places, "|") != "Podcasts|Shop" {
+		t.Errorf("%+v", p)
+	}
+	if err := do("Answer", "q1", "answered", "A"); err != nil || len(c.State.Questions) != 1 || c.State.Answers[0].Answer != "A" {
+		t.Error(err, c.State)
+	}
+	if do("Answer", "q1", "answered", "A") == nil || do("MoveTask", "cccc", "Nowhere") == nil || do("Wait", "cccc", PageWait{When: "soon"}) == nil || do("Wait", "gone", PageWait{}) == nil {
+		t.Error("no error")
+	}
+	if err := do("MoveTask", "cccc", "Shop"); err != nil {
+		t.Error(err)
+	}
+	if err := do("Wait", "cccc", PageWait{When: "2099-01-02 09:30", After: "jjjj"}); err != nil {
+		t.Error(err)
+	}
+	p = c.Page(time.Now())
+	if k := p.Tasks["cccc"]; k.Place != "Shop" || k.Wait == nil || *k.Wait != (PageWait{When: "2099-01-02 09:30", After: "jjjj"}) || !strings.Contains(k.Waits, "2 Jan 09:30") {
+		t.Errorf("%+v %+v", p.Tasks["cccc"], k.Wait)
+	}
+	if err := do("Wait", "cccc", PageWait{}); err != nil || c.Page(time.Now()).Tasks["cccc"].Wait != nil {
+		t.Error("still waits", err)
+	}
+	c.State.Closed = &[]Entry{{Text: "Old one", Theme: "Shop", At: stamp(time.Now())}}
+	if p = c.Page(time.Now()); len(p.Closed) != 1 {
+		t.Fatalf("%+v", p.Closed)
+	}
+	if err := do("Reopen", p.Closed[0]); err != nil || len(c.Page(time.Now()).Closed) != 0 {
+		t.Error("not put back", err)
+	}
+}

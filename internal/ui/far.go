@@ -585,6 +585,9 @@ func (f *far) Reset() {
 
 func (f *far) Prompted(p *server.Prompt) {
 	if p.Side != nil {
+		if f.c.side != nil {
+			f.c.side.Told = true // perhaps by the phone
+		}
 		f.c.startsHere(p.Side)
 	}
 	f.c.turnFrom = len(f.c.answers)

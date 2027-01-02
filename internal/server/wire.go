@@ -164,7 +164,7 @@ type Call struct {
 	From     string            `json:"from,omitempty"`     // the device the user is at: Session.usedBy
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
-	Past     int64             `json:"past,omitempty"` // history: Note.Past, or that of the part after it; phone-app-part: from where
+	Past     int64             `json:"past,omitempty"`  // history: Note.Past, or that of the part after it; phone-app-part: from where
 	Light    bool              `json:"light,omitempty"` // watch, history: the rows without what is long (lite.go)
 	Row      int               `json:"row,omitempty"`   // row: its N; or its place in what history gave for Past
 	Open     *Open             `json:"open,omitempty"`

@@ -90,6 +90,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalClipboardManager
+import android.widget.Toast
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -152,7 +155,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
+fun SessionScreen(hub: Hub, ref: SessionRef, onOpen: (SessionRef) -> Unit, onBack: () -> Unit) {
   val c = remember(ref) { hub.conversation(ref) }
   DisposableEffect(c) { onDispose { hub.close(c); hub.looking(ref.computer, null) } }
   val shown by c.shown.collectAsStateWithLifecycle()
@@ -172,6 +175,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
   }
   val scope = rememberCoroutineScope()
   val snack = remember { SnackbarHostState() }
+  val context = LocalContext.current
   val run = { what: suspend () -> Unit ->
     scope.launch {
       try {
@@ -183,10 +187,15 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
     Unit
   }
   val list = rememberLazyListState()
-  val rows = remember(shown.items) { visible(shown.items) }
+  val side = remember(home.spaces, s?.id) { s?.let { hub.tabOf(ref.computer, it.id)?.second?.side } }
+  var main by rememberSaveable { mutableStateOf(false) } // a side session shows its main one's part too
+  val (items, cut) = remember(shown.items, side, main) { sideItems(shown.items, side, main) }
+  val rows = remember(items) { visible(items) }
+  val allRows = rememberUpdatedState(rows)
+  val isCut = rememberUpdatedState(cut)
   // The list is upside down, so that it stays at its end by itself, and earlier rows move nothing.
   LaunchedEffect(list, c) {
-    snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 8 && c.shown.value.past > 0 && list.layoutInfo.totalItemsCount > 0 && !shown.reading }
+    snapshotFlow { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 8 && c.shown.value.past > 0 && !isCut.value && list.layoutInfo.totalItemsCount > 0 && !shown.reading }
       .collect { if (it) c.more() }
   }
   // A new row at the end would leave the view at the one before: it follows, unless the user reads further up.
@@ -203,17 +212,44 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
   val start = { if (s != null && s.state == "" && !s.starting) run { c.does("start") } }
   var prompts by remember { mutableStateOf(false) } // their list is open
   val again = remember { mutableStateOf<String?>(null) } // a text for the prompt field
-  val find = remember(c) { Finder(c, list) { stick.value = false } }
+  val find = remember(c) { Finder(c, list, { allRows.value }, { if (isCut.value) 0 else c.shown.value.past }) { stick.value = false } }
   BackHandler(find.open) { find.close() }
   LaunchedEffect(find.query) {
     delay(300)
     find.go(1, fresh = true)
   }
 
+  var choose by remember { mutableStateOf<Did.Choose?>(null) }
+  var ask by remember { mutableStateOf<Did.Ask?>(null) }
+  val clipboard = LocalClipboardManager.current
+  val hint = { text: String -> scope.launch { snack.showSnackbar(text) }; Unit }
+  val close = {
+    val tell = if (s?.let { childFolder(it.cwd) } == true) " If all of its branch is merged, its worktree goes too." else ""
+    ask = Did.Ask("Close this session?", (if (s?.busy == true) "It is still working. " else "") + "It stays in the list of earlier sessions.$tell", listOf(Choice("Close") {
+      s?.let { hub.closeSession(c.ref, it) }?.let { left -> Toast.makeText(context, left, Toast.LENGTH_LONG).show() }
+      onBack()
+      Did.Done
+    }))
+  }
+  val handle = { did: Did ->
+    when (did) {
+      is Did.Hint -> hint(did.text)
+      is Did.Answer -> { snack.currentSnackbarData?.dismiss(); answer = did }
+      Did.PickModel -> { start(); picking = true }
+      Did.Close -> close()
+      is Did.Choose -> if (did.all.isEmpty()) hint(did.none) else choose = did
+      is Did.Ask -> ask = did
+      is Did.Opened -> { did.hint?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }; onOpen(did.ref) }
+      is Did.Put -> again.value = did.text
+      is Did.Copy -> { clipboard.setText(AnnotatedString(did.text)); hint("Copied") }
+      Did.Done -> {}
+    }
+  }
+
   Scaffold(
     snackbarHost = { SnackbarHost(snack) },
     topBar = {
-      TopAppBar(
+      Column { TopAppBar(
         navigationIcon = { IconButton(onClick = onBack) { MIcon(painterResource(R.drawable.ic_back), "Back") } },
         actions = {
           if (find.open) {
@@ -223,7 +259,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
           } else {
             Box {
               IconButton(onClick = { start(); picking = true }, enabled = s != null) { MIcon(painterResource(R.drawable.ic_more), "Menu") }
-              if (s != null) Choosers(s, shown.models, home.limits[ref.computer]?.get(s.account.orEmpty()).orEmpty(), picking, { picking = false }, { find.open = true }, { prompts = true }, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
+              if (s != null) Choosers(s, shown.models, home.limits[ref.computer]?.get(s.account.orEmpty()).orEmpty(), picking, { picking = false }, { find.open = true }, { prompts = true }, { run { hint("Making a child session…"); val (to, tell) = hub.child(ref.computer, s); handle(Did.Opened(to, tell)) } }, { run { handle(ownCommand(c, "/btw") ?: Did.Done) } }, close, { run { if (s.state == "") c.does("start"); c.does("mode", text = it) } }) { run { c.does("model", text = it) } }
             }
           }
         },
@@ -240,6 +276,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
           }
         },
       )
+      if (s != null && !find.open) FamilyBar(hub, c, s, side, run, hint, onOpen) }
     },
     bottomBar = {
       Column(Modifier.background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
@@ -252,14 +289,16 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
               if (text.startsWith("/btw ")) scope.launch { snack.showSnackbar("Asking…") }
               ownCommand(c, text)
             } else null
-            if (did == null) c.send(text, images)
-            done()
-            when (did) {
-              is Did.Hint -> scope.launch { snack.showSnackbar(did.text) }
-              is Did.Answer -> { snack.currentSnackbarData?.dismiss(); answer = did }
-              Did.PickModel -> { start(); picking = true }
-              else -> {}
+            if (did == null) {
+              val first = side?.takeIf { !it.told && !text.startsWith("/") } // it says what this is
+              c.send(text, images, first?.let { SideNote(it.question, it.answer) })
+              if (first != null && s != null) {
+                hub.sideTold(c.ref, s.id)
+                if (s.title == "Side session") hub.rename(c.ref, s.id, firstWords(first.question?.ifEmpty { null } ?: text))
+              }
             }
+            done()
+            if (did != null) handle(did)
             keyboard?.hide()
             stick.value = true
             list.requestScrollToItem(0)
@@ -278,7 +317,10 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
           items(rows, { it.id }, { kind(it.row) }) {
             Box(if (it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it, s?.cwd.orEmpty(), c, run) }
           }
-          if (shown.past > 0) item("past") {
+          if (side != null && (cut || main)) item("main") {
+            Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) { TextButton({ main = !main }) { MText(if (main) "Hide the Main Session" else "Show the Main Session") } }
+          }
+          if (shown.past > 0 && !cut) item("past") {
             Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
           }
         }
@@ -288,7 +330,9 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       }
     }
   }
-  if (prompts) PromptList(shown, { c.more() }, { prompts = false }, { again.value = it }) { id -> scope.launch { find.show(id) } }
+  choose?.let { d -> ChooseSheet(d, { choose = null }) { k -> choose = null; run { handle(k.does()) } } }
+  ask?.let { d -> AskDialog(d, { ask = null }) { k -> ask = null; run { handle(k.does()) } } }
+  if (prompts) PromptList(shown.copy(items = items, past = if (cut) 0 else shown.past), { c.more() }, { prompts = false }, { again.value = it }) { id -> scope.launch { find.show(id) } }
   answer?.let { a ->
     AlertDialog(
       onDismissRequest = { answer = null },
@@ -305,6 +349,9 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
         }
       },
       confirmButton = { TextButton(onClick = { answer = null }) { MText("Close") } },
+      dismissButton = {
+        if (a.question != null && s != null) TextButton({ answer = null; run { onOpen(hub.side(ref.computer, s, a.question, a.text)) } }) { MText("Continue in a Tab") }
+      },
     )
   }
 }
@@ -329,7 +376,7 @@ private fun Modifier.pinch(now: () -> Float, set: (Float) -> Unit) = pointerInpu
 private fun visible(items: List<Item>) = items.filter { it.row.tool?.let { t -> t.name in STEPS && !t.error } != true }.asReversed()
 
 /** Searches in a conversation from its end backwards; earlier messages are read as it gets to them. */
-private class Finder(val c: Conversation, val list: LazyListState, val onMove: () -> Unit) {
+private class Finder(val c: Conversation, val list: LazyListState, val rows: () -> List<Item>, val past: () -> Long, val onMove: () -> Unit) {
   var open by mutableStateOf(false)
   var query by mutableStateOf("")
   var at by mutableStateOf<String?>(null) // the row found
@@ -345,7 +392,7 @@ private class Finder(val c: Conversation, val list: LazyListState, val onMove: (
 
   /** Goes to a row, and marks it for a moment. */
   suspend fun show(id: String) {
-    val n = visible(c.shown.value.items).indexOfFirst { it.id == id }
+    val n = rows().indexOfFirst { it.id == id }
     if (n < 0) return
     onMove()
     at = id
@@ -367,9 +414,9 @@ private class Finder(val c: Conversation, val list: LazyListState, val onMove: (
     busy = true
     try {
       while (true) {
-        val past = c.shown.value.past
+        val past = past()
         val (rows, hits) = withContext(Dispatchers.Default) {
-          val rows = visible(c.shown.value.items)
+          val rows = rows()
           rows to rows.indices.filter { rows[it].row.has(q) }
         }
         val now = rows.indexOfFirst { it.id == at }
@@ -389,6 +436,7 @@ private class Finder(val c: Conversation, val list: LazyListState, val onMove: (
         status = "…"
         c.shown.first { !it.reading }
         c.more().join()
+        withFrameNanos {} // until they are in the list
         if (c.shown.value.past == past) { // not connected
           status = "None yet"
           return
@@ -465,11 +513,14 @@ private fun LimitView(l: Limit) {
 
 /** The menu: search, prompts, usage limits, permission modes and models. */
 @Composable
-private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, onFind: () -> Unit, onPrompts: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
+private fun Choosers(s: State, models: List<Model>, limits: List<Limit>, open: Boolean, onClose: () -> Unit, onFind: () -> Unit, onPrompts: () -> Unit, onChild: () -> Unit, onSide: () -> Unit, onEnd: () -> Unit, onMode: (String) -> Unit, onModel: (String) -> Unit) {
   val scheme = MaterialTheme.colorScheme
   DropdownMenu(open, onClose, Modifier.widthIn(min = 280.dp)) {
     DropdownMenuItem({ MText("Search in this session") }, onClick = { onClose(); onFind() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) })
     DropdownMenuItem({ MText("Previous prompts") }, onClick = { onClose(); onPrompts() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_again), null, Modifier.size(20.dp)) })
+    DropdownMenuItem({ MText("New child session") }, onClick = { onClose(); onChild() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp)) })
+    DropdownMenuItem({ MText("Side session") }, onClick = { onClose(); onSide() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_sessions), null, Modifier.size(20.dp)) })
+    DropdownMenuItem({ MText("Close this session…") }, onClick = { onClose(); onEnd() }, leadingIcon = { MIcon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp)) })
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     if (limits.isNotEmpty()) {
       MText("Usage", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = scheme.primary)

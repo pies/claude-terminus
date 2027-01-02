@@ -83,9 +83,14 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import androidx.compose.foundation.layout.heightIn
 
 /** The three parts of the app, at the bottom. */
 enum class Place(val title: String, val icon: Int) {
@@ -99,7 +104,7 @@ fun PlaceBar(hub: Hub, at: Place, go: (Place) -> Unit) {
   val count = { p: Place ->
     when (p) {
       Place.SESSIONS -> home.sessions.values.sumOf { all -> all.count { it.state == "waiting" } }
-      Place.TODO -> 0
+      Place.TODO -> lists.page?.let { p -> p.asks.orEmpty().size + p.checks.orEmpty().count { it.state == "waiting" } } ?: 0
       Place.INBOX -> lists.page?.feed?.unseen ?: 0
     }
   }
@@ -133,7 +138,7 @@ fun taskMeta(t: PageTask, byNext: Boolean): String = listOfNotNull(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Unit) {
+fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, want: String?, onShown: () -> Unit, onOpen: (SessionRef) -> Unit) {
   val lists by hub.lists.collectAsStateWithLifecycle()
   val home by hub.home.collectAsStateWithLifecycle()
   val byNext by hub.byNext.collectAsStateWithLifecycle()
@@ -168,6 +173,14 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
     }
   }
   val page = lists.page
+  val opener = remember { Opener(scope, snack, onOpen) }
+  var showClosed by rememberSaveable { mutableStateOf(false) }
+  if (want != null) LaunchedEffect(want) { // from a notification
+    val there = withTimeoutOrNull(8000) { hub.lists.first { it.page?.tasks?.containsKey(want) == true } } != null
+    if (there) shown = want
+    onShown()
+    if (!there) snack.showSnackbar("That task is done, or no longer on the list")
+  }
 
   Scaffold(
     snackbarHost = { SnackbarHost(snack) },
@@ -194,11 +207,24 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
           FilterChip(byNext, { hub.setByNext(true) }, { MText("What's Next") })
         }
       }
+      if (query == null) {
+        val asks = page.asks.orEmpty()
+        val checks = page.checks.orEmpty()
+        if (asks.isNotEmpty()) item("asks") { Header("Needs your answer") }
+        items(asks, { "ask/" + it.id }) { AskCard(it) { how, said -> run { if (how == "run") hub.list("RunCheck", JsonObject(mapOf("id" to JsonPrimitive(it.id)))) else hub.list("Answer", JsonPrimitive(it.id), JsonPrimitive(how), JsonPrimitive(said)) } } }
+        if (checks.isNotEmpty()) item("checks") { Header("Looked into") }
+        items(checks, { "check/" + it.session }) { k ->
+          CheckCard(k, opener.now == k.session, { opener.go(k.session) { hub.find("", k.session) ?: throw ServerError("Its session is gone") } }) { what ->
+            run { hub.list(what, if (what == "RunCheck") JsonObject(mapOf("id" to JsonPrimitive(k.id))) else JsonPrimitive(k.session)) }
+          }
+        }
+      }
       val all = parts(page, byNext, query.orEmpty())
       if (all.isEmpty()) item("none") { Quiet(if (query.isNullOrBlank()) "Nothing to do" else "Nothing found") }
       for (p in all) {
         val key = (if (byNext) "next:" else "area:") + p.key
         val shut = key in folded && query.isNullOrBlank()
+        if (p.name.isEmpty() && query == null && (!page.asks.isNullOrEmpty() || !page.checks.isNullOrEmpty())) item("tasks") { Header("Tasks") }
         if (p.name.isNotEmpty()) item(key) { PartHeader(p, shut) { folded = if (shut) folded - key else folded + key } }
         if (!shut) items(p.tasks, { "$key/$it" }) { id ->
           page.tasks[id]?.let { t ->
@@ -207,13 +233,19 @@ fun TodoScreen(hub: Hub, bar: @Composable () -> Unit, onOpen: (SessionRef) -> Un
           }
         }
       }
+      val closed = page.closed.orEmpty().filter { query.isNullOrBlank() || fits(query!!, it.text, it.theme) }
+      if (closed.isNotEmpty()) {
+        val show = showClosed || !query.isNullOrBlank()
+        item("closed") { PartHeader(PagePart("closed", "Done lately", 0, closed.map { it.text }), !show) { showClosed = !showClosed } }
+        if (show) items(closed.withIndex().toList(), { "closed/${it.index}" }) { (_, k) -> ClosedLine(k) { run { hub.list("Reopen", json.encodeToJsonElement(k)) } } }
+      }
     }
   }
   if (adding) TextDialog("Add a Task", "", "What is to be done", "Add", { adding = false }) { text -> run { hub.list("Add", JsonPrimitive(text)) } }
   shown?.let { id ->
     val t = page?.tasks?.get(id)
     if (t == null) shown = null
-    else TaskSheet(hub, id, t, { shown = null }, { shown = null; tick(id, t.title) }, onOpen)
+    else TaskSheet(hub, id, t, page, { shown = null }, { shown = null; tick(id, t.title) }, onOpen)
   }
 }
 
@@ -326,12 +358,14 @@ private fun linked(text: String): AnnotatedString {
 /** All of a task, and what can be done with it. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun TaskSheet(hub: Hub, id: String, t: PageTask, onClose: () -> Unit, onDone: () -> Unit, onOpen: (SessionRef) -> Unit) {
+private fun TaskSheet(hub: Hub, id: String, t: PageTask, page: Page, onClose: () -> Unit, onDone: () -> Unit, onOpen: (SessionRef) -> Unit) {
   val scheme = MaterialTheme.colorScheme
   val scope = rememberCoroutineScope()
   val web = LocalUriHandler.current
   var editing by rememberSaveable { mutableStateOf(false) }
   var details by rememberSaveable { mutableStateOf("") }
+  var moving by rememberSaveable { mutableStateOf(false) }
+  var waiting by rememberSaveable { mutableStateOf(false) }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
   val run = { what: suspend () -> Unit ->
@@ -369,6 +403,11 @@ private fun TaskSheet(hub: Hub, id: String, t: PageTask, onClose: () -> Unit, on
         TextButton({ editing = true }) { MText("Edit") }
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
       }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssistChip({ waiting = true }, { MText(if (t.wait == null) "Wait for…" else "Change what it waits for…") })
+        if (t.wait != null) AssistChip({ run { hub.list("Wait", JsonPrimitive(id), JsonObject(emptyMap())) } }, { MText("Wait for nothing") })
+        if (!page.places.isNullOrEmpty()) AssistChip({ moving = true }, { MText("Move to…") })
+      }
       error?.let { MText(it, color = scheme.error) }
       MText("Kind", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
       FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -381,6 +420,20 @@ private fun TaskSheet(hub: Hub, id: String, t: PageTask, onClose: () -> Unit, on
       }
     }
   }
+  if (moving) AlertDialog(
+    onDismissRequest = { moving = false },
+    title = { MText("Move to") },
+    text = {
+      LazyColumn {
+        items(page.places.orEmpty()) { p ->
+          val here = p == t.place
+          MText(p.replace(": ", " › "), Modifier.fillMaxWidth().clickable(!here) { moving = false; run { hub.list("MoveTask", JsonPrimitive(id), JsonPrimitive(p)) } }.padding(vertical = 10.dp), color = if (here) scheme.onSurfaceVariant else scheme.onSurface)
+        }
+      }
+    },
+    confirmButton = { TextButton({ moving = false }) { MText("Cancel") } },
+  )
+  if (waiting) WaitDialog(t.wait ?: Wait(), page.tasks - id, { waiting = false }) { w -> run { hub.list("Wait", JsonPrimitive(id), json.encodeToJsonElement(w)) } }
   if (editing) TextDialog("Edit the Task", t.text, "Title | details", "Save", { editing = false }) { text -> run { hub.list("Reword", JsonPrimitive(id), JsonPrimitive(text)) } }
 }
 
@@ -399,6 +452,104 @@ private fun TextDialog(title: String, was: String, hint: String, ok: String, onC
     text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), placeholder = { MText(hint) }, maxLines = 8) },
     confirmButton = { TextButton({ onClose(); onText(text.trim()) }, enabled = text.isNotBlank()) { MText(ok) } },
     dismissButton = { TextButton(onClose) { MText("Cancel") } },
+  )
+}
+
+/** A question for the list, or leave to look into something. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AskCard(q: Asked, onSay: (how: String, said: String) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  var typing by rememberSaveable { mutableStateOf(false) }
+  var told by rememberSaveable { mutableStateOf(false) }
+  Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerHigh)) {
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      if (!q.about.isNullOrEmpty()) MText(q.about, style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+      MText(linked(q.text))
+      if (told) MText(q.told.orEmpty(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (q.kind == "run") {
+          Button({ onSay("run", "") }) { MText(q.label?.ifEmpty { null } ?: "Look Into It") }
+          TextButton({ told = !told }) { MText(if (told) "Hide" else "What It Will Be Told") }
+        } else {
+          for (o in q.options.orEmpty()) AssistChip({ onSay("answered", o) }, { MText(o) })
+          TextButton({ typing = true }) { MText(if (q.options.isNullOrEmpty()) "Answer" else "Another Answer") }
+        }
+        TextButton({ onSay("dismissed", "") }) { MText("Dismiss") }
+      }
+    }
+  }
+  if (typing) TextDialog(q.text, "", "Your answer", "Send", { typing = false }) { onSay("answered", it) }
+}
+
+/** What a session looks into for the list, or found. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CheckCard(k: Check, opening: Boolean, onOpen: () -> Unit, onDo: (String) -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow)) {
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      if (!k.about.isNullOrEmpty()) MText(k.about, style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+      MText(k.text)
+      val said = when (k.state) { "running" -> "A session looks into it…"; "waiting" -> "Waits for you"; "failed" -> "Failed"; else -> "" }
+      MText(linked(listOf(said, k.result.orEmpty()).filter { it.isNotEmpty() }.joinToString(": ")), style = MaterialTheme.typography.bodyMedium, color = when (k.state) { "waiting" -> Shades.waiting; "failed" -> scheme.error; else -> scheme.onSurfaceVariant })
+      FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+        if (k.state == "waiting" && k.asks) TextButton({ onDo("AllowCheck") }) { MText("Allow") }
+        if (k.state == "failed") TextButton({ onDo("RunCheck") }) { MText("Try Again") }
+        TextButton(onOpen) { MText("Open Session") }
+        TextButton({ onDo("DropCheck") }) { MText(if (k.state == "done" || k.state == "failed") "Dismiss" else "Stop") }
+        if (opening) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+      }
+    }
+  }
+}
+
+@Composable
+private fun ClosedLine(k: Closed, onReopen: () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  LayoutRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+      MText(k.text.substringBefore(" | "), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+      MText(listOfNotNull(k.theme?.ifEmpty { null }, k.how?.ifEmpty { null }, shortTime(java.time.Instant.ofEpochMilli((k.at * 1000).toLong()).atZone(ZoneId.systemDefault()).toOffsetDateTime().toString())).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = scheme.outline)
+    }
+    TextButton(onReopen) { MText("Reopen") }
+  }
+}
+
+/** What a task waits for: a time, something to check, a reply, another task. */
+@Composable
+private fun WaitDialog(was: Wait, others: Map<String, PageTask>, onClose: () -> Unit, onSet: (Wait) -> Unit) {
+  var time by rememberSaveable { mutableStateOf(was.`when`.orEmpty()) }
+  var what by rememberSaveable { mutableStateOf(was.what.orEmpty()) }
+  var email by rememberSaveable { mutableStateOf(was.email.orEmpty()) }
+  var after by rememberSaveable { mutableStateOf(was.after.orEmpty()) }
+  var picking by remember { mutableStateOf(false) }
+  var q by remember { mutableStateOf("") }
+  AlertDialog(
+    onDismissRequest = onClose,
+    title = { MText(if (picking) "After which task?" else "Wait for") },
+    text = {
+      if (picking) Column {
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { MText("Search") })
+        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+          items(others.entries.filter { q.isBlank() || fits(q, it.value.title, it.value.place) }, { it.key }) { (id, t) ->
+            MText(t.title, Modifier.fillMaxWidth().clickable { after = id; picking = false }.padding(vertical = 9.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(time, { time = it }, Modifier.fillMaxWidth(), singleLine = true, label = { MText("A time") }, placeholder = { MText("2027-01-16 09:00, 16.1, 09:00") })
+        OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), label = { MText("Something a session checks") }, maxLines = 3)
+        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { MText("A reply to this email") }, maxLines = 3)
+        LayoutRow(verticalAlignment = Alignment.CenterVertically) {
+          TextButton({ picking = true }) { MText(if (after.isEmpty()) "Another task…" else "After: " + firstWords(others[after]?.title ?: "another task")) }
+          if (after.isNotEmpty()) TextButton({ after = "" }) { MText("Clear") }
+        }
+      }
+    },
+    confirmButton = {
+      if (!picking) TextButton({ onClose(); onSet(Wait(time.trim().ifEmpty { null }, what.trim().ifEmpty { null }, after.ifEmpty { null }, email.trim().ifEmpty { null })) }, enabled = listOf(time, what, email, after).any { it.isNotBlank() }) { MText("Wait") }
+    },
+    dismissButton = { TextButton({ if (picking) picking = false else onClose() }) { MText(if (picking) "Back" else "Cancel") } },
   )
 }
 

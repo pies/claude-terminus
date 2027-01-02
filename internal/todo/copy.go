@@ -64,6 +64,7 @@ var actions = map[string]any{
 	"StarFeed":    func(t *Compiler, on bool, keys []string) { t.StarFeed(on, keys...) },
 	"DismissFeed": func(t *Compiler, keys []string) { t.DismissFeed(keys...) },
 	"Tick":        (*Compiler).Tick, "Reword": (*Compiler).Reword, "TaskOfFeed": (*Compiler).TaskOfFeed, // from a page
+	"Answer": (*Compiler).Answer, "MoveTask": (*Compiler).MoveTask, "Wait": (*Compiler).Wait,
 }
 
 // NewCopy is an empty copy, which Take fills. send takes what the user does, in order.

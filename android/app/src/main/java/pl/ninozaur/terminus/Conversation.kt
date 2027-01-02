@@ -23,7 +23,7 @@ data class Shown(
 )
 
 /** A session as the server has it: what changed since the number that came last comes as an update. */
-class Conversation(private val hub: Hub, var ref: SessionRef) {
+class Conversation(val hub: Hub, var ref: SessionRef) {
   private val _shown = MutableStateFlow(Shown())
   val shown: StateFlow<Shown> = _shown
   var epoch = 0L
@@ -91,8 +91,8 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
   }
 
   /** Sends a prompt: twice with the same key is still one prompt. */
-  suspend fun send(text: String, images: List<String>) {
-    val prompt = Prompt(UUID.randomUUID().toString(), text, images.ifEmpty { null })
+  suspend fun send(text: String, images: List<String> = emptyList(), side: SideNote? = null) {
+    val prompt = Prompt(UUID.randomUUID().toString(), text, images.ifEmpty { null }, side)
     val c = Call("prompt", key = ref.key, prompt = prompt, media = images.map { "image/jpeg" }.ifEmpty { null })
     try {
       hub.call(ref.computer, c, 20_000)
@@ -106,6 +106,8 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
   /** Asks Claude Code for something. */
   suspend fun query(what: String, fields: JsonObject? = null): JsonObject? =
     hub.call(ref.computer, Call("query", key = ref.key, text = what, fields = fields), 90_000).result as? JsonObject
+
+  suspend fun ask(c: Call): Reply = hub.call(ref.computer, c.copy(key = ref.key))
 
   suspend fun does(what: String, request: String? = null, always: Boolean? = null, text: String? = null, answers: Map<String, String>? = null) {
     hub.call(ref.computer, Call(what, key = ref.key, request = request, always = always, text = text, answers = answers))

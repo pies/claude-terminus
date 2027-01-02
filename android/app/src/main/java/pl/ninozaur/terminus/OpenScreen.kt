@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon as MIcon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +97,8 @@ fun OpenScreen(hub: Hub, onBack: () -> Unit, onOpen: (SessionRef) -> Unit) {
   val snack = remember { SnackbarHostState() }
   val opener = remember { Opener(scope, snack, onOpen) }
   var q by rememberSaveable { mutableStateOf("") }
+  var at by rememberSaveable { mutableStateOf("") } // the computer for a new one
+  val there = at.takeIf { id -> home.sessions.containsKey(id) }.orEmpty() // it can be reached
   var folders by rememberSaveable { mutableStateOf(false) }
   var earlier by remember { mutableStateOf<List<Pair<String, Earlier>>?>(null) }
   LaunchedEffect(home.connected) { if (home.connected) earlier = hub.earlier() }
@@ -117,18 +122,25 @@ fun OpenScreen(hub: Hub, onBack: () -> Unit, onOpen: (SessionRef) -> Unit) {
       if (!home.connected) item("offline") { Banner(home.trouble ?: "Connecting…") {} }
       if (q.isBlank()) {
         item("new") { Header("New session") }
+        val reached = home.computers.filter { it.id in home.sessions }
+        if (reached.isNotEmpty()) item("on") {
+          LayoutRow(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(there == "", { at = "" }, { MText("On ${hub.computer.value?.name?.ifEmpty { null } ?: "the main computer"}") })
+            for (k in reached) FilterChip(there == k.id, { at = k.id }, { MText("On ${k.name}") })
+          }
+        }
         val projects = (if (picked != null) listOf(picked) else openProjects(home)).mapNotNull { s -> folderOf(s)?.let { s to it } }
         items(projects, { "new/" + it.first.id }) { (s, folder) ->
-          OpenRow("In " + projectName(s), short(folder), opener.now == "new/${s.id}", R.drawable.ic_add) { opener.go("new/${s.id}") { hub.create(s, folder) } }
+          OpenRow("In " + projectName(s), short(folder), opener.now == "new/${s.id}", R.drawable.ic_add) { opener.go("new/${s.id}") { if (there == "") hub.create(s, folder) else hub.create(s, hub.folderOn(there, folder), at = there) } }
         }
         item("folders") {
           OpenRow("In another folder", "One you used before", false, if (folders) R.drawable.ic_up else R.drawable.ic_down) { folders = !folders }
         }
         if (folders) {
           val taken = projects.map { it.second.trimEnd('/') }.toSet()
-          val known = all.orEmpty().filter { it.first == "" && it.second.cwd.isNotEmpty() }.map { it.second.cwd.trimEnd('/') }.distinct().filter { it !in taken }.take(FOLDERS)
+          val known = all.orEmpty().filter { it.first == there && it.second.cwd.isNotEmpty() }.map { it.second.cwd.trimEnd('/') }.distinct().filter { it !in taken }.take(FOLDERS)
           items(known, { "folder/$it" }) { f ->
-            OpenRow(f.substringAfterLast('/').ifEmpty { f }, short(f), opener.now == "folder/$f", null) { opener.go("folder/$f") { hub.create(picked ?: spaceOf(home.spaces, f), f) } }
+            OpenRow(f.substringAfterLast('/').ifEmpty { f }, short(f), opener.now == "folder/$f", null) { opener.go("folder/$f") { hub.create(picked ?: spaceOf(home.spaces, f).takeIf { there == "" }, f, at = there) } }
           }
         }
       }

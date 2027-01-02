@@ -3,6 +3,7 @@ package todo
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,40 @@ type Page struct {
 	Next  []PagePart          `json:"next"`  // the same tasks by what's next
 	Tasks map[string]PageTask `json:"tasks"`
 	Feed  PageFeed            `json:"feed"`
+
+	Asks   []PageAsk   `json:"asks,omitempty"`   // what Claude needs from the user
+	Checks []PageCheck `json:"checks,omitempty"` // what sessions look into, or found
+	Closed []Entry     `json:"closed,omitempty"` // in the last days
+	Places []string    `json:"places,omitempty"` // where a task can be moved to: Place
+}
+
+// PageAsk is a Question.
+type PageAsk struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"` // question or run
+	About   string   `json:"about,omitempty"`
+	Text    string   `json:"text"`
+	Options []string `json:"options,omitempty"`
+	Label   string   `json:"label,omitempty"`
+	Told    string   `json:"told,omitempty"` // what the session of a run is told
+}
+
+type PageCheck struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	About   string `json:"about,omitempty"`
+	Text    string `json:"text"`
+	State   string `json:"state"` // as Check.State
+	Result  string `json:"result,omitempty"`
+	Asks    bool   `json:"asks,omitempty"`
+}
+
+// PageWait is what a task waits for, as it is edited.
+type PageWait struct {
+	When  string `json:"when,omitempty"`
+	What  string `json:"what,omitempty"`
+	After string `json:"after,omitempty"` // a task's ID
+	Email string `json:"email,omitempty"`
 }
 
 // PagePart is a heading with tasks, by their IDs.
@@ -37,6 +72,7 @@ type PageTask struct {
 	FromLink string     `json:"fromLink,omitempty"`
 	Links    []Link     `json:"links,omitempty"`
 	Waits    string     `json:"waits,omitempty"` // for what
+	Wait     *PageWait  `json:"wait,omitempty"`
 	Ready    bool       `json:"ready,omitempty"` // that happened
 	Note     string     `json:"note,omitempty"`  // what a check of that found
 	NotDone  string     `json:"notDone,omitempty"`
@@ -98,6 +134,10 @@ func (t *Compiler) Page(now time.Time) *Page {
 			e, waits := events[it.ID]
 			if waits {
 				task.Waits, task.Ready, task.Note = e.Label(), !e.Waiting(), e.Note
+				task.Wait = &PageWait{What: e.What, After: e.After, Email: e.Email}
+				if !e.At.IsZero() {
+					task.Wait.When = e.At.Format("2006-01-02 15:04")
+				}
 			}
 			task.Priority, task.Kind, task.Back = prio[it.ID], kinds[it.ID], back[it.ID]
 			task.From, task.FromLink = origins[it.ID].Label(), origins[it.ID].Link
@@ -141,6 +181,22 @@ func (t *Compiler) Page(now time.Time) *Page {
 		}
 	}
 	p.Feed = t.pageFeed()
+	for _, q := range t.State.Questions {
+		if t.Paused() {
+			break
+		}
+		a := PageAsk{ID: q.ID, Kind: q.Kind, About: q.About, Text: q.Text, Options: q.Options, Label: q.Label}
+		if q.Kind == "run" {
+			a.Told = q.Told()
+		}
+		p.Asks = append(p.Asks, a)
+	}
+	for _, c := range t.State.Checks {
+		if !c.Hidden() {
+			p.Checks = append(p.Checks, PageCheck{c.ID, c.Session, c.About, c.Text, c.State, c.Result, c.Asks})
+		}
+	}
+	p.Closed, p.Places = t.Closed(), Places(t.Text(), "")
 	return p
 }
 
@@ -239,6 +295,49 @@ func (t *Compiler) Reword(id, text string) error {
 		return errGone
 	}
 	return t.EditItem(id, text, "", "", t.Origins()[id])
+}
+
+// Answer settles the question with this ID: how is "answered", with what was said, or "dismissed".
+func (t *Compiler) Answer(id, how, said string) error {
+	i := slices.IndexFunc(t.State.Questions, func(q Question) bool { return q.ID == id })
+	if i < 0 {
+		return errors.New("That question is no longer there")
+	}
+	t.Settle(t.State.Questions[i], how, said)
+	return nil
+}
+
+// MoveTask puts a task in another theme or group; "": on its own, on top.
+func (t *Compiler) MoveTask(id, place string) error {
+	it, _ := placeOf(Parse(t.Text()), id, "")
+	if it == nil || id == "" {
+		return errGone
+	}
+	list, ok := moveTo(t.Text(), id, place)
+	if !ok {
+		return errors.New("The list has no “" + place + "” any more")
+	}
+	if err := t.keep(list); err != nil {
+		return err
+	}
+	t.version++
+	t.Changed()
+	return nil
+}
+
+// Wait says what a task waits for, with the time as the user typed it; nothing of it: for nothing.
+func (t *Compiler) Wait(id string, w PageWait) error {
+	if it, _ := placeOf(Parse(t.Text()), id, ""); it == nil || id == "" {
+		return errGone
+	}
+	var at time.Time
+	if strings.TrimSpace(w.When) != "" {
+		var err error
+		if at, err = ParseWhen(w.When, time.Now()); err != nil {
+			return err
+		}
+	}
+	return t.SetEvent(id, at, w.What, w.After, w.Email)
 }
 
 // TaskOfFeed makes one task of the feed's things with these keys.

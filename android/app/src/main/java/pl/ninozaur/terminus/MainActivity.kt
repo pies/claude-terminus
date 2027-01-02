@@ -27,12 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   private var link by mutableStateOf<PairLink?>(null)
   private var connection by mutableStateOf(false) // tell about the notification of the connection
   private var target by mutableStateOf<SessionRef?>(null)
+  private var task by mutableStateOf<Pair<String, String>?>(null) // to show: its list, its ID
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -45,6 +47,7 @@ class MainActivity : ComponentActivity() {
           val computer by hub.computer.collectAsStateWithLifecycle()
           var at by rememberSaveable { mutableStateOf<List<String>?>(null) } // the session that shows: computer, key
           var other by rememberSaveable { mutableStateOf(false) } // choosing one to open
+          var told by rememberSaveable { mutableStateOf(false) } // what was told lately
           var place by rememberSaveable { mutableStateOf(Place.SESSIONS) }
           val scope = rememberCoroutineScope()
           var busy by remember { mutableStateOf(false) }
@@ -75,13 +78,23 @@ class MainActivity : ComponentActivity() {
             target?.let { at = listOf(it.computer, it.key) }
             target = null
           }
+          LaunchedEffect(task) {
+            val (list, _) = task ?: return@LaunchedEffect
+            at = null
+            other = false
+            told = false
+            place = Place.TODO
+            hub.home.first { it.connected && it.loaded }
+            runCatching { hub.showList(list) }
+          }
           val shown = at?.let { SessionRef(it[0], it[1]) }
           when {
             computer == null -> PairScreen(busy, error) { link = it }
             shown != null -> {
               BackHandler { at = null }
-              SessionScreen(hub, shown) { at = null }
+              androidx.compose.runtime.key(shown) { SessionScreen(hub, shown, { at = listOf(it.computer, it.key) }) { at = null } }
             }
+            told -> HistoryScreen(hub, { told = false }, { task = it }) { ref -> at = listOf(ref.computer, ref.key) }
             other -> OpenScreen(hub, { other = false }) { ref ->
               other = false
               at = listOf(ref.computer, ref.key)
@@ -99,8 +112,8 @@ class MainActivity : ComponentActivity() {
               val bar = @Composable { PlaceBar(hub, place, go) }
               val open = { ref: SessionRef -> at = listOf(ref.computer, ref.key) }
               when (place) {
-                Place.SESSIONS -> HomeScreen(hub, bar, { other = true }, open)
-                Place.TODO -> TodoScreen(hub, bar, open)
+                Place.SESSIONS -> HomeScreen(hub, bar, { told = true }, { other = true }, open)
+                Place.TODO -> TodoScreen(hub, bar, task?.second, { task = null }, open)
                 Place.INBOX -> InboxScreen(hub, bar)
               }
             }
@@ -151,6 +164,8 @@ class MainActivity : ComponentActivity() {
     }
     if (i.action == "connection" && i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) connection = true
     val key = i.getStringExtra("key")
+    val list = i.getStringExtra("list")
+    if (i.action == "task" && list != null) task = list to i.getStringExtra("task").orEmpty()
     if (i.action == "session" && key != null) target = SessionRef(i.getStringExtra("computer").orEmpty(), key)
   }
 }

@@ -20,6 +20,9 @@ type Check struct {
 
 func (c *Check) Over() bool { return c.State == "done" || c.State == "failed" }
 
+// Hidden: the app's own checks of whether a task is done show under the task once they are over.
+func (c *Check) Hidden() bool { return (c.IsResolve() || c.IsEvent()) && c.State == "done" }
+
 // CheckMode is the permission mode of a check's session: nobody is there to answer it, and one
 // that waits for an answer can wait for hours. What it is told keeps it to looking.
 const CheckMode = "auto"

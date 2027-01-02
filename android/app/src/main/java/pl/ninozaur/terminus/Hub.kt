@@ -22,12 +22,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -296,14 +294,21 @@ class Hub(private val context: Context) {
     return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
   }
 
-  /** Starts a session in a project, and puts its tab there for the desktop app too. */
-  suspend fun create(space: Space?, folder: String, id: String = UUID.randomUUID().toString(), list: String? = null): SessionRef {
+  /** Starts a session in a project, and puts its tab there for the desktop app too. [at]: on another computer. */
+  suspend fun create(space: Space?, folder: String, id: String = UUID.randomUUID().toString(), list: String? = null, at: String = ""): SessionRef {
     val default = { name: String -> spacesDefaults?.get(name)?.jsonPrimitive?.content?.ifEmpty { null } }
-    val account = space?.project?.account?.ifEmpty { null } ?: default("account")
+    var account = space?.project?.account?.ifEmpty { null } ?: default("account")
+    if (at != "" && account != null && account !in call(at, Call("computer")).computer?.accounts.orEmpty()) account = null // it has other ones
     val mode = default("mode")
-    val r = call("", Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode, list = list)))
-    if (space != null) putTab(space, Tab(key = UUID.randomUUID().toString(), id = id, cwd = folder, account = account, mode = mode))
-    return SessionRef("", r.key ?: throw ServerError("The session did not open"))
+    val r = call(at, Call("open", open = Open(id = id, cwd = folder, account = account, mode = mode, list = list)))
+    if (space != null) putTab(space, Tab(key = UUID.randomUUID().toString(), id = id, computer = at.ifEmpty { null }, cwd = folder, account = account, mode = mode))
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** A folder of the paired computer, as it is called on another one. */
+  suspend fun folderOn(at: String, folder: String): String {
+    val here = call("", Call("computer")).computer?.home.orEmpty()
+    return folderThere(folder, here, call(at, Call("computer")).computer?.home.orEmpty())
   }
 
   /** The sessions of all the computers that can be reached, the latest first. */
@@ -325,19 +330,151 @@ class Hub(private val context: Context) {
   }
 
   /** Adds a tab to a project, for the desktop app too. */
-  private suspend fun putTab(space: Space, t: Tab) {
-    val tab = json.encodeToJsonElement(t)
+  private suspend fun putTab(space: Space, t: Tab) = change(space.id) { withTab(it, t) }
+
+  /** Changes the tabs of a project, for the desktop app too. */
+  private suspend fun change(space: String, how: (JsonObject) -> JsonObject) {
     for (again in 0 until 5) {
-      val raw = withContext(one) { spaces[space.id] } ?: break
-      val tabs = (raw["tabs"] as? JsonArray).orEmpty() + tab
+      val raw = withContext(one) { spaces[space] } ?: break
       try {
-        call("", Call("space-put", space = JsonObject(raw + ("tabs" to JsonArray(tabs)))))
+        call("", Call("space-put", space = how(raw)))
         break
       } catch (e: ServerError) { // the desktop app was first: again, with what it changed
         if (again == 4) throw e
         delay(400)
       }
     }
+  }
+
+  /** The tab of a session, and its project. */
+  fun tabOf(at: String, id: String): Pair<Space, Tab>? = if (id.isEmpty()) null else
+    _home.value.spaces.firstNotNullOfOrNull { s -> s.tabs.orEmpty().firstOrNull { it.id == id && it.computer.orEmpty() == at }?.let { s to it } }
+
+  /** A session by its ID: an open one, one that has a tab, or one from before. */
+  suspend fun find(at: String, id: String): SessionRef? {
+    _home.value.sessions[at]?.firstOrNull { it.id == id || it.key == id }?.let { return SessionRef(at, it.key) }
+    tabOf(at, id)?.let { return open(it.second) }
+    return earlier().firstOrNull { it.second.id == id }?.let { resume(it.first, it.second) }
+  }
+
+  /** What a session that goes on from another one has of it. */
+  private fun like(s: State, t: Tab?, id: String, title: String?, cwd: String = s.cwd) =
+    Open(id = id, title = title, mode = s.mode, cwd = cwd, account = s.account?.ifEmpty { null }, model = t?.model, effort = t?.effort, dirs = t?.dirs)
+
+  private fun tab(at: String, o: Open) = Tab(key = UUID.randomUUID().toString(), id = o.id, computer = at.ifEmpty { null }, cwd = o.cwd, account = o.account, model = o.model,
+    mode = o.mode, title = o.title, effort = o.effort, dirs = o.dirs, fork = o.fork, at = o.at)
+
+  /** Opens a copy of a session, in a tab of its own. */
+  suspend fun copy(at: String, s: State, title: String?): SessionRef {
+    val of = tabOf(at, s.id)
+    val o = like(s, of?.second, UUID.randomUUID().toString(), title).copy(fork = s.id)
+    val r = call(at, Call("open", open = o))
+    if (of != null) change(of.first.id) { withTab(it, tab(at, o)) }
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** A copy for a talk beside the main session, in one group with it. [question]: it goes on from that. */
+  suspend fun side(at: String, s: State, question: String = "", answer: String = ""): SessionRef {
+    val of = tabOf(at, s.id) ?: throw ServerError("Only a session with a tab in a project can have a side session")
+    val o = like(s, of.second, UUID.randomUUID().toString(), if (question.isEmpty()) "Side session" else firstWords(question)).copy(fork = s.id)
+    val r = call(at, Call("open", open = o))
+    change(of.first.id) { withTab(it, tab(at, o).copy(side = Side(of.second.key, s.id, false, question.ifEmpty { null }, answer.ifEmpty { null })), of.second.key, UUID.randomUUID().toString()) }
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  /** A session for a part of the work, in its own worktree if there can be one. What to tell of that comes with it. */
+  suspend fun child(at: String, s: State): Pair<SessionRef, String?> {
+    var hint: String? = null
+    var cwd = s.cwd
+    try {
+      val t = call(at, Call("tree-new", key = s.id, text = s.cwd), 90_000).tree
+      if (t == null) hint = "No commit to branch from here: it shares the main session's folder" else {
+        cwd = t.cwd
+        if (t.mainDirty) hint = "The main session's uncommitted changes aren't here"
+      }
+    } catch (e: ServerError) {
+      hint = "No worktree of its own, it shares the main session's folder: ${e.message}"
+    }
+    val of = tabOf(at, s.id)
+    val o = like(s, of?.second, UUID.randomUUID().toString(), null, cwd)
+    val r = call(at, Call("open", open = o))
+    if (of != null) change(of.first.id) { withTab(it, tab(at, o), of.second.key, UUID.randomUUID().toString()) }
+    return SessionRef(at, r.key ?: throw ServerError("The session did not open")) to hint
+  }
+
+  /** Goes on from before a message; the session it was goes, to the earlier ones. */
+  suspend fun goBack(ref: SessionRef, s: State, before: String): SessionRef {
+    val of = tabOf(ref.computer, s.id)
+    val o = like(s, of?.second, UUID.randomUUID().toString(), s.title).copy(fork = s.id.takeIf { before.isNotEmpty() }, at = before.ifEmpty { null })
+    val r = call(ref.computer, Call("open", open = o))
+    if (of != null) change(of.first.id) { withoutTab(it, of.second.key, tab(ref.computer, o).copy(side = of.second.side)) }
+    end(ref)
+    return SessionRef(ref.computer, r.key ?: throw ServerError("The session did not open"))
+  }
+
+  private suspend fun end(ref: SessionRef) {
+    call(ref.computer, Call("close", key = ref.key))
+    synchronized(kept) { kept.remove(ref) }
+  }
+
+  /** Closes a session and its tab. A child's worktree goes too, if all of it is merged: what is said of that. */
+  suspend fun closeSession(ref: SessionRef, s: State): String? {
+    tabOf(ref.computer, s.id)?.let { (space, t) -> change(space.id) { withoutTab(it, t.key) } }
+    end(ref)
+    if (!childFolder(s.cwd)) return null
+    for (wait in 0 until 6) { // until it has ended
+      delay(700)
+      val t = runCatching { call(ref.computer, Call("tree-end", text = s.cwd)).tree }.getOrNull() ?: continue
+      if (t.gone) return null
+      if (t.ahead > 0) return "Branch ${t.branch} stays: ${commits(t.ahead)} not merged"
+      if (t.dirty) return "The child's worktree stays: it has uncommitted changes"
+    }
+    return null
+  }
+
+  /** The main session of a child or a side session. */
+  suspend fun mainOf(ref: SessionRef, s: State, tree: Tree?): SessionRef? {
+    val side = tabOf(ref.computer, s.id)?.second?.side
+    val id = if (side == null) tree?.main.orEmpty() else
+      _home.value.spaces.flatMap { it.tabs.orEmpty() }.firstOrNull { it.key == side.of }?.id ?: side.session
+    return if (id.isEmpty()) null else find(ref.computer, id)
+  }
+
+  /** The side session has had its first prompt. */
+  suspend fun sideTold(ref: SessionRef, id: String) {
+    tabOf(ref.computer, id)?.let { (space, t) -> change(space.id) { changedTab(it, t.key, ::told) } }
+  }
+
+  /** A session's name: its tab has it too, for when it isn't open. */
+  suspend fun rename(ref: SessionRef, id: String, title: String) {
+    call(ref.computer, Call("rename", key = ref.key, text = title))
+    tabOf(ref.computer, id)?.let { (space, t) -> change(space.id) { changedTab(it, t.key) { tab -> JsonObject(tab + ("title" to JsonPrimitive(title))) } } }
+  }
+
+  suspend fun setEffort(ref: SessionRef, id: String, level: String) {
+    tabOf(ref.computer, id)?.let { (space, t) -> change(space.id) { changedTab(it, t.key) { tab -> JsonObject(if (level == "auto") tab - "effort" else tab + ("effort" to JsonPrimitive(level))) } } }
+  }
+
+  /** What was told lately, the latest first. */
+  suspend fun told(): List<Notice> = call("", Call("notice-history")).told.orEmpty().sortedByDescending { n -> n.at?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: java.time.Instant.EPOCH }
+
+  /** Shows the to-do list with this ID: picks its project. */
+  suspend fun showList(id: String) {
+    val all = _lists.value.all.ifEmpty { call("", Call("lists")).lists.orEmpty() }
+    val project = all.firstOrNull { it.id == id }?.project?.ifEmpty { null }
+    if (listFor(all, picked())?.id == id) return
+    pick(openProjects(_home.value).firstOrNull { project != null && it.project?.name == project }?.id ?: ALL).join()
+  }
+
+  // --- drafts -------------------------------------------------------------------------
+
+  private val drafts = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+
+  /** Puts a text in a session's prompt, after what is there. */
+  fun draft(ref: SessionRef, text: String) {
+    val name = "${ref.computer}/${ref.key}"
+    val was = drafts.getString(name, "").orEmpty().trim()
+    drafts.edit().putString(name, if (was.isEmpty()) text else "$was\n\n$text").apply()
   }
 
   /** The conversation of a session, kept up to date until [close]. */

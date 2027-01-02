@@ -35,7 +35,10 @@ data class Row(
 /** What a row was sent without: [Conversation.whole] gets it. */
 @Serializable data class Cut(val images: Int = 0, val added: Int = 0, val removed: Int = 0)
 
-@Serializable data class Prompt(val key: String? = null, val text: String = "", val images: List<String>? = null)
+@Serializable data class Prompt(val key: String? = null, val text: String = "", val images: List<String>? = null, val side: SideNote? = null)
+
+/** What a side session goes on from, with its first prompt: claude.Side. */
+@Serializable data class SideNote(val question: String? = null, val answer: String? = null)
 @Serializable data class Text(val text: String = "", val time: String? = null, val whole: Boolean = false)
 @Serializable data class Shell(val command: String = "", val out: String? = null, val err: String? = null, val running: Boolean = false, val hidden: Boolean = false)
 @Serializable data class Note(val text: String = "", val error: Boolean = false, val past: Long = 0)
@@ -95,6 +98,7 @@ data class State(
   val agents: List<Task>? = null,
   val todos: Map<String, List<Todo>>? = null,
   val icon: Icon? = null,
+  val ended: Int = 0,
   val check: Boolean = false,
   val focus: String? = null, // the device its notices come on
 )
@@ -159,6 +163,10 @@ data class Notice(
   val request: String? = null,
   val computer: String? = null, // another one, which says it itself too
   val focus: String? = null, // the device that is to show it
+  val list: String? = null, // the to-do list and the task it is about
+  val task: String? = null,
+  val at: String? = null,
+  val over: Boolean = false, // in the history: it no longer holds
 )
 
 @Serializable data class Notices(val all: List<Notice>? = null)
@@ -175,9 +183,28 @@ data class Workspace(
 
 @Serializable data class Project(val name: String = "", val icon: String? = null, val folder: String? = null, val account: String? = null, val sessions: List<String>? = null)
 
+/** Of a side session's tab: project.Side. */
+@Serializable data class Side(val of: String = "", val session: String = "", val told: Boolean = false, val question: String? = null, val answer: String? = null)
+@Serializable data class TabGroup(val id: String = "", val color: String? = null, val folded: Boolean = false)
+
+/** A child session's worktree: server.Tree. */
+@Serializable
+data class Tree(
+  val cwd: String = "",
+  val main: String = "", // the main session's ID
+  val branch: String = "",
+  val ahead: Int = 0,
+  val dirty: Boolean = false,
+  val mainDirty: Boolean = false,
+  val asked: Boolean = false,
+  val gone: Boolean = false,
+)
+
 @Serializable
 data class Tab(
   val key: String = "",
+  val group: String? = null,
+  val side: Side? = null,
   val icon: String? = null,
   val id: String? = null,
   val computer: String? = null,
@@ -201,6 +228,7 @@ data class Space(
   val project: Project? = null,
   val closed: Long = 0,
   val tabs: List<Tab>? = null,
+  val groups: List<TabGroup>? = null,
 )
 
 // --- the to-do list and Inbox: internal/todo/page.go ---
@@ -218,7 +246,20 @@ data class Page(
   val next: List<PagePart> = emptyList(),
   val tasks: Map<String, PageTask> = emptyMap(),
   val feed: Feed = Feed(),
+  val asks: List<Asked>? = null,
+  val checks: List<Check>? = null,
+  val closed: List<Closed>? = null,
+  val places: List<String>? = null, // where a task can be moved to
 )
+
+/** What Claude needs to know for the list, or leave to look into. */
+@Serializable data class Asked(val id: String = "", val kind: String = "", val about: String? = null, val text: String = "", val options: List<String>? = null, val label: String? = null, val told: String? = null)
+/** What a session looks into for the list. */
+@Serializable data class Check(val id: String = "", val session: String = "", val about: String? = null, val text: String = "", val state: String = "", val result: String? = null, val asks: Boolean = false)
+/** A task that was finished; it goes back as it came. */
+@Serializable data class Closed(val text: String = "", val theme: String? = null, val at: Double = 0.0, val under: String? = null, val how: String? = null)
+/** What a task waits for. */
+@Serializable data class Wait(val `when`: String? = null, val what: String? = null, val after: String? = null, val email: String? = null)
 
 @Serializable data class PagePart(val key: String = "", val name: String = "", val depth: Int = 0, val tasks: List<String> = emptyList())
 
@@ -234,6 +275,7 @@ data class PageTask(
   val fromLink: String? = null,
   val links: List<TaskLink>? = null,
   val waits: String? = null,
+  val wait: Wait? = null,
   val ready: Boolean = false,
   val note: String? = null,
   val notDone: String? = null,
@@ -330,6 +372,11 @@ data class Reply(
   val computers: List<Known>? = null,
   val past: Past? = null,
   val earlier: List<Earlier>? = null,
+  val tree: Tree? = null,
+  val text: String? = null,
+  val told: List<Notice>? = null,
+  val points: List<Point>? = null,
+  val computer: ComputerInfo? = null,
   val result: JsonElement? = null,
   val update: Update? = null,
   val app: AppBuild? = null,
@@ -338,6 +385,10 @@ data class Reply(
   val work: ListWork? = null,
   val part: Part? = null,
 )
+
+/** A prompt to go back to. */
+@Serializable data class Point(val id: String = "", val before: String = "", val text: String = "", val time: String? = null)
+@Serializable data class ComputerInfo(val name: String = "", val home: String = "", val accounts: List<String>? = null)
 
 /** The newest build of this app that the computer has. */
 @Serializable data class AppBuild(val code: Long = 0, val version: String = "", val size: Long = 0, val sha256: String = "")

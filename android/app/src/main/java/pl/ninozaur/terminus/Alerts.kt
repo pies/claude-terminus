@@ -64,7 +64,7 @@ object Alerts {
         else if (hub.notify.value == true && !App.shown) post(app, UPDATE, 1, NotificationCompat.Builder(app, UPDATE)
           .setSmallIcon(R.drawable.ic_notification).setColor(ACCENT).setAutoCancel(true)
           .setContentTitle("An update of Terminus is ready").setContentText("Version ${b.version}")
-          .setContentIntent(openApp(app, null, null)).build())
+          .setContentIntent(openApp(app, null, Notice())).build())
       }
     }
   }
@@ -78,7 +78,7 @@ object Alerts {
       .setSmallIcon(R.drawable.ic_notification).setColor(ACCENT)
       .setContentTitle(n.title.ifEmpty { "Terminus" }).setContentText(n.body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(n.body))
-      .setAutoCancel(true).setContentIntent(openApp(app, computer, n.key))
+      .setAutoCancel(true).setContentIntent(openApp(app, computer, n))
     if (!n.request.isNullOrEmpty() && !n.key.isNullOrEmpty()) {
       val allow = Intent(app, AllowReceiver::class.java).setData(Uri.fromParts("allow", id, n.request))
         .putExtra("computer", computer).putExtra("key", n.key).putExtra("request", n.request)
@@ -94,9 +94,10 @@ object Alerts {
     }
   }
 
-  fun openApp(c: Context, computer: String?, key: String?): PendingIntent {
+  fun openApp(c: Context, computer: String?, n: Notice): PendingIntent {
     val i = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (key != null) i.setAction("session").setData(Uri.fromParts("session", "$computer/$key", null)).putExtra("computer", computer).putExtra("key", key)
+    if (!n.key.isNullOrEmpty()) i.setAction("session").setData(Uri.fromParts("session", "$computer/${n.key}", null)).putExtra("computer", computer).putExtra("key", n.key)
+    else if (!n.list.isNullOrEmpty() && computer == "") i.setAction("task").setData(Uri.fromParts("task", "${n.list}/${n.task}", null)).putExtra("list", n.list).putExtra("task", n.task)
     return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 }
