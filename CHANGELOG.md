@@ -3,6 +3,7 @@
 ## 2.1.0
 
 - **Groups of tabs.** Drop a tab on the middle of another, or right-click it and choose Group With. The first tab is the title, and its arrow folds the others. Drag it to move them all.
+- **New Child Session in a tab's menu.** Starts a session in the same folder, in one group with that tab. The menu is shorter too: moving, grouping and the rest are in menus of their own.
 - **Side sessions: `/btw` without a question.** Opens a copy of the session in a tab beside it, in one group, while the main one works on. Send to Main puts a summary in the main one's prompt.
 - **Continue a `/btw` answer in a tab.** The button below the answer opens a side session that goes on from it.
 - **Fix: a tab closed right after it opened could come back.** The server's news of the tab arrived after you had closed it.

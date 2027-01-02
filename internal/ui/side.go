@@ -34,6 +34,15 @@ func (c *Conversation) openSide(question, answer string) {
 		n.fork = ""
 	}
 	n.side = &project.Side{Of: c.tabKey, Session: c.S.ID, Question: question, Answer: answer}
+	c.putChild(n)
+	n.sideBar.update()
+	if !has {
+		n.showSide()
+	}
+}
+
+// putChild opens another session in one group with this one, after the group's other tabs.
+func (c *Conversation) putChild(n *Conversation) {
 	p := c.pane
 	g := c.inGroup()
 	if g == nil {
@@ -45,10 +54,18 @@ func (c *Conversation) openSide(question, answer string) {
 	p.win.activate(p)
 	p.view.SetSelectedPage(page)
 	p.win.app.regroup()
-	n.sideBar.update()
-	if !has {
-		n.showSide()
+}
+
+// newChild starts a new session beside this one, in its folder and with its account and model.
+func (c *Conversation) newChild() {
+	if c.closed || c.pane == nil {
+		return
 	}
+	n := NewConversation(newID(), c.S.Cwd, c.Account, c.model, false)
+	if c.computer != nil {
+		n.elsewhere(c.computer)
+	}
+	c.putChild(n)
 }
 
 // offerSide is the button under a quick answer.

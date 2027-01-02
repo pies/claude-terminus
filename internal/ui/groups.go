@@ -298,9 +298,9 @@ func (p *pane) step(by int) {
 	}
 }
 
-// fillGroups has the tabs that the current one can be grouped with: those that are the first of a
-// group, or in none.
-func (w *Window) fillGroups(with, group *gio.Menu) {
+// addGroupMenu adds what the current tab's menu has about groups: those it can go in, which are
+// the first tabs of groups and the tabs in none, and what its own group can do.
+func (w *Window) addGroupMenu(menu *gio.Menu) {
 	item := func(menu *gio.Menu, name, action, value string) {
 		i := gio.NewMenuItem(strings.ReplaceAll(name, "_", "__"), "")
 		i.SetActionAndTargetValue(action, glibv2.NewVariantString(value))
@@ -308,6 +308,7 @@ func (w *Window) fillGroups(with, group *gio.Menu) {
 	}
 	t := w.tab()
 	now := groupOf(t)
+	with := gio.NewMenu()
 	seen := map[*tabGroup]bool{now: now != nil}
 	for _, o := range w.tabs() {
 		g := o.inGroup()
@@ -320,35 +321,37 @@ func (w *Window) fillGroups(with, group *gio.Menu) {
 		item(with, short(o.Label(), 50), "win.tab-to-group", o.state().Key)
 	}
 	if now == nil {
+		if with.NItems() > 0 {
+			menu.AppendSubmenu("Group With", with)
+		}
 		return
 	}
 	fold := "Fold"
 	if now.Folded {
 		fold = "Unfold"
 	}
-	parts := [][][2]string{
-		{{fold, "win.fold-group"}, {"New Session in Group", "win.new-in-group"}},
-		{{"Take This Tab Out", "win.leave-group"}, {"Make This Tab the First", "win.first-in-group"}},
-		{{"Move Group to New Window", "win.group-to-window"}, {"Ungroup", "win.ungroup"}, {"Close Group", "win.close-group"}},
-	}
-	for i, part := range parts {
-		section := gio.NewMenu()
-		for _, it := range part {
-			section.Append(it[0], it[1])
+	colors := gio.NewMenu()
+	for _, c := range project.GroupColors {
+		name := strings.ToUpper(c[:1]) + c[1:]
+		if c == now.Color {
+			name += " ✓"
 		}
-		if i == 0 {
-			colors := gio.NewMenu()
-			for _, c := range project.GroupColors {
-				name := strings.ToUpper(c[:1]) + c[1:]
-				if c == now.Color {
-					name += " ✓"
-				}
-				item(colors, name, "win.group-color", c)
-			}
-			section.AppendSubmenu("Color", colors)
-		}
-		group.AppendSection("", section)
+		item(colors, name, "win.group-color", c)
 	}
+	look := menuOf(fold, "win.fold-group")
+	look.AppendSubmenu("Color", colors)
+	tab := menuOf("Take This Tab Out", "win.leave-group")
+	if pages := t.in().pagesOf(now); len(pages) > 0 && w.app.tab(pages[0]) != t {
+		tab.Append("Make This Tab the First", "win.first-in-group")
+	}
+	if with.NItems() > 0 {
+		tab.AppendSubmenu("Group With", with)
+	}
+	group := gio.NewMenu()
+	group.AppendSection("", look)
+	group.AppendSection("", tab)
+	group.AppendSection("", menuOf("Move Group to New Window", "win.group-to-window", "Ungroup", "win.ungroup", "Close Group", "win.close-group"))
+	menu.AppendSubmenu("Group", group)
 }
 
 // pagesOf are the pages of a group here, in order.
@@ -372,10 +375,6 @@ func (w *Window) groupActions(add func(name string, f func())) {
 	}
 	a := w.app
 	with("fold-group", func(_ *pane, g *tabGroup, _ []*adw.TabPage) { a.fold(g, !g.Folded) })
-	with("new-in-group", func(p *pane, _ *tabGroup, pages []*adw.TabPage) {
-		p.view.SetSelectedPage(pages[len(pages)-1]) // it opens next to it, in the same group
-		w.newHere()
-	})
 	with("leave-group", func(p *pane, _ *tabGroup, _ []*adw.TabPage) { p.ungroup(p.view.SelectedPage()) })
 	with("first-in-group", func(p *pane, _ *tabGroup, pages []*adw.TabPage) {
 		p.view.ReorderPage(p.view.SelectedPage(), p.view.PagePosition(pages[0]))

@@ -346,6 +346,8 @@ func (w *Window) actions() {
 			c.askReload()
 		}
 	})
+	withTab("new-child", (*Conversation).newChild)
+	withTab("new-side", func(c *Conversation) { c.openSide("", "") })
 	withTab("rename-tab", w.rename)
 	withTab("tab-icon", w.tabIcon)
 	withTab("move-session", w.moveSession)

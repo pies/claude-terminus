@@ -47,35 +47,49 @@ type pane struct {
 	gone bool
 }
 
-// tabMenu has the windows and the groups a tab can move to in menus of their own.
-func tabMenu(windows, with, group *gio.Menu) *gio.Menu {
+// fullMenu is the menu of the current tab: what is used most at the top, the rest in menus of
+// its own. It has only what the tab can do.
+func (w *Window) fullMenu() *gio.Menu {
 	menu := gio.NewMenu()
-	for _, section := range [][][2]string{
-		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
-		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}, {"Group With", "with"}, {"Group", "group"}},
-		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Move Session to Computer…", "win.move-away"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
-		{{"Close", "win.close-tab"}},
-	} {
-		part := gio.NewMenu()
-		for _, item := range section {
-			switch item[1] {
-			case "":
-				part.AppendSubmenu(item[0], windows)
-			case "with", "group":
-				sub := with
-				if item[1] == "group" {
-					sub = group
-				}
-				if sub.NItems() > 0 {
-					part.AppendSubmenu(item[0], sub)
-				}
-			default:
-				part.Append(item[0], item[1])
-			}
-		}
-		menu.AppendSection("", part)
+	c := w.current()
+	if c != nil {
+		menu.AppendSection("", menuOf("New Child Session", "win.new-child", "Side Session with This History", "win.new-side"))
 	}
+	if c != nil {
+		menu.AppendSection("", menuOf("Rename…", "win.rename-tab", "Set Icon…", "win.tab-icon", "Only Messages", "win.only-messages"))
+	}
+
+	more, move := gio.NewMenu(), gio.NewMenu()
+	w.addGroupMenu(more)
+	if panes := len(w.layout.panes()); panes > 1 {
+		move.AppendSection("", menuOf("Other Pane", "win.tab-to-other"))
+	} else if w.active.view.NPages() > 1 {
+		move.AppendSection("", menuOf("New Pane", "win.tab-to-other"))
+	}
+	windows := gio.NewMenu()
+	w.fillWindows(windows)
+	move.AppendSection("", windows)
+	if c != nil {
+		move.AppendSection("", menuOf("Another Folder…", "win.move-session", "Another Computer…", "win.move-away"))
+	}
+	more.AppendSubmenu("Move to", move)
+	if c != nil {
+		more.AppendSubmenu("Session", menuOf("Reload", "win.reload-session", "Open Folder", "win.open-folder", "Copy ID", "win.copy-id"))
+	} else {
+		more.Append("Open Folder", "win.open-folder")
+	}
+	menu.AppendSection("", more)
+	menu.AppendSection("", menuOf("Close", "win.close-tab"))
 	return menu
+}
+
+// menuOf has items, each a name and its action.
+func menuOf(items ...string) *gio.Menu {
+	m := gio.NewMenu()
+	for i := 0; i+1 < len(items); i += 2 {
+		m.Append(items[i], items[i+1])
+	}
+	return m
 }
 
 func (w *Window) newPane() *pane {
@@ -146,11 +160,8 @@ func (p *pane) tabMenu(t *stripTab, x float64) {
 	w := p.win
 	p.view.SetSelectedPage(t.page) // the menu's actions are for the current tab
 	w.activate(p)
-	windows, with, group := gio.NewMenu(), gio.NewMenu(), gio.NewMenu()
-	w.fillWindows(windows)
-	w.fillGroups(with, group)
 	w.showMessagesOnly()
-	pop := gtk.NewPopoverMenuFromModel(tabMenu(windows, with, group))
+	pop := gtk.NewPopoverMenuFromModel(w.fullMenu())
 	pop.SetHasArrow(false)
 	pop.SetHAlign(gtk.AlignStart)
 	pop.SetParent(p.bar)

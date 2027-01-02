@@ -172,9 +172,20 @@ func (s *tabStrip) sync() {
 	s.tabs = tabs
 	for i, t := range tabs {
 		first := t.group != nil && (i == 0 || tabs[i-1].group != t.group)
-		last := t.group != nil && (i == len(tabs)-1 || tabs[i+1].group != t.group)
+		// The next one of its group that shows: in a folded group that is only the open one.
+		var next *stripTab
+		for _, o := range tabs[i+1:] {
+			if t.group == nil || o.group != t.group {
+				break
+			}
+			if !t.group.Folded || o.page.Selected() {
+				next = o
+				break
+			}
+		}
+		last := t.group != nil && next == nil
 		t.refresh(p.win.app.tab(t.page), first, last)
-		setClass(t, "behind", t.group != nil && !last && tabs[i+1].page.Selected()) // the next one's shade is on it
+		setClass(t, "behind", next != nil && next.page.Selected()) // the next one's shade is on it
 		setClass(t, "joined", t.group != nil && slices.ContainsFunc(s.in(t.group), func(t *stripTab) bool { return t.page.Selected() }))
 		if first {
 			t.rest.refresh(s.in(t.group)[1:], t.group.Folded)
@@ -274,7 +285,7 @@ func (t *stripTab) refresh(of tab, first, last bool) {
 	setClass(t, "attention", page.NeedsAttention())
 	setClass(t, "first", first)
 	setClass(t, "member", member)
-	setClass(t, "last", last || first && t.group.Folded)
+	setClass(t, "last", last)
 	width := 120
 	if member {
 		width = 90

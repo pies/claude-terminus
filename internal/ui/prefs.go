@@ -27,6 +27,7 @@ var shortcuts = []struct {
 }{
 	{"Sessions", []shortcut{
 		{"New session here (in the project's folder)", "win.new-here", []string{"<Ctrl>t"}},
+		{"New child session, in one group with this one", "win.new-child", nil},
 		{"Open the tab closed last again", "win.reopen-tab", []string{"<Ctrl><Shift>t"}},
 		{"Open a session, or go to an open tab in any window", "win.launch", []string{"<Ctrl>o"}},
 		{"Reload the session: settings, MCP servers, skills (while it works: once it is done)", "win.reload-session", []string{"<Ctrl><Shift>r", "F5"}},
