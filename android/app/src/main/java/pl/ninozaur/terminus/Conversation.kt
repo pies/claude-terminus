@@ -8,7 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /** A row with a name that stays while the conversation shows. */
-data class Item(val id: String, val row: Row)
+data class Item(val id: String, val row: Row, val past: Long = 0, val place: Int = 0) // where the server has it: Call.row
 
 /** What a session's screen shows. */
 data class Shown(
@@ -33,6 +33,22 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
   private val rows = sortedMapOf<Int, Item>()
   private var earlier = listOf<Item>()
   private var past = 0L
+  var users = 0 // the screens it is on; on the hub's thread
+  private val whole = object : LinkedHashMap<String, Row>(16, 0.75f, true) { // steps that were opened
+    override fun removeEldestEntry(eldest: Map.Entry<String, Row>) = size > 8
+  }
+
+  /** All of a row that came without its long parts; null: it can't be got now. */
+  suspend fun whole(i: Item): Row? {
+    val key = "${i.id}/${i.row.seq}"
+    synchronized(whole) { whole[key] }?.let { return it }
+    val c = Call("row", key = ref.key, epoch = i.id.substringBefore('/').toLong(), past = i.past, row = i.place)
+    return try {
+      hub.call(ref.computer, c, 60_000).past?.rows?.firstOrNull()?.also { synchronized(whole) { whole[key] = it } }
+    } catch (_: java.io.IOException) {
+      null
+    }
+  }
 
   /** On the hub's thread, as offline and failed. */
   fun take(u: Update) {
@@ -48,11 +64,14 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
         if (r.n !in rows && earlier.isEmpty()) past = r.note.past
         continue
       }
-      rows[r.n] = Item("$epoch/${r.n}", r)
+      rows[r.n] = Item("$epoch/${r.n}", r, place = r.n)
     }
     _shown.update { it.copy(items = earlier + rows.values, state = u.state ?: it.state, past = past, online = true, error = null,
       commands = if (u.choices != null) u.choices.commands.orEmpty() else it.commands, models = if (u.choices != null) u.choices.models.orEmpty() else it.models) }
   }
+
+  /** It shows again: what it had is good, until the server says what changed. */
+  fun online() = _shown.update { it.copy(online = it.state != null, error = null) }
 
   fun offline() = _shown.update { it.copy(online = false, reading = false) }
 
@@ -63,9 +82,9 @@ class Conversation(private val hub: Hub, var ref: SessionRef) {
     val of = epoch
     if (from == 0L || _shown.value.reading) return@launch
     _shown.update { it.copy(reading = true) }
-    val p = runCatching { hub.call(ref.computer, Call("history", key = ref.key, past = from)).past }.getOrNull()
+    val p = runCatching { hub.call(ref.computer, Call("history", key = ref.key, past = from, light = true)).past }.getOrNull()
     if (p != null && of == epoch) {
-      earlier = p.rows.orEmpty().mapIndexed { i, r -> Item("$epoch/past$from/$i", r) } + earlier
+      earlier = p.rows.orEmpty().mapIndexed { i, r -> Item("$epoch/past$from/$i", r, from, i) } + earlier
       past = p.past
     }
     _shown.update { it.copy(items = earlier + rows.values, past = past, reading = false) }

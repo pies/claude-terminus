@@ -162,7 +162,7 @@ func (h *Session) state() *State {
 
 // since is what changed after a number, as JSON: made while mu is held, as rows change. nil if
 // nothing did.
-func (h *Session) since(epoch, seq int64) (data json.RawMessage, newEpoch, newSeq int64) {
+func (h *Session) since(epoch, seq int64, light bool) (data json.RawMessage, newEpoch, newSeq int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if epoch != h.epoch || seq > h.seq { // another conversation, or another run of the server
@@ -174,6 +174,9 @@ func (h *Session) since(epoch, seq int64) (data json.RawMessage, newEpoch, newSe
 	u := Update{Key: h.key, Epoch: h.epoch, Seq: h.seq}
 	for _, r := range h.rows {
 		if r.Seq > seq {
+			if light {
+				r = lite(r)
+			}
 			u.Rows = append(u.Rows, r)
 		}
 	}
@@ -191,7 +194,7 @@ func (h *Session) since(epoch, seq int64) (data json.RawMessage, newEpoch, newSe
 }
 
 // Watch calls f with each update after the given number, until done is closed or f fails.
-func (h *Session) Watch(epoch, seq int64, done <-chan struct{}, f func(json.RawMessage) error) {
+func (h *Session) Watch(epoch, seq int64, light bool, done <-chan struct{}, f func(json.RawMessage) error) {
 	news := make(chan struct{}, 1)
 	h.mu.Lock()
 	h.watchers[news] = true
@@ -203,7 +206,7 @@ func (h *Session) Watch(epoch, seq int64, done <-chan struct{}, f func(json.RawM
 	}()
 	for {
 		var data json.RawMessage
-		if data, epoch, seq = h.since(epoch, seq); data != nil && f(data) != nil {
+		if data, epoch, seq = h.since(epoch, seq, light); data != nil && f(data) != nil {
 			return
 		}
 		select {

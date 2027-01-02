@@ -230,7 +230,8 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
         title = {
           if (find.open) SearchField(find.query, { find.query = it }, "Search", find.status) { scope.launch { find.go(1) } }
           else Column {
-            MText(s?.title?.ifEmpty { null } ?: "New session", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            val known = s ?: home.sessions[ref.computer]?.firstOrNull { it.key == ref.key } // until it is here
+            MText(known?.title?.ifEmpty { null } ?: if (known == null) "" else "New session", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             val sub = listOfNotNull(
               s?.cwd?.trimEnd('/')?.substringAfterLast('/'), s?.mode?.takeIf { it.isNotEmpty() && it != "default" }?.let { modeName(it) }, s?.model?.ifEmpty { null }?.let { modelName(it) },
               if (s != null && s.contextSize > 0 && s.context > 0) "${100L * s.context / s.contextSize}% context" else null,
@@ -275,7 +276,7 @@ fun SessionScreen(hub: Hub, ref: SessionRef, onBack: () -> Unit) {
       CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * zoom)) { SelectionContainer {
         LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
           items(rows, { it.id }, { kind(it.row) }) {
-            Box(if (it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it.row, s?.cwd.orEmpty(), c, run) }
+            Box(if (it.id == find.at) Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) else Modifier) { RowView(it, s?.cwd.orEmpty(), c, run) }
           }
           if (shown.past > 0) item("past") {
             Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
@@ -687,20 +688,36 @@ private fun Picture(data: String, modifier: Modifier = Modifier) {
   Image(image, null, modifier.clip(RoundedCornerShape(8.dp)))
 }
 
+/** All of a row that came without its long parts, once it is here. */
+@Composable
+private fun whole(i: Item, c: Conversation): Row? {
+  var got by remember(i.id) { mutableStateOf<Row?>(null) }
+  LaunchedEffect(i.id, i.row.seq) {
+    while (true) {
+      c.whole(i)?.let { got = it; return@LaunchedEffect }
+      delay(3000) // no connection
+    }
+  }
+  return got
+}
+
 // --- the conversation --------------------------------------------------------------------
 
 @Composable
-private fun RowView(r: Row, cwd: String, c: Conversation, run: (suspend () -> Unit) -> Unit) {
+private fun RowView(i: Item, cwd: String, c: Conversation, run: (suspend () -> Unit) -> Unit) {
+  val r = i.row
   val scheme = MaterialTheme.colorScheme
   when {
     r.prompt != null -> Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), horizontalAlignment = Alignment.End) {
       Column(Modifier.widthIn(max = 330.dp).clip(RoundedCornerShape(16.dp)).background(scheme.secondaryContainer).padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        r.prompt.images.orEmpty().forEach { Picture(it) }
+        val images = if (r.cut == null) r.prompt.images else whole(i, c)?.prompt?.images
+        images.orEmpty().forEach { Picture(it) }
+        if (r.cut != null && images == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         if (r.prompt.text.isNotEmpty()) MText(r.prompt.text, color = scheme.onSecondaryContainer)
       }
     }
     r.text != null -> Markdown(r.text.text, Modifier.fillMaxWidth().padding(vertical = 6.dp))
-    r.tool != null -> ToolView(r.tool, cwd)
+    r.tool != null -> ToolView(r.tool, i, c, cwd)
     r.shell != null -> ShellView(r.shell, c, run)
     r.request != null -> RequestView(r.request, cwd, c, run)
     r.note != null -> MText(r.note.text, Modifier.fillMaxWidth().padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (r.note.error) scheme.error else scheme.onSurfaceVariant)
@@ -726,8 +743,10 @@ fun summary(t: Tool, cwd: String): String {
 private const val MOST = 12_000 // letters of a result: more takes too long to lay out
 
 @Composable
-private fun ToolView(t: Tool, cwd: String) {
-  var open by rememberSaveable(t.id) { mutableStateOf(false) }
+private fun ToolView(short: Tool, i: Item, c: Conversation, cwd: String) {
+  var open by rememberSaveable(short.id) { mutableStateOf(false) }
+  val all = if (open && i.row.cut != null) whole(i, c) else null
+  val t = all?.tool ?: short
   val scheme = MaterialTheme.colorScheme
   Column(Modifier.fillMaxWidth()) {
     LayoutRow(
@@ -746,7 +765,9 @@ private fun ToolView(t: Tool, cwd: String) {
         append("  " + summary(t, cwd))
       }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = scheme.onSurfaceVariant)
       val lines = t.changes.orEmpty().flatMap { it.hunks.orEmpty() }.flatMap { it.lines.orEmpty() }
-      if (lines.isNotEmpty()) MText("+${lines.count { it.startsWith("+") }} −${lines.count { it.startsWith("-") }}", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+      val added = i.row.cut?.added ?: lines.count { it.startsWith("+") }
+      val removed = i.row.cut?.removed ?: lines.count { it.startsWith("-") }
+      if (added + removed > 0) MText("+$added −$removed", fontSize = 12.sp, color = scheme.onSurfaceVariant)
     }
     if (open) Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Fold") { open = false }.padding(start = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       if (t.name.startsWith("mcp__")) MText(t.name, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
@@ -760,6 +781,7 @@ private fun ToolView(t: Tool, cwd: String) {
       if (!t.changes.isNullOrEmpty()) t.changes.forEach { Diff(it.hunks.orEmpty().map { h -> h.lines.orEmpty() }) }
       else if (!t.text.isNullOrEmpty()) CodeBox(if (t.text.length > MOST) t.text.take(MOST) + "\n… the rest is on the computer" else t.text)
       t.images.orEmpty().forEach { Picture(it) }
+      if (i.row.cut != null && all == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
     }
   }
 }

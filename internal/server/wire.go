@@ -31,6 +31,7 @@ type Row struct {
 	Shell   *Shell           `json:"shell,omitempty"`
 	Request *Request         `json:"request,omitempty"`
 	Note    *Note            `json:"note,omitempty"`
+	Cut     *Cut             `json:"cut,omitempty"` // it is a light row, without some of it
 }
 
 // Prompt is a message of the user's. Key is the client's own name for it: sent twice, as the
@@ -164,6 +165,8 @@ type Call struct {
 	Epoch    int64             `json:"epoch,omitempty"`    // watch: what the client has
 	Seq      int64             `json:"seq,omitempty"`
 	Past     int64             `json:"past,omitempty"` // history: Note.Past, or that of the part after it; phone-app-part: from where
+	Light    bool              `json:"light,omitempty"` // watch, history: the rows without what is long (lite.go)
+	Row      int               `json:"row,omitempty"`   // row: its N; or its place in what history gave for Past
 	Open     *Open             `json:"open,omitempty"`
 	Prompt   *Prompt           `json:"prompt,omitempty"`
 	Media    []string          `json:"media,omitempty"` // the types of the prompt's images

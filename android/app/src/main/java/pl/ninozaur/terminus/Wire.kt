@@ -29,7 +29,11 @@ data class Row(
   val shell: Shell? = null,
   val request: Request? = null,
   val note: Note? = null,
+  val cut: Cut? = null,
 )
+
+/** What a row was sent without: [Conversation.whole] gets it. */
+@Serializable data class Cut(val images: Int = 0, val added: Int = 0, val removed: Int = 0)
 
 @Serializable data class Prompt(val key: String? = null, val text: String = "", val images: List<String>? = null)
 @Serializable data class Text(val text: String = "", val time: String? = null, val whole: Boolean = false)
@@ -298,6 +302,8 @@ data class Call(
   val epoch: Long? = null,
   val seq: Long? = null,
   val past: Long? = null,
+  val light: Boolean? = null,
+  val row: Int? = null,
   val open: Open? = null,
   val prompt: Prompt? = null,
   val media: List<String>? = null,

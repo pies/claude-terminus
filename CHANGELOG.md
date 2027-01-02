@@ -7,6 +7,7 @@
 - **Sessions know of each other.** Each is told which others work in the same project, on what, and which files they changed. Two that change the same file at once are warned right away.
 - **Side sessions: `/btw` without a question.** Opens a copy of the session in a tab beside it, in one group, while the main one works on. Send to Main puts a summary in the main one's prompt.
 - **Continue a `/btw` answer in a tab.** The button below the answer opens a side session that goes on from it.
+- **Fix: long sessions opened slowly on the phone.** It got every picture and output the session ever had. Now it gets those of a step when you open it, and switching back is instant.
 - **Fix: a tab closed right after it opened could come back.** The server's news of the tab arrived after you had closed it.
 - **Fix: no cursor in the prompt after closing a picture.** You can type on right away.
 - **Fix: Running missed some of a session's programs.** Those it started detached (`nohup`) or as a service (`systemd-run`) now count too, with their CPU and memory.

@@ -704,7 +704,7 @@ func (k *conn) slow(c *Call) bool {
 			err := k.s.runs.end(c.Pid, c.Text, c.Now)
 			k.answer(c, Reply{Stays: errors.Is(err, running.ErrStays)}, notStays(err))
 		}()
-	case "points", "query", "stop", "history":
+	case "points", "query", "stop", "history", "row":
 		h := k.s.find(c.Key)
 		if h == nil {
 			return false // do says so
@@ -723,10 +723,25 @@ func (k *conn) slow(c *Call) bool {
 		h.mu.Lock()
 		id, from := h.s.ID, h.from
 		h.mu.Unlock()
-		if c.Do == "history" {
+		if c.Do == "row" && c.Past == 0 {
+			r, err := h.wholeRow(c.Epoch, c.Row)
+			k.answer(c, Reply{Past: &Past{Rows: []*Row{r}}}, err)
+			return true
+		}
+		if c.Do != "points" {
 			go func() {
 				hist := claude.ReadEarlier(from, c.Past)
-				k.answer(c, Reply{Past: &Past{historyRows(hist), hist.Past}}, nil)
+				rows := historyRows(hist)
+				if c.Do == "row" {
+					if c.Row < 0 || c.Row >= len(rows) {
+						k.answer(c, Reply{}, errNoRow)
+						return
+					}
+					rows, hist.Past = rows[c.Row:c.Row+1], 0
+				} else if c.Light {
+					rows = liteRows(rows)
+				}
+				k.answer(c, Reply{Past: &Past{rows, hist.Past}}, nil)
 			}()
 			return true
 		}
@@ -877,7 +892,7 @@ func (k *conn) do(c *Call, r *Reply) (err error) {
 		k.unwatch(c.Key)
 		stop := make(chan struct{})
 		k.watched[c.Key] = stop
-		go h.Watch(c.Epoch, c.Seq, stop, func(data json.RawMessage) error {
+		go h.Watch(c.Epoch, c.Seq, c.Light, stop, func(data json.RawMessage) error {
 			err := k.send(Reply{Update: data})
 			if err != nil {
 				k.c.Close() // it connects again, and says what it has

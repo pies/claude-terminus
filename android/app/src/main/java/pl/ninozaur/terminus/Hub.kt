@@ -61,6 +61,8 @@ data class Lists(val all: List<ListInfo> = emptyList(), val id: String? = null, 
 /** In place of a project's ID: all of them. */
 const val ALL = "all"
 
+private const val KEPT = 6 // conversations in memory
+
 /** The projects that can be picked. */
 fun openProjects(h: Home): List<Space> = h.spaces.filter { it.project != null && it.closed == 0L }
 
@@ -106,6 +108,7 @@ class Hub(private val context: Context) {
   private var spacesOrder: List<String> = emptyList()
   private var spacesDefaults: JsonObject? = null
   private val conversations = mutableMapOf<SessionRef, Conversation>()
+  private val kept = LinkedHashMap<SessionRef, Conversation>() // the last ones left, so that they show at once; synchronized
   private var wanted = false
 
   /** One server: it stays connected while the app wants that. */
@@ -264,6 +267,7 @@ class Hub(private val context: Context) {
     links.values.forEach { it.end() }
     links.clear()
     conversations.clear()
+    synchronized(kept) { kept.clear() }
     spaces.clear()
     prefs.edit().remove("computer").commit()
     _computer.value = null
@@ -337,22 +341,33 @@ class Hub(private val context: Context) {
   }
 
   /** The conversation of a session, kept up to date until [close]. */
-  fun conversation(ref: SessionRef): Conversation = Conversation(this, ref).also { c ->
-    scope.launch {
-      conversations[ref] = c
-      if (links[ref.computer]?.k != null) watch(c)
+  fun conversation(ref: SessionRef): Conversation {
+    val c = synchronized(kept) {
+      (kept.remove(ref) ?: Conversation(this, ref)).also { c ->
+        kept[ref] = c
+        if (kept.size > KEPT) kept.remove(kept.keys.first())
+      }
     }
+    scope.launch {
+      c.users++
+      conversations[c.ref] = c
+      if (links[c.ref.computer]?.k != null) {
+        if (c.users == 1) c.online()
+        watch(c)
+      } else c.offline()
+    }
+    return c
   }
 
   fun close(c: Conversation) = scope.launch {
-    if (conversations[c.ref] !== c) return@launch
+    if (--c.users > 0 || conversations[c.ref] !== c) return@launch
     conversations.remove(c.ref)
     runCatching { call(c.ref.computer, Call("unwatch", key = c.ref.key)) }
   }
 
   private fun watch(c: Conversation) = scope.launch {
     try {
-      call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq))
+      call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq, light = true))
     } catch (e: ServerError) {
       // The server started again, and doesn't have it open: its ID finds it.
       val s = c.shown.value.state
@@ -366,8 +381,12 @@ class Hub(private val context: Context) {
           conversations.remove(c.ref)
           c.ref = SessionRef(c.ref.computer, r.key)
           conversations[c.ref] = c
+          synchronized(kept) {
+            kept.values.remove(c)
+            kept[c.ref] = c
+          }
         }
-        call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq))
+        call(c.ref.computer, Call("watch", key = c.ref.key, epoch = c.epoch, seq = c.seq, light = true))
       } catch (e: ServerError) {
         c.failed(e.message)
       } catch (_: Lost) {

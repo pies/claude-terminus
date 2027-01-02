@@ -167,4 +167,10 @@ class WireTest {
     val now = listOf(State(id = "1", focus = "me"), State(id = "2", focus = "desktop"), State(id = "3"))
     assertEquals(listOf("3", "9", "1"), focused(listOf("2", "3", "9"), now, "me"))
   }
+
+  @Test fun lightRows() {
+    val r = json.decodeFromString<Row>("""{"n":4,"seq":9,"tool":{"id":"t","name":"Edit","text":"ok"},"cut":{"added":3,"removed":1}}""")
+    assertEquals(Cut(0, 3, 1), r.cut)
+    assertEquals("""{"do":"row","key":"k","epoch":7,"past":0,"row":4}""", json.encodeToString(Call("row", key = "k", epoch = 7, past = 0, row = 4)))
+  }
 }
