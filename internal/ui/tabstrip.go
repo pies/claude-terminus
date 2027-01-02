@@ -174,6 +174,8 @@ func (s *tabStrip) sync() {
 		first := t.group != nil && (i == 0 || tabs[i-1].group != t.group)
 		last := t.group != nil && (i == len(tabs)-1 || tabs[i+1].group != t.group)
 		t.refresh(p.win.app.tab(t.page), first, last)
+		setClass(t, "behind", t.group != nil && !last && tabs[i+1].page.Selected()) // the next one's shade is on it
+		setClass(t, "joined", t.group != nil && slices.ContainsFunc(s.in(t.group), func(t *stripTab) bool { return t.page.Selected() }))
 		if first {
 			t.rest.refresh(s.in(t.group)[1:], t.group.Folded)
 		}
