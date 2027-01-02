@@ -8,7 +8,6 @@ import (
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	glibv2 "github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -91,9 +90,6 @@ func (a *App) newWindow() *Window {
 	empty.SetChild(open)
 	w.stack.AddNamed(empty, "empty")
 	w.takeTab(empty, w.firstPane)
-	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove) // as in newPane
-	drop.ConnectDrop(func(*glib.Value, float64, float64) bool { a.droppedOn(w.firstPane); return true })
-	control(empty, drop)
 	w.stack.AddNamed(w.root, "tabs")
 	content := adw.NewToolbarView()
 	content.AddTopBar(header)
@@ -316,8 +312,8 @@ func (w *Window) actions() {
 	withPane("tab-right", func(p *pane) { p.move(1) })
 	for n := 1; n <= 9; n++ {
 		withPane(fmt.Sprintf("tab-%d", n), func(p *pane) {
-			if n <= p.view.NPages() {
-				p.view.SetSelectedPage(p.view.NthPage(n - 1))
+			if pages := p.open(); n <= len(pages) {
+				p.view.SetSelectedPage(pages[n-1])
 			}
 		})
 	}
@@ -331,6 +327,15 @@ func (w *Window) actions() {
 	move := gio.NewSimpleAction("tab-to-window", glibv2.NewVariantType("s"))
 	move.ConnectActivate(func(v *glibv2.Variant) { w.tabToWindow(v.String()) })
 	w.AddAction(move)
+	group := gio.NewSimpleAction("tab-to-group", glibv2.NewVariantType("s"))
+	group.ConnectActivate(func(v *glibv2.Variant) { w.toGroup(v.String()) })
+	w.AddAction(group)
+	add("new-group", func() { w.toGroup("") })
+	withPane("fold-group", func(p *pane) {
+		if g := groupOf(p.tab()); g != nil {
+			w.app.fold(g, !g.Folded)
+		}
+	})
 	add("todo", w.toggleTodo)
 	add("search", func() {
 		if w.todo != nil && (hasFocus(w.todo) || hasFocus(w.todo.bar)) {
@@ -420,22 +425,6 @@ func (w *Window) reopen() {
 		if page := p.restoreAt(t.tabState, t.Pos); page != nil {
 			p.view.SetSelectedPage(page)
 			return
-		}
-	}
-}
-
-// step goes to the next or previous tab, around the ends.
-func (p *pane) step(by int) {
-	if n := p.view.NPages(); n > 1 {
-		i := (p.view.PagePosition(p.view.SelectedPage()) + by + n) % n
-		p.view.SetSelectedPage(p.view.NthPage(i))
-	}
-}
-
-func (p *pane) move(by int) {
-	if page := p.view.SelectedPage(); page != nil {
-		if to := p.view.PagePosition(page) + by; to >= 0 && to < p.view.NPages() {
-			p.view.ReorderPage(page, to)
 		}
 	}
 }
@@ -833,6 +822,12 @@ func (w *Window) state() windowState {
 	if v := w.agent; v != nil {
 		st.Tools.Agent = &agentRef{Session: v.c.S.ID, ID: v.a.ID, ToolUse: v.a.ToolUseID, Kind: v.a.Kind, Text: v.a.Text}
 	}
+	st.Groups = project.UsedGroups(st.Layout.all(), func(id string) (project.Group, bool) {
+		if g := w.app.group(id); g != nil {
+			return g.Group, true
+		}
+		return project.Group{}, false
+	})
 	st.Width, st.Height = w.DefaultSize()
 	return st
 }
@@ -854,6 +849,7 @@ func (w *Window) restore(st windowState) {
 		tools = toolsFrom(st)
 	}
 	w.tools.restore(tools)
+	w.app.knowGroups(st.Groups)
 	if w.layout = w.build(st.Layout); w.layout != nil {
 		w.put(w.layout, w.layout.widget())
 		w.stack.SetVisibleChildName("tabs")

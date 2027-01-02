@@ -35,6 +35,7 @@ var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 // Conversation is a session with its messages and the prompt.
 type Conversation struct {
 	*gtk.Box
+	grouped
 	S       *claude.Session
 	Account string
 	// OnChange is called when the session's state may have changed, OnAttention when there is

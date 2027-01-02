@@ -22,6 +22,7 @@ type spaceSync struct {
 	known    map[string]project.Space // as the server has them, by ID; what is there is in the app too
 
 	on      bool // the server has said what it has
+	groups  bool // it keeps the groups of tabs too
 	sending bool
 	retryAt time.Time
 	quiet   bool // a tab closes because the server says so: no questions
@@ -78,7 +79,7 @@ func (st *layoutState) named() {
 
 // space is what of a window the server keeps.
 func (st *windowState) space() project.Space {
-	s := project.Space{ID: st.ID, Closed: st.Closed, Tabs: st.Layout.all()}
+	s := project.Space{ID: st.ID, Closed: st.Closed, Tabs: st.Layout.all(), Groups: st.Groups}
 	if st.Project != nil {
 		p := *st.Project
 		p.Sessions = slices.Clone(p.Sessions)
@@ -113,6 +114,7 @@ func (l *link) getSpaces() {
 	if k == nil || !k.Projects {
 		return
 	}
+	idle(func() { theApp.sync.groups = k.Groups })
 	if _, err := k.Call(server.Call{Do: "spaces"}); err != nil {
 		slog.Warn("no projects from the server", "error", err)
 	}
@@ -160,7 +162,7 @@ func (a *App) takeSpaces(w *server.Workspace) {
 
 // addSpace is for one that came to be elsewhere: a project is there to be opened.
 func (a *App) addSpace(s project.Space) {
-	st := windowState{ID: s.ID, Project: s.Project, Closed: s.Closed, Layout: &layoutState{Tabs: s.Tabs}}
+	st := windowState{ID: s.ID, Project: s.Project, Closed: s.Closed, Groups: s.Groups, Layout: &layoutState{Tabs: s.Tabs}}
 	switch {
 	case s.Project != nil:
 		if s.Closed == 0 {
@@ -174,8 +176,10 @@ func (a *App) addSpace(s project.Space) {
 
 // changeSpace changes a window, or a closed project, from was to now.
 func (a *App) changeSpace(was, now project.Space) {
+	a.knowGroups(now.Groups)
 	for i := range a.closed {
 		if a.closed[i].ID == was.ID {
+			a.closed[i].Groups = now.Groups
 			a.closed[i].Project = now.Project
 			a.closed[i].Layout = a.closed[i].Layout.with(now.Tabs)
 			return
@@ -234,8 +238,13 @@ func (w *Window) changeTabs(was, now []tabState) {
 			p.restoreAt(t, pos)
 			continue
 		}
+		if here := w.byKey(t.Key); here != nil && was[at].Group != t.Group {
+			here.setGroup(w.app.group(t.Group))
+		}
 		c, _ := w.byKey(t.Key).(*Conversation)
-		switch old := was[at]; {
+		old := was[at]
+		old.Group = t.Group
+		switch {
 		case c == nil || project.Space.Same(project.Space{Tabs: []tabState{old}}, project.Space{Tabs: []tabState{t}}):
 		case c.opened:
 			c.take(old, t)
@@ -255,6 +264,7 @@ func (w *Window) changeTabs(was, now []tabState) {
 			}
 		}
 	}
+	w.app.regroup()
 }
 
 // take changes an open tab. What belongs to its session comes with that.
@@ -381,7 +391,11 @@ func (y *spaceSync) calls(here map[string]project.Space, d project.Defaults) (ou
 	}
 	for _, id := range slices.Sorted(maps.Keys(here)) {
 		s := here[id]
-		if known, ok := y.known[id]; !ok || !known.Same(s) {
+		known, ok := y.known[id]
+		if !y.groups {
+			s, known = s.Ungrouped(), known.Ungrouped()
+		}
+		if !ok || !known.Same(s) {
 			s.Seq = known.Seq
 			out = append(out, server.Call{Do: "space-put", Space: &s})
 		}

@@ -490,7 +490,7 @@ func (k *conn) serve(greeted func()) {
 				k.send(Reply{ID: call.ID, Protocol: Protocol, Error: "This app and the server have different versions: update both"})
 				return
 			}
-			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true, Notes: true, Updates: true}
+			hello := Reply{ID: call.ID, Protocol: Protocol, Build: s.build, Vaults: s.vaults != nil, Icons: true, Moves: true, Keeps: s.lists != nil, Projects: true, Groups: true, Notes: true, Updates: true}
 			if k.device {
 				if hello.Paired, err = s.net.admit(k, call.Auth); err != nil {
 					k.send(Reply{ID: call.ID, Error: err.Error()})

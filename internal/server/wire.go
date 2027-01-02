@@ -274,6 +274,7 @@ type Reply struct {
 	Keeps     bool               `json:"keeps,omitempty"`    // hello: it keeps the to-do lists
 	Moves     bool               `json:"moves,omitempty"`    // hello: sessions can be moved from and to it
 	Projects  bool               `json:"projects,omitempty"` // hello: it keeps the projects
+	Groups    bool               `json:"groups,omitempty"`   // hello: with the groups of their tabs
 	Spaces    *Workspace         `json:"spaces,omitempty"`   // news, after "spaces"; space-put: the one that was put
 	Notes     bool               `json:"notes,omitempty"`    // hello: it has notices
 	Notices   *Notices           `json:"notices,omitempty"`  // news, after "notices"

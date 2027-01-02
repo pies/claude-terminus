@@ -61,14 +61,13 @@ type App struct {
 	closedTabs     []closedTab         // tabs closed in this run, the last one last (Ctrl+Shift+T)
 	usage          map[string]*usage   // by account
 	problems       []*bugs.Report      // of the last run
-	dragging       bool                // a tab
-	carried        *pane               // its only tab is dragged
-	landed         func()              // where it was dropped
-	dragged        *taskDrag           // a task of a To Do list, dragged to a session
-	dropOn         func() *pane        // a tab was dropped on its conversation
-	link           link                // to the server
-	computers      []*computer         // others, whose sessions can be used here
-	sync           spaceSync           // the projects, with the server
+	carried        *tabDrag            // tabs are dragged
+	groups         map[string]*tabGroup
+	landed         func()      // where it was dropped
+	dragged        *taskDrag   // a task of a To Do list, dragged to a session
+	link           link        // to the server
+	computers      []*computer // others, whose sessions can be used here
+	sync           spaceSync   // the projects, with the server
 }
 
 type tabState = project.Tab
@@ -81,6 +80,7 @@ type windowState struct {
 	Height     int              `json:"height"`
 	Maximized  bool             `json:"maximized,omitempty"`
 	Layout     *layoutState     `json:"layout,omitempty"`
+	Groups     []project.Group  `json:"groups,omitempty"`     // of its tabs
 	TodoOpen   bool             `json:"todo_open,omitempty"`  // the To Do sidebar shows
 	TodoRight  bool             `json:"todo_right,omitempty"` // it is at the right
 	TodoWidth  int              `json:"todo_width,omitempty"`
@@ -117,7 +117,7 @@ func stateFile() string { return filepath.Join(claude.StateHome(), "terminus", "
 var theApp *App // for links, which are in no window while they are made
 
 func NewApp(application *adw.Application) *App {
-	theApp = &App{Application: application, byTab: map[uintptr]tab{}, todos: map[string]*todo.Compiler{}, usage: map[string]*usage{}}
+	theApp = &App{Application: application, byTab: map[uintptr]tab{}, groups: map[string]*tabGroup{}, todos: map[string]*todo.Compiler{}, usage: map[string]*usage{}}
 	return theApp
 }
 

@@ -23,6 +23,7 @@ type Client struct {
 	Lists    bool   // it keeps the to-do lists
 	Moves    bool   // sessions can be moved from and to it
 	Projects bool   // it keeps the projects
+	Groups   bool   // with the groups of their tabs
 	Notices  bool   // it says what the user should know
 	Updates  bool   // it updates Claude Code
 }
@@ -114,7 +115,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
-	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices, k.Updates = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes, r.Updates
+	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices, k.Updates, k.Groups = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes, r.Updates, r.Groups
 	return k, r, nil
 }
 

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -31,25 +30,6 @@ func (v *todoView) dragTask(w gtk.Widgetter, it *todo.Item, theme string) {
 	})
 	d.ConnectDragEnd(func(gdk.Dragger, bool) { v.app.dragged = nil })
 	control(w, d)
-}
-
-// takeTasks lets the tab bar of a pane take a dragged task, on a tab.
-func (p *pane) takeTasks() {
-	a := p.win.app
-	p.bar.SetupExtraDropTarget(gdk.ActionCopy, []glib.Type{glib.TypeString})
-	p.bar.ConnectExtraDragValue(func(page *adw.TabPage, _ *glib.Value) gdk.DragAction {
-		if a.dragged == nil || page == nil {
-			return 0
-		}
-		if _, ok := a.tab(page).(*Conversation); !ok {
-			return 0
-		}
-		return gdk.ActionCopy
-	})
-	p.bar.ConnectExtraDragDrop(func(page *adw.TabPage, _ *glib.Value) bool {
-		c, ok := a.tab(page).(*Conversation)
-		return ok && c.work(a.dragged)
-	})
 }
 
 // takeTasks lets a task be dropped anywhere on the conversation. frame shows over it meanwhile.

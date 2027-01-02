@@ -246,6 +246,10 @@ func (w *Window) unsplit(p *pane) {
 func (w *Window) moveTab(to *pane) {
 	from := w.active
 	page := from.view.SelectedPage()
+	if to == from {
+		return
+	}
+	w.app.tab(page).setGroup(nil) // that stays here
 	from.view.TransferPage(page, to.view, to.view.NPages())
 	to.view.SetSelectedPage(page)
 	to.win.activate(to)

@@ -79,6 +79,8 @@ var shortcuts = []struct {
 		{"Go to tab 9", "win.tab-9", []string{"<Alt>9"}},
 		{"Move left", "win.tab-left", []string{"<Ctrl><Shift>Page_Up"}},
 		{"Move right", "win.tab-right", []string{"<Ctrl><Shift>Page_Down"}},
+		{"Put in a new group", "win.new-group", nil},
+		{"Fold or unfold the group", "win.fold-group", nil},
 		{"Move to the other pane", "win.tab-to-other", []string{"<Ctrl><Shift>m"}},
 		{"Send to the pane on the left or above", "win.send-tab-prev", []string{"<Ctrl><Alt>Page_Up"}},
 		{"Send to the pane on the right or below", "win.send-tab-next", []string{"<Ctrl><Alt>Page_Down"}},
@@ -362,4 +364,17 @@ func widen(page *adw.PreferencesPage) {
 		gtk.BaseWidget(c).SetObjectProperty("maximum-size", 10000)
 		gtk.BaseWidget(c).SetObjectProperty("tightening-threshold", 10000)
 	}
+}
+
+// find is the first widget of a type in w.
+func find(w gtk.Widgetter, name string) gtk.Widgetter {
+	for c := gtk.BaseWidget(w).FirstChild(); c != nil; c = gtk.BaseWidget(c).NextSibling() {
+		if gtk.BaseWidget(c).TypeFromInstance().Name() == name {
+			return c
+		}
+		if f := find(c, name); f != nil {
+			return f
+		}
+	}
+	return nil
 }

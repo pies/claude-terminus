@@ -1,5 +1,10 @@
 # What's New
 
+## 2.1.0
+
+- **Groups of tabs, as in a browser.** Right-click a tab and choose Move to Group. Click a group's name to fold it, right-click it to change its name or colour, or to close it. Drag tabs in and out, or the whole group.
+- **Tabs look like tabs.** The selected one is joined to what it shows, also in a window without splits.
+
 ## 2.0.1
 
 - **An app for Android phones.** See your projects, sessions and their progress. Send prompts, `/` and `!` commands, answer questions, and search. Pair it with a QR code; it updates itself from your computer.

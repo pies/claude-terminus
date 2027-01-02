@@ -19,8 +19,10 @@ type tab interface {
 	folder() string
 	enter(p *pane) // it is in this pane now
 	leave()
-	in() *pane // nil while it is dragged
+	in() *pane // nil while it goes to another
 	state() tabState
+	inGroup() *tabGroup // nil: in none
+	setGroup(g *tabGroup)
 }
 
 // folder is "" for a session of another computer: the folder is there.
@@ -32,7 +34,7 @@ func (c *Conversation) state() tabState {
 	if c.computer != nil {
 		on = c.computer.id()
 	}
-	return tabState{Key: c.tabKey, Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
+	return tabState{Key: c.tabKey, Group: c.groupID(), Computer: on, ID: c.S.ID, Cwd: c.S.Cwd, Account: c.Account, Model: c.Model(), Mode: c.S.Mode, Title: c.S.Title, Icon: c.icon, AutoIcon: c.autoIcon, NoIcon: c.noIcon, IconFor: c.iconSession, Messages: c.messagesOnly, Draft: c.unsent(), Pictures: savePictures(c.images),
 		Color: c.S.Color, Effort: c.effort, NoThink: c.S.NoThinking, Dirs: c.dirs, Fork: c.fork, At: c.at}
 }
 
@@ -41,25 +43,27 @@ type pane struct {
 	*gtk.Box
 	win  *Window
 	view *adw.TabView
-	bar  *adw.TabBar
-	came *adw.TabPage // the tab that came last
+	bar  *tabStrip
 	gone bool
 }
 
-// tabMenu has the windows a tab can move to in a menu of its own, filled when it opens.
-func tabMenu(windows *gio.Menu) *gio.Menu {
+// tabMenu has the windows and the groups a tab can move to in menus of their own.
+func tabMenu(windows, groups *gio.Menu) *gio.Menu {
 	menu := gio.NewMenu()
 	for _, section := range [][][2]string{
 		{{"Split Right", "win.split-right"}, {"Split Down", "win.split-down"}},
-		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}},
+		{{"Move to Other Pane", "win.tab-to-other"}, {"Move to Window", ""}, {"Move to Group", "groups"}},
 		{{"Reload Session", "win.reload-session"}, {"Rename…", "win.rename-tab"}, {"Set Icon…", "win.tab-icon"}, {"Only Messages", "win.only-messages"}, {"Move Session to Folder…", "win.move-session"}, {"Move Session to Computer…", "win.move-away"}, {"Copy Session ID", "win.copy-id"}, {"Open Folder", "win.open-folder"}},
 		{{"Close", "win.close-tab"}},
 	} {
 		part := gio.NewMenu()
 		for _, item := range section {
-			if item[1] == "" {
+			switch item[1] {
+			case "":
 				part.AppendSubmenu(item[0], windows)
-			} else {
+			case "groups":
+				part.AppendSubmenu(item[0], groups)
+			default:
 				part.Append(item[0], item[1])
 			}
 		}
@@ -69,16 +73,10 @@ func tabMenu(windows *gio.Menu) *gio.Menu {
 }
 
 func (w *Window) newPane() *pane {
-	p := &pane{Box: vbox(0, "group"), win: w, view: adw.NewTabView(), bar: adw.NewTabBar()}
+	p := &pane{Box: vbox(0, "group"), win: w, view: adw.NewTabView()}
 	p.view.SetShortcuts(adw.TabViewShortcutNone) // ours are in prefs.go
-	windows := gio.NewMenu()
-	p.view.SetMenuModel(tabMenu(windows))
 	p.view.SetVExpand(true)
-	p.bar.SetView(p.view)
-	p.bar.SetAutohide(false)
-	p.bar.SetExpandTabs(true) // long titles fit
-	p.bar.SetEndActionWidget(p.buttons())
-	p.takeTasks()
+	p.bar = newTabStrip(p, p.buttons())
 	p.SetSizeRequest(200, 120)
 	p.Append(p.bar)
 	p.Append(p.view)
@@ -106,131 +104,57 @@ func (w *Window) newPane() *pane {
 	focus := gtk.NewEventControllerFocus()
 	focus.ConnectEnter(func() { w.activate(p) })
 	control(p, focus)
-	click := gtk.NewGestureClick()
-	click.SetPropagationPhase(gtk.PhaseCapture)
-	click.ConnectPressed(func(int, float64, float64) { idle(p.focus) })
-	control(p.bar, click)
 
 	p.view.ConnectClosePage(func(page *adw.TabPage) bool { p.closePage(page); return true })
-	p.view.ConnectSetupMenu(func(page *adw.TabPage) {
-		if page != nil { // the menu's actions are for the current tab (nil: the menu closes)
-			p.view.SetSelectedPage(page)
-			w.activate(p)
-			w.fillWindows(windows)
-			w.showMessagesOnly()
-		} else {
-			p.refocus()
-		}
-	})
-	// A tab dropped on a conversation goes into that pane. It cannot be taken here: it is in
-	// no view now, and libadwaita asks for a window for it next.
-	drop := gtk.NewDropTarget(adw.GTypeTabPage, gdk.ActionMove)
-	drop.ConnectDrop(func(*glib.Value, float64, float64) bool {
-		w.app.droppedOn(func() *pane { return p })
-		return true
-	})
-	control(p.view, drop)
-	p.carry()
-	w.takeTab(p, func() *pane { return p })
-	p.view.ConnectCreateWindow(func() *adw.TabView {
-		var to *pane
-		if into := w.app.dropOn; into != nil {
-			to = into()
-		}
-		w.app.dropOn = nil
-		if to != nil && !to.gone && !to.win.closing {
-			idle(func() {
-				if t := w.app.tab(to.came); !to.gone && t != nil && t.in() == to {
-					to.view.SetSelectedPage(to.came)
-					to.win.activate(to)
-					to.focus()
-				}
-			})
-			return to.view
-		}
-		n := w.app.newWindow()
-		n.firstPane()
-		n.Present()
-		return n.active.view
-	})
+	w.takeTab(p.view, func() *pane { return p })
 	p.view.ConnectPageAttached(func(page *adw.TabPage, _ int) {
-		p.came = page
 		if t := w.app.tab(page); t != nil {
 			t.enter(p)
+			p.joinNext(page)
 		}
-		idle(func() {
-			if !p.gone {
-				alignTitles(p.bar.FirstChild())
-			}
-		})
+		p.bar.later()
 		w.app.Save()
 	})
 	p.view.ConnectPageDetached(func(page *adw.TabPage, _ int) {
-		p.came = nil
+		p.bar.later()
 		if t := w.app.tab(page); t != nil && t.in() == p {
 			t.leave()
 		}
 		w.app.Save()
 		idle(p.dropIfEmpty)
 	})
-	p.view.NotifyProperty("is-transferring-page", func() {
-		if p.view.IsTransferringPage() {
-			w.app.animateDrag()
-		}
+	p.view.ConnectPageReordered(func(*adw.TabPage, int) { p.bar.later(); w.app.Save() })
+	p.view.NotifyProperty("selected-page", func() {
+		p.bar.show = true
+		p.bar.later()
+		idle(p.selected)
 	})
-	p.view.ConnectPageReordered(func(*adw.TabPage, int) { w.app.Save() })
-	p.view.NotifyProperty("selected-page", func() { idle(p.selected) })
 	return p
 }
 
 // transferring says that a tab is being dragged.
-func (a *App) transferring() bool {
-	for _, w := range a.windows {
-		for _, p := range w.layout.panes() {
-			if p.view.IsTransferringPage() {
-				return true
-			}
-		}
-	}
-	return false
-}
+func (a *App) transferring() bool { return a.carried != nil }
 
-// animateDrag turns animations on while a tab is dragged, also where the desktop has none.
-// Without them, libadwaita takes the placeholder out of a tab bar at the moment the pointer
-// leaves it, and GTK, which is just going from that widget to the next, crashes
-// (gtk_synthesize_crossing_events, GTK 4.22 and libadwaita 1.9).
-func (a *App) animateDrag() {
-	if a.dragging {
-		return
-	}
-	a.dragging = true
-	settings := gtk.SettingsGetDefault()
-	settings.SetObjectProperty("gtk-enable-animations", true)
-	after(1000, func() bool {
-		if a.transferring() {
-			return true
-		}
-		a.dragging = false
-		settings.ResetProperty("gtk-enable-animations") // as the desktop has it
-		return false
+// tabMenu shows the menu of a tab, at x in the row of tabs.
+func (p *pane) tabMenu(t *stripTab, x float64) {
+	w := p.win
+	p.view.SetSelectedPage(t.page) // the menu's actions are for the current tab
+	w.activate(p)
+	windows, groups := gio.NewMenu(), gio.NewMenu()
+	w.fillWindows(windows)
+	w.fillGroups(groups)
+	w.showMessagesOnly()
+	pop := gtk.NewPopoverMenuFromModel(tabMenu(windows, groups))
+	pop.SetHasArrow(false)
+	pop.SetHAlign(gtk.AlignStart)
+	pop.SetParent(p.bar)
+	at := gdk.NewRectangle(int(x-p.bar.scroll.HAdjustment().Value()), p.bar.Height()-4, 1, 1)
+	pop.SetPointingTo(&at)
+	pop.ConnectClosed(func() {
+		after(200, func() bool { pop.Unparent(); return false }) // once the action has run
+		p.refocus()
 	})
-}
-
-// alignTitles puts the tabs' titles at the left. libadwaita centres them: the label is as wide
-// as it asks to be, so it asks for the whole tab.
-func alignTitles(w gtk.Widgetter) {
-	for w != nil {
-		base := gtk.BaseWidget(w)
-		if base.TypeFromInstance().Name() == "AdwFadingLabel" {
-			base.SetObjectProperty("align", float32(0))
-			if l, ok := base.FirstChild().(*gtk.Label); ok {
-				l.SetXAlign(0)
-				l.SetWidthChars(300) // it fades where it is cut
-			}
-		}
-		alignTitles(base.FirstChild())
-		w = base.NextSibling()
-	}
+	pop.Popup()
 }
 
 // buttons are those at the end of the tab bar. They are for this pane, the shortcuts they
@@ -357,6 +281,9 @@ func (p *pane) add(t tab, after bool) *adw.TabPage {
 	at := p.view.NPages()
 	if s := p.view.SelectedPage(); after && s != nil {
 		at = p.view.PagePosition(s) + 1
+		if t.inGroup() == nil {
+			t.setGroup(groupOf(p.win.app.tab(s)))
+		}
 	}
 	return p.view.Insert(t, at)
 }
@@ -372,6 +299,7 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	if t.File != "" {
 		if f := newFileView(t.File, t.Cwd); f != nil {
 			f.key = cmp.Or(t.Key, f.key)
+			f.setGroup(p.win.app.group(t.Group))
 			return p.put(f, at)
 		}
 		return nil
@@ -389,6 +317,7 @@ func (p *pane) restoreAt(t tabState, at int) *adw.TabPage {
 	c.icon, c.autoIcon, c.noIcon, c.iconSession = t.Icon, t.AutoIcon, t.NoIcon, t.IconFor
 	c.onlyMessages(t.Messages)
 	c.tabKey = cmp.Or(t.Key, c.tabKey)
+	c.setGroup(p.win.app.group(t.Group))
 	c.S.Title, c.S.Color = t.Title, t.Color
 	c.effort, c.dirs, c.fork, c.at = t.Effort, t.Dirs, t.Fork, t.At
 	c.S.NoThinking = t.NoThink
@@ -419,7 +348,7 @@ func (p *pane) put(t tab, at int) *adw.TabPage {
 func (c *Conversation) enter(p *pane) {
 	c.pane = p
 	c.OnChange = func() {
-		if c.pane != nil { // (nil while its tab is dragged)
+		if c.pane != nil { // (nil while its tab goes to another)
 			c.pane.update(c)
 		}
 	}
@@ -460,7 +389,7 @@ func (p *pane) dropIfEmpty() {
 	if p.gone || w.closing || p.view.NPages() > 0 {
 		return
 	}
-	if p.view.IsTransferringPage() { // it is being dragged, and could get lost: look again later
+	if p.view.IsTransferringPage() { // look again later
 		after(300, func() bool { p.dropIfEmpty(); return false })
 		return
 	}

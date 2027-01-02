@@ -80,6 +80,7 @@ func TestLeaks(t *testing.T) {
 	n := 0
 	var list *todoView
 	var runs *runningView
+	var strip *pane
 	for _, test := range []struct {
 		name string
 		step func()
@@ -128,6 +129,33 @@ func TestLeaks(t *testing.T) {
 			os.WriteFile(path, []byte("package main\n\n"+strings.Repeat("func f() { println(1) }\n", 300)), 0o600)
 			f := newFileView(path, home)
 			closeTab(tabs, f, func() { (&Window{app: a}).drop(f) })
+		}},
+		{"tabbar", func() { // tabs in groups come and go in a window
+			if strip == nil {
+				w := a.newWindow()
+				w.Present()
+				strip = w.firstPane()
+				os.WriteFile(filepath.Join(home, "a.txt"), []byte("a"), 0o600)
+				strip.restore(tabState{File: filepath.Join(home, "a.txt"), Cwd: home})
+			}
+			g := strip.win.newGroup()
+			for range 3 {
+				strip.restore(tabState{File: filepath.Join(home, "a.txt"), Cwd: home, Group: g.ID})
+			}
+			for i := 0; i < 50 && len(strip.bar.tabs) != 4; i++ {
+				spin(20 * time.Millisecond)
+			}
+			if len(strip.bar.chips) != 1 || len(strip.bar.tabs) != 4 {
+				t.Fatalf("%d groups, %d tabs", len(strip.bar.chips), len(strip.bar.tabs))
+			}
+			a.fold(g, n%2 == 0)
+			n++
+			for _, f := range strip.tabs()[1:] {
+				strip.view.ClosePage(strip.view.Page(f))
+			}
+			spin(20 * time.Millisecond)
+			a.closedTabs = nil
+			delete(a.groups, g.ID)
 		}},
 		{"running", func() {
 			if runs == nil {

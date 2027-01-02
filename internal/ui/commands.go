@@ -571,6 +571,7 @@ func (c *Conversation) goBack(p claude.Point) {
 	n.setPrompt(p.Text, true)
 	in := c.pane
 	old := in.view.Page(c)
+	n.setGroup(c.inGroup())
 	made := in.add(n, false)
 	in.view.ReorderPage(made, in.view.PagePosition(old)+1)
 	in.view.SetSelectedPage(made)

@@ -28,6 +28,7 @@ const maxMatches = 2000
 // what is typed is saved after a short pause.
 type fileView struct {
 	*gtk.Box
+	grouped
 	path, cwd string
 	key       string        // names the tab
 	from      *Conversation // whose tab it was opened from
@@ -196,7 +197,7 @@ func (f *fileView) folder() string { return f.cwd }
 func (f *fileView) in() *pane      { return f.pane }
 func (f *fileView) leave()         { f.save(); f.pane = nil }
 func (f *fileView) state() tabState {
-	return tabState{Key: f.key, File: f.path, Cwd: f.cwd}
+	return tabState{Key: f.key, Group: f.groupID(), File: f.path, Cwd: f.cwd}
 }
 
 func (f *fileView) enter(p *pane) {

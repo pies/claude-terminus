@@ -15,11 +15,47 @@ type Space struct {
 	Project *Project `json:"project,omitempty"`
 	Closed  int64    `json:"closed,omitempty"` // when the desktop app closed it; 0: it is open there
 	Tabs    []Tab    `json:"tabs,omitempty"`
+	Groups  []Group  `json:"groups,omitempty"` // those that its tabs are in, in the tabs' order
+}
+
+// Group is a group of tabs, as in a browser.
+type Group struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Color  string `json:"color,omitempty"`  // one of GroupColors
+	Folded bool   `json:"folded,omitempty"` // only its name shows
+}
+
+// GroupColors are the colours a group can have; new groups get them in turn.
+var GroupColors = []string{"blue", "green", "yellow", "orange", "red", "purple", "pink", "grey"}
+
+// UsedGroups are the groups that these tabs are in, in the tabs' order.
+func UsedGroups(tabs []Tab, find func(id string) (Group, bool)) []Group {
+	var out []Group
+	for _, t := range tabs {
+		if t.Group == "" || slices.ContainsFunc(out, func(g Group) bool { return g.ID == t.Group }) {
+			continue
+		}
+		if g, ok := find(t.Group); ok {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Ungrouped is the space as a server knows it that is too old for groups.
+func (s Space) Ungrouped() Space {
+	s.Groups, s.Tabs = nil, slices.Clone(s.Tabs)
+	for i := range s.Tabs {
+		s.Tabs[i].Group = ""
+	}
+	return s
 }
 
 // Tab is a conversation, or a file if that is set.
 type Tab struct {
 	Key      string   `json:"key,omitempty"` // names it, also when its session changes with /clear
+	Group    string   `json:"group,omitempty"`
 	Icon     string   `json:"icon,omitempty"`
 	AutoIcon bool     `json:"autoIcon,omitempty"` // Claude chooses it
 	NoIcon   bool     `json:"noIcon,omitempty"`   // the user wants none
@@ -83,7 +119,26 @@ func Merge(base, mine, theirs Space) Space {
 		out.Project = &p
 	}
 	out.Tabs = mergeTabs(base.Tabs, mine.Tabs, theirs.Tabs)
+	out.Groups = UsedGroups(out.Tabs, func(id string) (Group, bool) {
+		was, _ := groupIn(base.Groups, id)
+		m, here := groupIn(mine.Groups, id)
+		t, there := groupIn(theirs.Groups, id)
+		switch {
+		case here && there:
+			return fields(was, m, t), true
+		case there:
+			return t, true
+		}
+		return m, here
+	})
 	return out
+}
+
+func groupIn(groups []Group, id string) (Group, bool) {
+	if i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == id }); i >= 0 {
+		return groups[i], true
+	}
+	return Group{}, false
 }
 
 // MergeDefaults is Merge for them.

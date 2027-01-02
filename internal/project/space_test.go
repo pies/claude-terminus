@@ -1,6 +1,7 @@
 package project
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,24 @@ func TestMerge(t *testing.T) {
 	}
 	if d := MergeDefaults(Defaults{Mode: "plan"}, Defaults{Mode: "plan", AutoIcons: true}, Defaults{Account: "work"}); d != (Defaults{Account: "work", AutoIcons: true}) {
 		t.Errorf("%+v", d)
+	}
+}
+
+func TestMergeGroups(t *testing.T) {
+	g := Group{ID: "g", Name: "Work", Color: "blue"}
+	base := Space{ID: "w", Tabs: []Tab{{Key: "a", Group: "g"}, {Key: "b"}}, Groups: []Group{g}}
+	mine, theirs := base, base
+	mine.Groups = []Group{{ID: "g", Name: "Work", Color: "red"}}
+	theirs.Groups = []Group{{ID: "g", Name: "Play", Color: "blue"}, {ID: "h", Name: "New"}}
+	theirs.Tabs = []Tab{{Key: "a", Group: "g"}, {Key: "b", Group: "h"}}
+	got := Merge(base, mine, theirs)
+	want := []Group{{ID: "g", Name: "Play", Color: "red"}, {ID: "h", Name: "New"}}
+	if !slices.Equal(got.Groups, want) || got.Tabs[1].Group != "h" {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	theirs = base // its last tab leaves it: it is gone
+	theirs.Tabs, theirs.Groups = []Tab{{Key: "a"}, {Key: "b"}}, nil
+	if got := Merge(base, base, theirs); len(got.Groups) != 0 || !got.Same(theirs) {
+		t.Errorf("%+v, want %+v", got, theirs)
 	}
 }
