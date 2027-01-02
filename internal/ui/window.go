@@ -14,6 +14,7 @@ import (
 
 	"terminus/internal/claude"
 	"terminus/internal/project"
+	"terminus/internal/server"
 )
 
 // Window has one or more panes with conversations in tabs.
@@ -490,7 +491,7 @@ func (w *Window) openSession(i *claude.SessionInfo, account, model string, place
 		return
 	}
 	cwd := i.Cwd
-	if !claude.IsDir(cwd) {
+	if !claude.IsDir(cwd) && !server.ChildFolder(cwd) { // (that one is made again)
 		w.say("The folder is gone", fmt.Sprintf("This session was in %s.", claude.ShortPath(cwd)))
 		return
 	}

@@ -437,6 +437,7 @@ func (f *far) apply(u *server.Update) {
 	}
 	if !f.first {
 		f.first = true
+		c.lookTree() // the server may have made its worktree again
 		c.loading = false
 		if st.State != "" && c.computer != nil {
 			c.runs = true

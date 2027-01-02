@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -255,6 +257,15 @@ func (m *mainServer) told(k *conn, t *MCPTold) {
 // mcp does a call of the Terminus MCP, on the list wherever it is. from is the computer that it is
 // from, if what that one writes needs leave before Claude acts on it here.
 func (s *Server) mcp(c MCPCall, from string) (string, error) {
+	if c.Tool == askTool {
+		if from != "" {
+			return "", errors.New("That is for the sessions of this computer")
+		}
+		if strings.TrimSpace(c.Args["summary"]) == "" {
+			return "", errors.New("The main session was not asked yet. Call this again with a summary: what was done and why, what was tested, and what to look out for")
+		}
+		return s.askMerge(c.Session, c.Args["summary"])
+	}
 	if name := s.main.name(); name != "" {
 		return s.main.ask(name, c)
 	}
@@ -276,7 +287,7 @@ func (s *Server) mcpHere(list, session string) string {
 
 // AskMCP is for the program that claude starts (todo.MCP): it asks the server on this computer.
 func AskMCP(socket, list, session, tool string, args map[string]string) (string, error) {
-	c, err := net.Dial("unix", socket)
+	c, err := net.Dial("unix", cmp.Or(socket, Socket()))
 	if err != nil {
 		return "", errors.New("the Terminus server doesn't run")
 	}

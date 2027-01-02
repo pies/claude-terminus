@@ -56,6 +56,7 @@ type mateTold struct {
 	Title      string   `json:"title,omitempty"`
 	Relation   string   `json:"relation,omitempty"`
 	Folder     string   `json:"folder,omitempty"` // if it is another one
+	Branch     string   `json:"branch,omitempty"` // of its own worktree
 	Working    bool     `json:"workingNow"`
 	LastPrompt string   `json:"lastPrompt"`
 	Changed    []string `json:"changedFiles,omitempty"`
@@ -80,6 +81,9 @@ func (m *mates) others(h *Session, kin kin) (out []mateTold) {
 		case x.root != "" && x.root == me.root:
 		case t.Relation != "":
 			t.Folder = x.root
+			if _, dir := treeAt(x.root); dir != "" {
+				t.Branch = branchIn(dir)
+			}
 		default:
 			continue
 		}
@@ -120,7 +124,8 @@ func (h *Session) matesNote() string {
 	return "<other-sessions>From Terminus, the app this runs in, not from the user. The user has other sessions open that work in the same " +
 		"project, and mostly in the same files. Changes and commits that you didn't make may be theirs: don't undo them, or commit them as yours, " +
 		"unless the user asks for that. Before you change a file that one of them is changing, read it again, and tell the user if you would get in each " +
-		"other's way. A transcript, if given, shows what that session did, should you need it. Don't bring this up where it doesn't matter.\n" +
+		"other's way. One with a folder works in that one instead, and one with a branch has it checked out there: its changes are not in your files until the branch " +
+		"is merged. A transcript, if given, shows what that session did, should you need it. Don't bring this up where it doesn't matter.\n" +
 		string(data) + "</other-sessions>"
 }
 
@@ -173,6 +178,8 @@ func projectRoot(cwd string) string {
 	return filepath.Clean(cwd)
 }
 
+const kinMain = "the main session of this one: this is its child"
+
 // kin is how the tab of another session belongs to this one's.
 func (p *spaces) kin(id, other string) string {
 	p.mu.Lock()
@@ -196,7 +203,7 @@ func (p *spaces) kin(id, other string) string {
 			}
 			switch first[group] {
 			case other:
-				return "the main session of this one: this is its child"
+				return kinMain
 			case id:
 				return "a child of this session"
 			}

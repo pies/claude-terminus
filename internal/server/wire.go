@@ -315,6 +315,7 @@ type Reply struct {
 	Folder    *Folder            `json:"folder,omitempty"`
 	Moving    *Moving            `json:"moving,omitempty"`  // move-files
 	Part      *Part              `json:"part,omitempty"`    // move-read, phone-app-part
+	Tree      *Tree              `json:"tree,omitempty"`    // tree, tree-new (none: the folder can have no worktree), tree-end
 	App       *PhoneApp          `json:"app,omitempty"`     // phone-app
 	History   []todo.Change      `json:"history,omitempty"` // of a task
 }

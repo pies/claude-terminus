@@ -18,7 +18,7 @@ const oldServerShows = 75 * time.Second // most make way by themselves before th
 
 func (a *App) watchServer() {
 	after(5_000, func() bool {
-		l := a.link
+		l := &a.link
 		l.mu.Lock()
 		old := !l.older.IsZero() && time.Since(l.older) > oldServerShows
 		l.mu.Unlock()
@@ -152,7 +152,7 @@ func (w *Window) restartServer() {
 
 // endServer ends the old one; the connection is lost then, and made again with the new one.
 func (w *Window) endServer() {
-	l := w.app.link
+	l := &w.app.link
 	l.mu.Lock()
 	k, old := l.client, !l.older.IsZero()
 	l.mu.Unlock()

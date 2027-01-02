@@ -93,6 +93,8 @@ type Session struct {
 	mate      mate   // what the others know of it
 	mateCwd   string // that its root is for
 	matesTold string // what it knows of them
+	treeTold  bool   // it knows that it is a child with its own worktree (worktree.go)
+	paused    bool   // the user stopped it, and said nothing since
 }
 
 func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
@@ -255,6 +257,7 @@ func (v view) Note(text string, isError bool) { v.add(&Row{Note: &Note{Text: tex
 
 func (v view) Reset() {
 	v.epoch++
+	v.treeTold = false
 	v.mate.about, v.matesTold = "", "" // the new conversation is about nothing yet, and knows of nobody
 	v.forget()
 }
@@ -610,6 +613,7 @@ func (h *Session) do(c *Call) error {
 	}
 	switch c.Do {
 	case "interrupt":
+		h.paused = h.s.Busy
 		h.s.Interrupt()
 	case "background":
 		h.s.ToBackground()
@@ -667,9 +671,10 @@ func (h *Session) prompt(c *Call) error {
 		text = p.Side.Note() + text
 	}
 	if !strings.HasPrefix(text, "/") { // (a command has to be all of its message)
-		h.s.Note = h.matesNote()
+		h.s.Note = h.treeNote() + h.matesNote()
 	}
 	h.asked(p.Text)
+	h.paused = false
 	h.s.Prompt(text, images)
 	return nil
 }

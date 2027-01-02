@@ -109,6 +109,8 @@ type Conversation struct {
 	from       int             // the first row that shows; those before it are hidden (convearlier.go)
 	earlier    *gtk.ListBoxRow // the row at the top with the button that shows them; nil until some are
 	earlierBtn *gtk.Button
+	tree       *server.Tree  // it is a child session with its own worktree (child.go)
+	branching  bool          // one is being made for a child of it
 	side       *project.Side // it is a side session (side.go)
 	sideBar    *sideBar
 	sideMark   *gtk.ListBoxRow // where it starts
@@ -208,7 +210,7 @@ func NewConversation(id, cwd, account, model string, resume bool) *Conversation 
 	c.sideBar = newSideBar(c)
 	c.Append(c.sideBar)
 	c.Append(c.task)
-	c.ConnectMap(func() { idle(c.task.update); idle(c.sideBar.update) })
+	c.ConnectMap(func() { idle(c.task.update); idle(c.sideBar.update); idle(c.lookTree) })
 	c.ConnectUnmap(func() { // what was shown again of the older rows would slow the way back
 		if !c.closed {
 			c.hideEarlier()
@@ -419,6 +421,9 @@ func (c *Conversation) Model() string { return c.model }
 func (c *Conversation) Label() string {
 	if c.S.Title != "" {
 		return c.S.Title
+	}
+	if c.ownTree() {
+		return "Child session"
 	}
 	return claude.Base(c.S.Cwd)
 }
@@ -884,11 +889,13 @@ func (c *Conversation) Reset() {
 }
 
 func (c *Conversation) Finished() {
+	c.treesMoved()
 	if !c.S.Interrupted {
 		c.OnAttention()
 	}
 }
 func (c *Conversation) Failed() {
+	c.treesMoved()
 	if strings.Contains(c.S.Error, "/login") { // "Not logged in · Please run /login"
 		c.askLogin()
 	}

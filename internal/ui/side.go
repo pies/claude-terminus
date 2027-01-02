@@ -2,7 +2,6 @@ package ui
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -55,20 +54,6 @@ func (c *Conversation) putChild(n *Conversation) {
 	p.win.activate(p)
 	p.view.SetSelectedPage(page)
 	p.win.app.regroup()
-}
-
-// newChild starts a new session beside this one, in its folder and with its account and model.
-func (c *Conversation) newChild() {
-	if c.closed || c.pane == nil {
-		return
-	}
-	n := NewConversation(newID(), c.S.Cwd, c.Account, c.model, false)
-	n.S.Mode, n.effort, n.dirs = c.S.Mode, c.effort, slices.Clone(c.dirs)
-	n.bar.update()
-	if c.computer != nil {
-		n.elsewhere(c.computer)
-	}
-	c.putChild(n)
 }
 
 // offerSide is the button under a quick answer.
@@ -236,12 +221,13 @@ func (c *Conversation) giveMain(text string) {
 	m.hint("From the side session: press Enter to send it", 5000)
 }
 
-// sideBar is at the top of a side session.
+// sideBar is at the top of a side session, and of a child with its own worktree (child.go).
 type sideBar struct {
 	*gtk.Box
 	c    *Conversation
 	text *gtk.Label
 	send *gtk.Button
+	ask  *gtk.Button
 }
 
 func newSideBar(c *Conversation) *sideBar {
@@ -258,19 +244,40 @@ func newSideBar(c *Conversation) *sideBar {
 		b.Append(w)
 		return w
 	}
-	button("Go to Main", "Shows the session that this is a copy of", func() {
+	button("Go to Main", "Shows the main session", func() {
+		if c.side == nil {
+			if m := c.parent(); m != nil {
+				theApp.focus(m)
+			} else {
+				c.hint("Its main session is not open", 3000)
+			}
+			return
+		}
 		if m := c.mainOne(); m != nil {
 			theApp.focus(m)
 		}
 	})
 	b.send = button("Send to Main", "Puts a summary of this side session in the main one's prompt, for you to send", c.sendToMain)
+	b.ask = button("Ask to Merge", "Has the main session merge this branch, as soon as it is free", c.askMerge)
 	b.SetVisible(false)
 	return b
 }
 
 func (b *sideBar) update() {
 	c := b.c
-	b.SetVisible(c.side != nil)
+	child := c.tree != nil && c.ownTree()
+	b.SetVisible(c.side != nil || child)
+	b.send.SetVisible(c.side != nil)
+	b.ask.SetVisible(child)
+	if child && theApp != nil {
+		text := "Child session · "
+		if m := c.parent(); m != nil {
+			text = "Child of “" + m.Label() + "” · "
+		}
+		b.text.SetText(text + treeText(c.tree))
+		b.text.SetTooltipText(c.tree.Root)
+		b.ask.SetSensitive(!c.tree.Asked && (c.tree.Dirty || c.tree.Ahead > 0))
+	}
 	if c.side == nil || theApp == nil {
 		return
 	}

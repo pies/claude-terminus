@@ -29,6 +29,7 @@ type Server struct {
 	quit     func() // ends the program, when a newer one takes over
 	mu       sync.Mutex
 	sessions []*Session
+	trees    trees
 	closed   bool
 	net      *network
 
@@ -176,6 +177,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 	if o == nil || !sessionID.MatchString(o.ID) || o.Fork != "" && !sessionID.MatchString(o.Fork) { // parts of paths
 		return "", errors.New("Not a session's ID")
 	}
+	s.remakeTree(o.Cwd)
 	if err := o.check(); err != nil {
 		return "", err
 	}
@@ -206,7 +208,12 @@ func (s *Server) open(o *Open) (key string, err error) {
 	}
 	s.moved.Delete(o.ID)
 	h := newSession(*o, s.start, s.changed, s.setLimits)
-	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
+	h.vaults, h.main, h.onTurn = s.vaults, s.main, func(id string) {
+		s.lists.turnEnded(id)
+		if h := s.byID(id); h != nil {
+			s.passAsks(h)
+		}
+	}
 	h.notices, h.programNow = s.notices, s.code.current
 	h.mates, h.kin = s.mates, s.spaces.kin
 	h.renamed = func(old, id string) {
@@ -628,6 +635,12 @@ func (k *conn) slow(c *Call) bool {
 			}
 			text, err := k.s.mcp(*c.MCP, "")
 			k.answer(c, Reply{Text: text}, err)
+		}()
+	case "tree", "tree-new", "tree-ask", "tree-end":
+		go func() {
+			var r Reply
+			err := k.s.treeCall(c, &r)
+			k.answer(c, r, err)
 		}()
 	case "phone-app":
 		go func() {

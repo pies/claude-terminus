@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -152,6 +153,9 @@ func (s *mcpServer) handle(method string, params json.RawMessage) (any, map[stri
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
+		if strings.Contains(s.cwd, "/.claude/worktrees/") {
+			return map[string]any{"tools": append(slices.Clone(mcpTools), mergeTool)}, nil
+		}
 		return map[string]any{"tools": mcpTools}, nil
 	case "tools/call":
 		var p struct {
@@ -226,6 +230,11 @@ var mcpTools = []map[string]any{
 	}, nil),
 }
 
+// mergeTool is for a child session, in its own worktree. The server does it (worktree.go there).
+var mergeTool = tool("ask_to_merge", "Asks the main session to merge this child session's branch, when the work here is finished, tested and committed. The main session gets it as a message as soon as it is free.", map[string]string{
+	"summary": "what was done here and why, what was tested, and what to look out for in the merge: a few sentences. The commits' titles go with it anyway",
+}, []string{"summary"})
+
 func tool(name, about string, args map[string]string, required []string) map[string]any {
 	props := map[string]any{}
 	for k, v := range args {
@@ -286,7 +295,7 @@ func (s *mcpServer) instructions() string {
 }
 
 func (s *mcpServer) call(name string, args map[string]string) (string, error) {
-	if s.socket != "" {
+	if s.socket != "" || name == "ask_to_merge" {
 		return s.through(s.socket, s.list, s.session, name, args)
 	}
 	l, err := s.open()

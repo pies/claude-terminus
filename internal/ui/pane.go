@@ -432,6 +432,9 @@ func (p *pane) closePage(page *adw.TabPage) {
 				p.view.SetSelectedPage(p.view.Page(f.from)) // back to where it was opened
 			}
 			p.win.drop(t)
+			if c != nil && !c.moved && !c.replaced {
+				p.win.endTree(c, p.win.app.waits[len(p.win.app.waits)-1])
+			}
 		}
 		p.view.ClosePageFinish(page, yes)
 	}
