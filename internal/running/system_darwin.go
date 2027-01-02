@@ -82,3 +82,13 @@ func (p *process) settled() bool {
 	start, err := time.ParseInLocation("Mon Jan 2 15:04:05 2006", p.start, time.Local)
 	return err == nil && time.Since(start) > settles
 }
+
+// orphan is whether launchd is its parent: that of what was detached.
+func (p *process) orphan(*process) bool { return p.parent == 1 }
+
+func (p *process) origin() (origin, bool) {
+	if p.name == "terminus" || p.name == own() {
+		return origin{}, true
+	}
+	return startedBy(environment(p.pid)), true
+}

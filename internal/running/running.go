@@ -94,6 +94,7 @@ type Reader struct {
 	at       time.Time
 	cpu      map[string]time.Duration // by process
 	not      map[string]bool          // processes that are no sessions, not looked at again
+	origins  map[string]origin        // of the detached ones, by process
 	commands map[string]string        // by process and name: another program can take a process over
 	Dir      string                   // for the tests: where the sessions' files are, instead of the accounts' folders
 }
@@ -147,6 +148,7 @@ func (r *Reader) Read() []*Session {
 		}
 	}
 	r.not = not
+	r.detached(byPid, children, found)
 	cpu, commands := map[string]time.Duration{}, map[string]string{}
 	passed := now.Sub(r.at)
 	var out []*Session
@@ -160,7 +162,7 @@ func (r *Reader) Read() []*Session {
 			before, ok := r.cpu[key]
 			known = known || ok
 			one := Process{Pid: p.pid, Depth: p.depth, Memory: memory(p), CPU: -1}
-			if ok || r.cpu != nil && p.pid != pid { // a new child: all it used is since then
+			if ok || r.cpu != nil && p.pid != pid && !p.settled() { // a new child: all it used is since then
 				d := max(p.cpu-before, 0)
 				used += d
 				if passed > 0 {

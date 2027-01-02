@@ -137,7 +137,7 @@ To Do, Inbox, Agent and Running are laid out as in JetBrains' IDEs. Each has a p
 
 **Agent**: a click on "N agents" in a session's bar lists its running agents, and the 👁 button of an Agent call opens one. What it does shows in the Agent tool window, updated while it works.
 
-**Running**: every Claude Code session that runs, as a tree: the computer, the app (Terminus Desktop or Server, Claude Desktop, a terminal or an editor, a background job), the session. The list button in its header shows only the sessions, the newest first.
+**Running**: every Claude Code session that runs, as a tree: the computer, the app (Terminus Desktop or Server, Claude Desktop, a terminal or an editor, a background job), the session. The list button in its header shows only the sessions, the newest first. A session's memory and CPU are with the programs it started, also those that it detached (`nohup`) or started with `systemd-run` in its folder; installed services don't count.
 
 - It shows the memory and CPU that each uses together with what it started, and whether it has access to AWS. The arrow before a session shows its processes. (On a Mac, the AWS mark can be missing: macOS hides the environment of some programs.)
 - ⏸ stops what it does now, as Esc does, and ▶ then sends "continue", also after a restart. The cross closes the session and its tab, and asks first if it works or runs in another app. Its conversation is kept. A session of another app has the cross only.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -106,4 +107,35 @@ func (p *process) settled() bool {
 	start, _ := strconv.ParseInt(p.start, 10, 64)
 	var up syscall.Sysinfo_t
 	return syscall.Sysinfo(&up) == nil && time.Duration(up.Uptime)*time.Second-time.Duration(start)*10*time.Millisecond > settles
+}
+
+// orphan is whether the system is its parent, as that of services and of what was detached: the
+// user's systemd, or the first process.
+func (p *process) orphan(parent *process) bool {
+	return p.parent == 1 || parent != nil && parent.name == "systemd"
+}
+
+// origin is where it comes from; false: it is not itself yet.
+func (p *process) origin() (o origin, ok bool) {
+	if strings.HasPrefix(p.name, "(") { // systemd, about to become the program
+		return o, false
+	}
+	var st syscall.Stat_t
+	if syscall.Stat("/proc/"+strconv.Itoa(p.pid), &st) != nil || int(st.Uid) != os.Getuid() {
+		return o, true // not the user's
+	}
+	if p.name == "terminus" || p.name == "claude-terminus" || p.name == own() {
+		return o, true // an app of its own, whoever started it
+	}
+	if o = startedBy(environment(p.pid)); o.session != "" {
+		return o, true
+	}
+	group, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", p.pid))
+	if temporary(string(group), func(unit string) bool {
+		_, err := os.Stat(filepath.Join(fmt.Sprintf("/run/user/%d/systemd/transient", os.Getuid()), unit))
+		return err == nil
+	}) {
+		o.folder, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", p.pid))
+	}
+	return o, true
 }
