@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -62,6 +63,8 @@ func (c *Conversation) newChild() {
 		return
 	}
 	n := NewConversation(newID(), c.S.Cwd, c.Account, c.model, false)
+	n.S.Mode, n.effort, n.dirs = c.S.Mode, c.effort, slices.Clone(c.dirs)
+	n.bar.update()
 	if c.computer != nil {
 		n.elsewhere(c.computer)
 	}
@@ -110,10 +113,23 @@ func (c *Conversation) startsHere(s *claude.Side) {
 	for _, r := range c.sideRows { // shown before its first message was there; or a side session's side session
 		c.list.Remove(r)
 	}
-	c.sideRows, c.sideMark = nil, nil
+	c.sideRows, c.sideMark, c.sideHide = nil, nil, nil
 	if c.side != nil {
-		c.sideMark = row(label("Side session", "dim-label", "caption"), "conv-side-start")
-		gtk.BaseWidget(c.sideMark.Child()).SetHAlign(gtk.AlignCenter)
+		line := hbox(8)
+		line.SetHAlign(gtk.AlignCenter)
+		line.Append(label("Side session", "dim-label", "caption"))
+		c.sideHide = gtk.NewButtonWithLabel("Hide the Main Session")
+		c.sideHide.SetCSSClasses([]string{"pill", "conv-earlier"})
+		c.sideHide.SetTooltipText("Hides what came before: it is the main session's")
+		c.sideHide.SetFocusOnClick(false)
+		c.sideHide.SetVisible(false)
+		c.sideHide.ConnectClicked(func() {
+			c.foldShared()
+			c.stick, c.fromEnd = false, 0
+			after(50, func() bool { c.scroll.VAdjustment().SetValue(0); return false }) // where it starts
+		})
+		line.Append(c.sideHide)
+		c.sideMark = row(line, "conv-side-start")
 		c.add(c.sideMark)
 		c.sideRows = append(c.sideRows, c.sideMark)
 	}

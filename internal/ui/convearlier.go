@@ -218,6 +218,9 @@ func (c *Conversation) showEarlier(from int) {
 func (c *Conversation) labelEarlier() {
 	n := c.from - 1
 	c.earlier.SetVisible(n > 0 || c.past > 0)
+	if c.sideHide != nil {
+		c.sideHide.SetVisible(c.sideMark.Index() > c.from)
+	}
 	switch {
 	case c.reading:
 		c.earlierBtn.SetLabel("Reading earlier messages…")

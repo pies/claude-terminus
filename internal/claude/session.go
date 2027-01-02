@@ -119,7 +119,8 @@ func (s *Session) Copied(tokens int, waits bool) {
 // Session is the state of a conversation, kept from Claude Code's messages. All of it is
 // used from one goroutine (the interface's).
 type Session struct {
-	NoThinking bool // the user turned thinking off (Alt+T)
+	Note       string // goes with the next prompt, for Claude only
+	NoThinking bool   // the user turned thinking off (Alt+T)
 	ID         string
 	Cwd        string
 	Title      string
@@ -254,14 +255,19 @@ func (s *Session) Prompt(text string, images []Image) {
 	if s.Out == nil {
 		return
 	}
+	note := s.Note
+	s.Note = ""
 	var content any = text
-	if len(images) > 0 {
+	if len(images) > 0 || note != "" {
 		var blocks []Block
 		for _, i := range images {
 			blocks = append(blocks, Block{Type: "image", Source: &ImageSource{"base64", i.MediaType, i.Data}})
 		}
 		if text != "" {
 			blocks = append(blocks, Block{Type: "text", Text: text})
+		}
+		if note != "" { // in a part of its own, which the history leaves out (promptText)
+			blocks = append(blocks, Block{Type: "text", Text: note})
 		}
 		content = blocks
 	}

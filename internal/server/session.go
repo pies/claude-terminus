@@ -87,6 +87,12 @@ type Session struct {
 	noticed    bool          // the notices have one of it
 	focus      string        // the device (Call.From) where the user last did something in it: it shows the notices
 	watchers   map[chan struct{}]bool
+
+	mates     *mates // nil: none (mates.go)
+	kin       kin
+	mate      mate   // what the others know of it
+	mateCwd   string // that its root is for
+	matesTold string // what it knows of them
 }
 
 func newSession(o Open, start Start, onChange func(), onLimits func(string, []claude.Limit)) *Session {
@@ -136,6 +142,7 @@ func (h *Session) Changed() {
 	if n := [2]int{len(h.s.Commands), len(h.s.Models)}; n != h.picks {
 		h.picks, h.pickSeq = n, h.seq
 	}
+	h.share()
 	h.tell()
 	h.onChange()
 	if h.stale && h.run != nil && !h.inUse() {
@@ -229,6 +236,7 @@ func (v view) ToolDone(a *claude.Activity) {
 	if r := v.tools[a.ID]; r != nil {
 		r.Seq = v.touch()
 	}
+	v.changedFiles(a.Changes)
 }
 
 func (v view) Ask(p *claude.Permission) {
@@ -247,6 +255,7 @@ func (v view) Note(text string, isError bool) { v.add(&Row{Note: &Note{Text: tex
 
 func (v view) Reset() {
 	v.epoch++
+	v.mate.about, v.matesTold = "", "" // the new conversation is about nothing yet, and knows of nobody
 	v.forget()
 }
 
@@ -273,6 +282,9 @@ func (h *Session) load(from string, hist *claude.History) {
 	for _, r := range historyRows(hist) {
 		if h.add(r); r.Tool != nil {
 			h.tools[r.Tool.ID] = r
+		}
+		if r.Prompt != nil {
+			h.asked(r.Prompt.Text)
 		}
 	}
 	h.Changed()
@@ -524,6 +536,9 @@ func (h *Session) closeIdle() (wait func(), ok bool) {
 
 func (h *Session) closeNow() (wait func()) {
 	h.closed = true
+	if h.mates != nil {
+		h.mates.drop(h)
+	}
 	if h.shell != nil {
 		h.shell.Hangup()
 	}
@@ -651,6 +666,10 @@ func (h *Session) prompt(c *Call) error {
 	if p.Side != nil {
 		text = p.Side.Note() + text
 	}
+	if !strings.HasPrefix(text, "/") { // (a command has to be all of its message)
+		h.s.Note = h.matesNote()
+	}
+	h.asked(p.Text)
 	h.s.Prompt(text, images)
 	return nil
 }

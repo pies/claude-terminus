@@ -112,6 +112,7 @@ type Conversation struct {
 	side       *project.Side // it is a side session (side.go)
 	sideBar    *sideBar
 	sideMark   *gtk.ListBoxRow // where it starts
+	sideHide   *gtk.Button     // there, while what came before shows
 	sideRows   []gtk.Widgetter // that, and what it goes on from, until its first message
 	summing    bool            // for its main one
 	easing     bool            // more of them come in, some at a time
@@ -877,7 +878,7 @@ func (c *Conversation) Reset() {
 	c.list.RemoveAll()
 	c.from, c.earlier, c.earlierBtn, c.fromEnd = 0, nil, nil, 0
 	c.past, c.reading = 0, false
-	c.sideMark, c.sideRows = nil, nil
+	c.sideMark, c.sideHide, c.sideRows = nil, nil, nil
 	c.forget()
 	c.login = nil
 }

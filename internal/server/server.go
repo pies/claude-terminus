@@ -41,6 +41,7 @@ type Server struct {
 	lists   *lists // nil: none
 	spaces  *spaces
 	notices *notices
+	mates   *mates
 
 	vaultTold map[string]int // by vault; only for lookForNotices
 
@@ -75,6 +76,7 @@ func New() *Server {
 	s.icons = newIconStore()
 	s.spaces = newSpaces()
 	s.notices = newNotices()
+	s.mates = newMates()
 	s.vaultTold = map[string]int{}
 	s.main = newMainServer(s)
 	s.tokens = newTokens()
@@ -206,6 +208,7 @@ func (s *Server) open(o *Open) (key string, err error) {
 	h := newSession(*o, s.start, s.changed, s.setLimits)
 	h.vaults, h.main, h.onTurn = s.vaults, s.main, s.lists.turnEnded
 	h.notices, h.programNow = s.notices, s.code.current
+	h.mates, h.kin = s.mates, s.spaces.kin
 	h.renamed = func(old, id string) {
 		s.spaces.renamed(old, id)
 		s.notices.renamed(old, id)
@@ -229,6 +232,8 @@ func (s *Server) open(o *Open) (key string, err error) {
 	} else if o.Fork != "" {
 		h.load(o.Fork, claude.ReadHistory(o.Fork, o.At))
 		h.s.Title, h.s.Color = cmp.Or(o.Title, h.s.Title), cmp.Or(o.Color, h.s.Color)
+		h.mate.about = "" // what was said so far was in the other one
+		h.share()
 	}
 	return h.key, nil
 }
@@ -287,6 +292,7 @@ func (s *Server) forgetSession(h *Session) {
 	s.mu.Lock()
 	s.sessions = slices.DeleteFunc(s.sessions, func(o *Session) bool { return o == h })
 	s.mu.Unlock()
+	s.mates.drop(h)
 	s.changed()
 }
 

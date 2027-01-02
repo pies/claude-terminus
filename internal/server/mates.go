@@ -1,0 +1,207 @@
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"terminus/internal/claude"
+)
+
+// Sessions of one project work in the same files. Each is told of the others with a prompt: what
+// they are for and what they changed, so that it doesn't take their work for a stranger's.
+
+const (
+	mateFiles = 12  // the files last changed that the others hear of
+	matePart  = 200 // characters of its last prompt
+)
+
+// mate is what the others can know of a session.
+type mate struct {
+	id, title, root string
+	about           string // its last prompt; "": nothing was said yet
+	files           []string
+	working         bool
+}
+
+// mates has those of this server. Its mu is taken with a session's held, and no other one after it.
+type mates struct {
+	mu  sync.Mutex
+	all map[*Session]mate
+}
+
+func newMates() *mates { return &mates{all: map[*Session]mate{}} }
+
+func (m *mates) set(h *Session, now mate) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now.files = slices.Clone(now.files)
+	m.all[h] = now
+}
+
+func (m *mates) drop(h *Session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.all, h)
+}
+
+// kin is how another session's tab belongs to this one's: "" if they are not in one group.
+type kin func(id, other string) string
+
+// mateTold is one of the others, as Claude reads it.
+type mateTold struct {
+	Title      string   `json:"title,omitempty"`
+	Relation   string   `json:"relation,omitempty"`
+	Folder     string   `json:"folder,omitempty"` // if it is another one
+	Working    bool     `json:"workingNow"`
+	LastPrompt string   `json:"lastPrompt"`
+	Changed    []string `json:"changedFiles,omitempty"`
+	Transcript string   `json:"transcript,omitempty"`
+}
+
+// others are those that work where h does, or are in one group with it.
+func (m *mates) others(h *Session, kin kin) (out []mateTold) {
+	m.mu.Lock()
+	me := m.all[h]
+	var all []mate
+	for o, x := range m.all {
+		if o != h && x.about != "" && x.id != me.id {
+			all = append(all, x)
+		}
+	}
+	m.mu.Unlock()
+	slices.SortFunc(all, func(a, b mate) int { return strings.Compare(a.id, b.id) })
+	for _, x := range all {
+		t := mateTold{Title: x.title, Relation: kin(me.id, x.id), Working: x.working, LastPrompt: x.about}
+		switch {
+		case x.root != "" && x.root == me.root:
+		case t.Relation != "":
+			t.Folder = x.root
+		default:
+			continue
+		}
+		for _, f := range x.files {
+			if in, err := filepath.Rel(me.root, f); err == nil && filepath.IsLocal(in) {
+				f = in
+			}
+			t.Changed = append(t.Changed, f)
+		}
+		if t.Relation != "" {
+			t.Transcript = claude.FindTranscript(x.id)
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// matesNote is what goes with a prompt; "": nothing that the session doesn't know.
+func (h *Session) matesNote() string {
+	if h.mates == nil {
+		return ""
+	}
+	h.share()
+	all := h.mates.others(h, h.kin)
+	if len(all) == 0 {
+		return ""
+	}
+	known := slices.Clone(all)
+	for i := range known {
+		known[i].Working = false // that alone is no news
+	}
+	key, _ := json.Marshal(known)
+	if string(key) == h.matesTold {
+		return ""
+	}
+	h.matesTold = string(key)
+	data, _ := json.Marshal(all) // (it escapes < and >)
+	return "<other-sessions>From Terminus, the app this runs in, not from the user. The user has other sessions open that work in the same " +
+		"project, and mostly in the same files. Changes and commits that you didn't make may be theirs: don't undo them, or commit them as yours, " +
+		"unless the user asks for that. Before you change a file that one of them is changing, read it again, and tell the user if you would get in each " +
+		"other's way. A transcript, if given, shows what that session did, should you need it. Don't bring this up where it doesn't matter.\n" +
+		string(data) + "</other-sessions>"
+}
+
+// share tells the others how it is now. mu is held.
+func (h *Session) share() {
+	if h.mates == nil || h.closed {
+		return
+	}
+	h.mate.id, h.mate.title, h.mate.working = h.s.ID, h.s.Title, h.s.Busy
+	if h.s.Cwd != h.mateCwd {
+		h.mateCwd, h.mate.root = h.s.Cwd, projectRoot(h.s.Cwd)
+	}
+	h.mates.set(h, h.mate)
+}
+
+// asked notes what the session is for now.
+func (h *Session) asked(text string) {
+	if text = strings.Join(strings.Fields(text), " "); text == "" || strings.HasPrefix(text, "/") {
+		return
+	}
+	if r := []rune(text); len(r) > matePart {
+		text = string(r[:matePart]) + "…"
+	}
+	h.mate.about = text
+}
+
+// changedFiles notes what a tool call changed, the last ones first.
+func (h *Session) changedFiles(changes []claude.Change) {
+	for _, c := range changes {
+		files := slices.DeleteFunc(h.mate.files, func(f string) bool { return f == c.Path })
+		h.mate.files = append([]string{c.Path}, files[:min(len(files), mateFiles-1)]...)
+	}
+	if len(changes) > 0 {
+		h.share()
+	}
+}
+
+// projectRoot is the folder of the Git repository or worktree that cwd is in, or cwd itself. The
+// home folder is no project: what runs there has nothing in common.
+func projectRoot(cwd string) string {
+	home, _ := os.UserHomeDir()
+	for dir := filepath.Clean(cwd); dir != home && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir
+		}
+	}
+	if filepath.Clean(cwd) == home {
+		return ""
+	}
+	return filepath.Clean(cwd)
+}
+
+// kin is how the tab of another session belongs to this one's.
+func (p *spaces) kin(id, other string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, s := range p.all.Spaces {
+		group, first := "", map[string]string{}
+		for _, t := range s.Tabs {
+			if t.Group != "" && first[t.Group] == "" {
+				first[t.Group] = t.ID
+			}
+			if t.ID == id && t.Computer == "" {
+				group = t.Group
+			}
+		}
+		if group == "" {
+			continue
+		}
+		for _, t := range s.Tabs {
+			if t.ID != other || t.Computer != "" || t.Group != group {
+				continue
+			}
+			switch first[group] {
+			case other:
+				return "the main session of this one: this is its child"
+			case id:
+				return "a child of this session"
+			}
+			return "another child of the same main session"
+		}
+	}
+	return ""
+}
