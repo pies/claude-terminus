@@ -16,4 +16,16 @@ if ! pkg-config --exists libadwaita-1 gobject-introspection-1.0; then
   [ -d .sysroot/usr ] || ./setup-headers.sh
   export PKG_CONFIG_PATH="$PWD/.sysroot/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/pkgconfig"
 fi
+# The program knows a sum of what its server is made of, without what only the app uses: an update
+# that leaves that as it is needs no other server.
+server=$(go list -deps -f '{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}
+{{end}}{{range .EmbedFiles}}{{$d}}/{{.}}
+{{end}}' ./cmd/terminus-server | grep -F "$PWD/" | grep -v -e '/internal/server/end' -e '/internal/server/mirror\.go$' | sort | tr '\n' '\0' | xargs -0 cat go.mod | cksum | tr ' ' -)
+mark="-X terminus/internal/server.code=$server" marked=
+for a; do
+  shift
+  case $a in -ldflags=*) a="$a $mark" marked=1 ;; esac
+  set -- "$@" "$a"
+done
+[ -n "$marked" ] || set -- "-ldflags=$mark" "$@"
 exec go build "$@"

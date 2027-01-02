@@ -6,6 +6,24 @@ import (
 	"testing"
 )
 
+func TestSameCode(t *testing.T) {
+	_, path := setUp(t)
+	was := code
+	defer func() { code = was }()
+	code = ""
+	if local(t, path).SameCode() {
+		t.Error("the same, though neither says what it is")
+	}
+	code = "1-2"
+	k := local(t, path)
+	if !k.SameCode() {
+		t.Error("not the same")
+	}
+	if code = "3-4"; k.SameCode() {
+		t.Error("the same as a later one")
+	}
+}
+
 func TestEnd(t *testing.T) {
 	_, path := setUp(t)
 	c, err := net.Dial("unix", path)

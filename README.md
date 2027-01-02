@@ -149,7 +149,7 @@ Sessions run in a server, not in the app itself. It also keeps your projects wit
 
 When the app starts and finds no server running, it asks. **Install and Start** has it run all the time: it starts with the computer, also before anyone logs in (a systemd user service, `terminus-server.service`). **Start for Now** has it end with the app. Preferences > Server > **Run all the time** changes it later. On a Mac, the app's server always ends with the app.
 
-After an update, the server starts again with the new version by itself, once no session has been working for a minute. Sessions stay open and go on with your next message. If that takes long, **Server Update Waits** in the app's header names the sessions it waits for, and can restart it at once.
+After an update, the server starts again with the new version by itself, once no session has been working for a minute. Sessions stay open and go on with your next message. If that takes long and the server itself has changed, not only the app, **Server Update Waits** in the app's header names the sessions it waits for, and can restart it at once.
 
 Only your own programs on this computer reach it, by a local socket, unless you turn on **Let other devices connect**.
 

@@ -23,7 +23,7 @@ type link struct {
 	making sync.Mutex // held while the connection is made, which can take long; before mu
 	mu     sync.Mutex // never held for long: the main loop takes it too
 	client *server.Client
-	older  time.Time // since when it is connected to a server older than this app; zero: it is not
+	older  time.Time // since when it is connected to an older server that differs; zero: it is not
 	far    sync.Map  // key of a session -> *far
 
 	follows *server.Client // the one that tells us of all its sessions
@@ -104,9 +104,11 @@ func (l *link) to() (*server.Client, error) {
 		}
 	})
 	if server.Older(k.Build, appBuild) {
-		l.mu.Lock()
-		l.older = time.Now()
-		l.mu.Unlock()
+		if !k.SameCode() { // else there is nothing to tell the user
+			l.mu.Lock()
+			l.older = time.Now()
+			l.mu.Unlock()
+		}
 		go l.renew(k)
 	}
 	return k, nil

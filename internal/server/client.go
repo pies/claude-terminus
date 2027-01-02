@@ -18,6 +18,7 @@ type Client struct {
 	waiting  map[int64]chan *Reply
 	err      error
 	Build    string // the server's program
+	code     string // what it is made of
 	Vaults   bool   // it has AWS Vault for its sessions
 	Icons    bool   // it chooses and keeps their icons
 	Lists    bool   // it keeps the to-do lists
@@ -115,6 +116,7 @@ func connect(c net.Conn, hello Call, onNews func(*Update, *Overview), onLost fun
 		c.Close()
 		return nil, nil, err
 	}
+	k.code = r.Code
 	k.Build, k.Vaults, k.Icons, k.Lists, k.Moves, k.Projects, k.Notices, k.Updates, k.Groups = r.Build, r.Vaults, r.Icons, r.Keeps, r.Moves, r.Projects, r.Notes, r.Updates, r.Groups
 	return k, r, nil
 }

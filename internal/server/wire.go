@@ -270,6 +270,7 @@ type Reply struct {
 	Error     string             `json:"error,omitempty"`
 	Protocol  int                `json:"protocol,omitempty"`
 	Build     string             `json:"build,omitempty"`    // hello: the server's program
+	Code      string             `json:"code,omitempty"`     // hello: what it is made of (Client.SameCode)
 	Vaults    bool               `json:"vaults,omitempty"`   // hello: it has AWS Vault for its sessions
 	Icons     bool               `json:"icons,omitempty"`    // hello: it chooses and keeps their icons
 	Keeps     bool               `json:"keeps,omitempty"`    // hello: it keeps the to-do lists

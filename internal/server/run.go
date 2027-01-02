@@ -30,6 +30,13 @@ func Build() string {
 	return fmt.Sprintf("%d-%d", st.ModTime().UnixNano(), st.Size())
 }
 
+// code is a sum of what the server is made of (build.sh); "" in a program built without it.
+var code string
+
+// SameCode is whether the server of the client is no different from this program's: only the app
+// has changed since. An older one doesn't say.
+func (k *Client) SameCode() bool { return code != "" && k.code == code }
+
 // Older is whether build a is of an earlier time than b.
 func Older(a, b string) bool {
 	when := func(build string) int64 {
